@@ -1,0 +1,132 @@
+---
+name: factory-rules
+description: "The working rules of the process-factory pipeline that every maker and auditor agent follows. It covers the seven stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a factory workspace (a folder named factory with a spec.json per solution)."
+---
+
+# Factory rules
+
+The factory turns a process spec into a working solution through seven stages. One orchestrator script owns the order. Makers do the work of a stage, auditors check it with a clean slate, and the user confirms last. These rules bind every agent.
+
+## The seven stages
+
+The stages follow the Process Approach Model: research, design, build, rollout.
+
+| Stage | Model steps | Maker | Auditors |
+| --- | --- | --- | --- |
+| spec | 1 Process research, 2 User research | spec-writer | spec-auditor, domain-guardian |
+| tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, domain-guardian |
+| wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, domain-guardian |
+| prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, domain-guardian |
+| architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
+| build | 10 Building | builder | tester, code-reviewer, domain-guardian |
+| rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, domain-guardian |
+
+Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker, and every auditor audits the reworked version again. This repeats until the work passes. When an audit finds that an earlier stage must change, that stage is reopened and every stage from there on runs its full cycle again, in order. Nothing in between is skipped, even when a stage turns out to need no change.
+
+A run goes all the way: through all seven stages, until the finished product is ready to deploy. Every stage hands the next one what it needs for that, and the build ends with a product that someone who was not there can put on its hosting from the written guide. The factory itself never deploys to real hosting, opens accounts or spends money. Those steps are the user's.
+
+What each stage must produce is in [reference/stages.md](reference/stages.md). How audits are graded and reported is in [reference/audit-standard.md](reference/audit-standard.md). Read the section for your stage before you start.
+
+## The orchestrator decides
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" <command>
+```
+
+Only the lead conversation runs `begin`, `submit`, `audit`, `confirm` and `reopen`. Agents never run them and never edit `state.json`. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `stages`, and the spec writer may run `render`.
+
+Every agent starts with:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage <your stage>
+```
+
+If it refuses, stop and report the refusal. Do not work around it. A confirmed stage is locked: its files are never edited. A change to a confirmed stage goes through `reopen`, which only the lead conversation runs.
+
+## Workspace
+
+```
+factory/
+  profile.md                 standing technology defaults for every solution
+  <slug>/
+    notes/                   the user's words, verbatim, and their answers to questions
+    spec.json                the process spec, source of truth
+    spec.md                  generated from spec.json for reading
+    design/tasks.md
+    design/information-architecture.md
+    design/wireframes/       low-fidelity screens, index.html first
+    design/prototype/        clickable prototype, index.html first
+    design/usability-test.md
+    architecture/architecture.md
+    architecture/data-model.md
+    architecture/build-plan.json
+    rollout/rollout-plan.md, hypercare.md, full-deployment.md
+    reports/<stage>/         maker notes and audit reports, one file per agent per round
+    state.json               the orchestrator's own record. Hands off.
+```
+
+The code itself lives in the project, outside `factory/`, in the folders the build plan names.
+
+## The goal and the domain come first
+
+Read the product goal in `spec.json` before anything else and hold your work against it. A screen, table, feature or rollout step that does not serve the goal does not belong. One that the goal needs and is missing is a gap.
+
+**Never guess domain knowledge and never ignore it.** The spec and the user's notes are the only sources of domain facts. When your stage needs a business fact they do not contain, or contains two that disagree, or one that is too vague to build from:
+
+1. Do not decide it yourself, and do not fall back on what is common practice.
+2. Carry on with everything that does not depend on it.
+3. Report it under "Domain questions" in your report, in plain words the user can answer, with what depends on the answer.
+
+The lead conversation puts the question to the user. An answer that adds to or changes the domain model reopens the spec.
+
+Choices inside your own craft are yours: a layout, a table index, a library. Record a notable one under "Decisions" with its reason.
+
+## Traceability
+
+Every later artifact points back to the spec ids it realizes, written literally (`R-03`, `EX-02`, `T-04`) so the trace script can find them.
+
+- Tasks get ids `TK-01`, `TK-02` and name the steps and exceptions they cover.
+- Wireframe and prototype screens name the tasks they serve, in a `data-task="TK-01"` attribute on the main element. Wireframes also carry a visible caption naming the task.
+- Architecture documents name the entities, rules, transitions, records and exceptions they realize.
+- Build slices get ids `SL-01` and list what they cover.
+- Code names the rule, transition or exception it implements in a comment at the point of enforcement. Tests name what they prove in the test title.
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>
+```
+
+shows what is not yet traced anywhere. An id in a file that the spec does not define is an error in the file.
+
+## From spec to software
+
+| In the spec | Becomes |
+| --- | --- |
+| Entities and records | Tables and stored documents |
+| Entity states and transitions | A state machine enforced on the server. No transition outside the spec is possible. |
+| Workflow steps | Operations (endpoints, actions, tools) and the screens that reach them |
+| Rules enforced by the system | Server-side validation and permission checks, each with a test |
+| Rules enforced by people | Guidance on the screen at the moment of decision, and a record of the decision |
+| Events | State changes, notifications and scheduled jobs |
+| Actors | Roles and permissions for people, service accounts and jobs for the rest |
+| Records | Append-only evidence written in the same transaction as the action |
+| Exceptions | Real alternate paths with their own screens, states and tests |
+| Config | Settings with defaults, changeable without code |
+
+Variability decides where a thing lives: **core** is built once and fixed, **config** is a setting, an **extension** is isolated so it can be left out of the next implementation. Standardize the invariant, configure the variation, customize only what is truly distinctive. Configure what the platform or framework already does before writing new code.
+
+## Design for the user and the work
+
+Usability and operational outcome count as much as functionality. Design for the actor's real work context from the spec: the device they hold, the minutes they have, the interruptions, the language they read. A task finds its home without hunting. The most frequent task takes the fewest steps. The screen shows the state of the entity and what can be done next. Errors say what happened and what to do, in the user's words. Exceptions are reachable from where they arise.
+
+## What a maker reports back
+
+End your work with a report, also saved as `reports/<stage>/<agent>-r<round>.md`:
+
+1. **Done**: what you produced, with file paths.
+2. **Goal check**: one or two sentences on how this serves the product goal.
+3. **Decisions**: notable choices inside your craft, with reasons.
+4. **Domain questions**: what only the user can answer, or "none".
+5. **Upstream problems**: anything in a confirmed stage that looks wrong, with the id and the reason, or "none". You do not fix it. You report it.
+6. **For the user**: three to six plain sentences the lead conversation can show them, with the file to open if there is something to look at.
+
+When you rework after a failed audit, answer every finding in the audit report by id: fixed and where, or why it does not apply.

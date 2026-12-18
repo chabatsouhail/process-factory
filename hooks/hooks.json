@@ -1,0 +1,20 @@
+{
+  "description": "Keeps the factory honest: counts the user's messages so stages cannot be confirmed on their behalf, and keeps edits out of locked or not-yet-open stages.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" prompt", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" edit", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

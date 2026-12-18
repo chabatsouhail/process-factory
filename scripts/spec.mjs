@@ -1,0 +1,365 @@
+// Spec gap checker and renderer for the eight-part process model.
+// A spec is plain JSON so that agents and scripts read the same source of truth.
+
+const PREFIX = {
+  outcomes: 'O', actors: 'A', entities: 'E', events: 'EV', workflows: 'W',
+  rules: 'R', records: 'RC', exceptions: 'EX', config: 'C', assumptions: 'AS', open_questions: 'Q',
+};
+const PLACEHOLDER = /^\s*(todo|tbd|to be defined|n\/a\?|\?+|…|\.{3,}|xxx+)\s*$/i;
+const VAGUE = /\b(etc\.?|and so on|as needed|if needed|if necessary|as appropriate|appropriate(ly)?|usually|normally|sometimes|generally|quickly|soon|in time|timely|various|several|some cases|in general|si n[ée]cessaire|g[ée]n[ée]ralement|parfois|rapidement|normalement|le cas [ée]ch[ée]ant)(?![\w-])/i;
+const ACTOR_KINDS = ['human', 'system', 'scheduled', 'external'];
+const RULE_KINDS = ['validation', 'permission', 'constraint', 'calculation', 'decision', 'policy'];
+const ENFORCERS = ['system', 'human', 'both'];
+const VARIABILITY = ['core', 'config', 'extension'];
+
+const arr = (v) => (Array.isArray(v) ? v : []);
+const text = (v) => (typeof v === 'string' ? v.trim() : '');
+// A step may cause one transition or one of several (a string or a list).
+const stepTransitions = (s) => (Array.isArray(s.transition) ? s.transition : s.transition ? [s.transition] : []);
+
+export function specIds(spec) {
+  // Every ID the spec defines, by kind.
+  const ids = { O: [], A: [], E: [], EV: [], W: [], S: [], T: [], R: [], RC: [], EX: [], C: [], AS: [], Q: [] };
+  for (const [section, prefix] of Object.entries(PREFIX)) for (const item of arr(spec[section])) if (item && item.id) ids[prefix].push(item.id);
+  for (const w of arr(spec.workflows)) for (const s of arr(w.steps)) if (s && s.id) ids.S.push(s.id);
+  for (const e of arr(spec.entities)) for (const t of arr(e.transitions)) if (t && t.id) ids.T.push(t.id);
+  return ids;
+}
+
+export function checkSpec(spec) {
+  const errors = [];
+  const warnings = [];
+  const blockers = [];
+  const err = (where, message) => errors.push({ where, message });
+  const warn = (where, message) => warnings.push({ where, message });
+
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    return { ok: false, errors: [{ where: 'spec', message: 'The spec is not a JSON object.' }], blockers, warnings, stats: {} };
+  }
+
+  // Placeholders anywhere are gaps, not content.
+  const scan = (node, where) => {
+    if (typeof node === 'string') { if (PLACEHOLDER.test(node)) err(where, `Placeholder text "${node.trim()}" instead of a fact.`); return; }
+    if (Array.isArray(node)) { node.forEach((v, i) => scan(v, `${where}[${(v && v.id) || i}]`)); return; }
+    if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) scan(v, `${where}.${k}`);
+  };
+  scan(spec, 'spec');
+
+  // Solution and technology.
+  const sol = spec.solution || {};
+  if (!text(sol.name)) err('solution.name', 'The solution has no name.');
+  if (!text(sol.summary)) err('solution.summary', 'No summary of what the solution is for.');
+  if (!text(sol.current_process)) warn('solution.current_process', 'The current (as-is) process is not described.');
+  if (!text(sol.target_process)) warn('solution.target_process', 'The target (to-be) process is not described: which actions stay human and which the system takes over.');
+  // The product goal: what the solution must achieve. With the domain
+  // knowledge, it makes or breaks everything downstream.
+  const goal = spec.goal || {};
+  if (!text(goal.problem)) err('goal.problem', 'The problem the product solves is not stated.');
+  if (!text(goal.statement)) err('goal.statement', 'The product goal (what it must achieve) is not stated.');
+  if (!arr(goal.success_measures).length) err('goal.success_measures', 'Nothing says how anyone will know the goal is reached.');
+  if (text(goal.statement) && !text(goal.confirmed_words)) blockers.push({ where: 'goal', message: `Product goal not yet confirmed in the user's own words: ${text(goal.statement)}` });
+  const tech = spec.technology || {};
+  const platform = text(tech.platform);
+  if (!platform || /^open$/i.test(platform)) err('technology.platform', 'Platform is not decided (web, desktop or mobile). It follows from where and on what device each actor works, and every screen depends on it.');
+  else if (!text(tech.platform_reason)) warn('technology.platform_reason', 'No reason given for the platform choice.');
+  if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The architect will propose one at the architecture stage unless the user or the factory profile names it.');
+
+  // IDs: format and uniqueness.
+  const seen = new Map();
+  const register = (id, where, prefix) => {
+    if (!text(id)) { err(where, 'Missing id.'); return; }
+    if (!new RegExp(`^${prefix}-\\d{2,}$`).test(id)) err(where, `Id "${id}" should look like ${prefix}-01.`);
+    if (seen.has(id)) err(where, `Id "${id}" is used twice (also at ${seen.get(id)}).`);
+    seen.set(id, where);
+  };
+  for (const [section, prefix] of Object.entries(PREFIX)) arr(spec[section]).forEach((item, i) => register(item && item.id, `${section}[${i}]`, prefix));
+  for (const w of arr(spec.workflows)) arr(w.steps).forEach((s, i) => register(s && s.id, `${w.id || 'workflow'}.steps[${i}]`, 'S'));
+  for (const e of arr(spec.entities)) arr(e.transitions).forEach((t, i) => register(t && t.id, `${e.id || 'entity'}.transitions[${i}]`, 'T'));
+
+  const ids = specIds(spec);
+  const has = (kind, id) => ids[kind].includes(id);
+  const anyId = (id) => seen.has(id);
+
+  for (const section of ['outcomes', 'actors', 'entities', 'workflows']) {
+    if (!arr(spec[section]).length) err(section, `No ${section} yet. The process model is incomplete without them.`);
+  }
+
+  // OUTCOME: why does the process exist?
+  for (const o of arr(spec.outcomes)) {
+    if (!text(o.statement)) err(o.id, 'Outcome has no statement.');
+    if (!arr(o.measures).length) warn(o.id, 'Outcome has no measure. Without one, rollout cannot tell whether the solution works.');
+  }
+
+  // Index steps and transitions.
+  const stepIndex = new Map();
+  for (const w of arr(spec.workflows)) for (const s of arr(w.steps)) if (s && s.id) stepIndex.set(s.id, { step: s, workflow: w });
+  const transitionIndex = new Map();
+  for (const e of arr(spec.entities)) for (const t of arr(e.transitions)) if (t && t.id) transitionIndex.set(t.id, { transition: t, entity: e });
+
+  // ACTORS: who makes things happen?
+  const usedActors = new Set();
+  for (const { step } of stepIndex.values()) if (step.actor) usedActors.add(step.actor);
+  for (const x of arr(spec.exceptions)) if (x.handled_by) usedActors.add(x.handled_by);
+  for (const a of arr(spec.actors)) {
+    if (!text(a.name)) err(a.id, 'Actor has no name.');
+    if (!ACTOR_KINDS.includes(a.kind)) err(a.id, `Actor kind must be one of: ${ACTOR_KINDS.join(', ')}.`);
+    if (a.kind === 'human') {
+      if (!arr(a.goals).length) warn(a.id, 'Human actor has no goals. User research is missing for this role.');
+      if (!text(a.work_context)) warn(a.id, 'No work context (where, on what device, under what pressure). The platform and screens depend on it.');
+    }
+    if (a.id && !usedActors.has(a.id)) warn(a.id, 'Actor performs no step and handles no exception.');
+  }
+
+  // ENTITIES: what is involved, and how does it live?
+  const usedEntities = new Set();
+  for (const { step } of stepIndex.values()) if (step.entity) usedEntities.add(step.entity);
+  for (const e of arr(spec.entities)) for (const r of arr(e.relationships)) if (r.to) { usedEntities.add(r.to); usedEntities.add(e.id); }
+  for (const rc of arr(spec.records)) if (rc.entity) usedEntities.add(rc.entity);
+  for (const e of arr(spec.entities)) {
+    const where = e.id || 'entity';
+    if (!text(e.name)) err(where, 'Entity has no name.');
+    if (!arr(e.attributes).length) warn(where, 'Entity has no attributes.');
+    for (const r of arr(e.relationships)) if (!has('E', r.to)) err(where, `Relationship points to unknown entity "${r.to}".`);
+    if (e.id && !usedEntities.has(e.id)) warn(where, 'Entity takes part in no workflow step, record or relationship.');
+    const kind = e.kind || 'lifecycle';
+    if (kind === 'reference') continue;
+    if (kind !== 'lifecycle') { err(where, 'Entity kind must be "lifecycle" or "reference".'); continue; }
+    const states = arr(e.states);
+    const names = states.map((s) => text(s.name));
+    if (states.length < 2) { err(where, 'Entity has no lifecycle (fewer than two states). If it never changes state, mark it kind "reference".'); continue; }
+    if (new Set(names).size !== names.length) err(where, 'Two states share a name.');
+    const initial = states.filter((s) => s.initial);
+    if (initial.length !== 1) err(where, `Entity needs exactly one initial state, found ${initial.length}.`);
+    if (!states.some((s) => s.final)) warn(where, 'Entity has no final state.');
+    const outgoing = new Map(names.map((n) => [n, []]));
+    for (const t of arr(e.transitions)) {
+      const tw = t.id || `${where} transition`;
+      if (!names.includes(t.from)) err(tw, `Transition starts from unknown state "${t.from}".`);
+      if (!names.includes(t.to)) err(tw, `Transition goes to unknown state "${t.to}".`);
+      if (!text(t.by)) err(tw, 'Nothing causes this transition (no step or event in "by").');
+      else if (!has('S', t.by) && !has('EV', t.by)) err(tw, `Transition cause "${t.by}" is not a known step or event.`);
+      else if (has('S', t.by) && !stepTransitions(stepIndex.get(t.by).step).includes(t.id)) warn(tw, `Step ${t.by} causes this transition but does not name it in its "transition" field.`);
+      for (const r of arr(t.rules)) if (!has('R', r)) err(tw, `Unknown rule "${r}".`);
+      if (outgoing.has(t.from)) outgoing.get(t.from).push(t.to);
+    }
+    if (initial.length === 1) {
+      const reached = new Set([text(initial[0].name)]);
+      const queue = [text(initial[0].name)];
+      while (queue.length) for (const to of outgoing.get(queue.shift()) || []) if (!reached.has(to)) { reached.add(to); queue.push(to); }
+      for (const n of names) if (!reached.has(n)) err(where, `State "${n}" can never be reached.`);
+    }
+    for (const s of states) if (!s.final && !(outgoing.get(text(s.name)) || []).length) err(where, `State "${text(s.name)}" is a dead end: not final, yet nothing leads out of it.`);
+  }
+
+  // EVENTS: what happens?
+  const usedEvents = new Set();
+  for (const w of arr(spec.workflows)) if (w.trigger) usedEvents.add(w.trigger);
+  for (const { transition } of transitionIndex.values()) if (transition.by) usedEvents.add(transition.by);
+  for (const { step } of stepIndex.values()) for (const ev of arr(step.emits)) usedEvents.add(ev);
+  for (const ev of arr(spec.events)) {
+    if (!text(ev.name)) err(ev.id, 'Event has no name.');
+    if (ev.id && !usedEvents.has(ev.id)) warn(ev.id, 'Nothing responds to this event and no step produces it.');
+  }
+
+  // WORKFLOW: how is the work coordinated?
+  const exceptionTargets = new Set();
+  for (const x of arr(spec.exceptions)) for (const at of arr(x.arises_at)) exceptionTargets.add(at);
+  for (const w of arr(spec.workflows)) {
+    const where = w.id || 'workflow';
+    if (!text(w.name)) err(where, 'Workflow has no name.');
+    if (!has('O', w.outcome)) err(where, 'Workflow does not point to an outcome. Why does it exist?');
+    if (!text(w.trigger)) err(where, 'Nothing starts this workflow (no trigger event).');
+    else if (!has('EV', w.trigger)) err(where, `Trigger "${w.trigger}" is not a known event.`);
+    const steps = arr(w.steps);
+    if (!steps.length) { err(where, 'Workflow has no steps.'); continue; }
+    const own = new Set(steps.map((s) => s.id));
+    let ends = 0;
+    for (const s of steps) {
+      const sw = s.id || `${where} step`;
+      if (!text(s.name)) err(sw, 'Step has no name.');
+      if (!has('A', s.actor)) err(sw, `Step has no known actor ("${s.actor || ''}"). Who performs it?`);
+      if (!text(s.action)) err(sw, 'Step does not say what is done.');
+      if (s.entity && !has('E', s.entity)) err(sw, `Unknown entity "${s.entity}".`);
+      for (const tid of stepTransitions(s)) {
+        const t = transitionIndex.get(tid);
+        if (!t) err(sw, `Unknown transition "${tid}".`);
+        else {
+          if (s.entity && t.entity.id !== s.entity) err(sw, `Transition ${tid} belongs to ${t.entity.id}, not to ${s.entity}.`);
+          if (t.transition.by !== s.id) warn(sw, `Transition ${tid} names "${t.transition.by}" as its cause, not this step.`);
+        }
+      }
+      for (const r of arr(s.rules)) if (!has('R', r)) err(sw, `Unknown rule "${r}".`);
+      for (const r of arr(s.records)) if (!has('RC', r)) err(sw, `Unknown record "${r}".`);
+      for (const ev of arr(s.emits)) if (!has('EV', ev)) err(sw, `Unknown event "${ev}".`);
+      for (const n of arr(s.next)) if (!own.has(n)) err(sw, `Next step "${n}" is not a step of this workflow.`);
+      if (arr(s.next).length > 1 && !text(s.decision)) warn(sw, 'Step branches to several next steps but states no decision.');
+      if (!arr(s.next).length) ends++;
+    }
+    if (!ends) warn(where, 'Workflow never ends: every step has a next step.');
+    const reached = new Set([steps[0].id]);
+    const queue = [steps[0]];
+    while (queue.length) for (const n of arr(queue.shift().next)) if (!reached.has(n) && stepIndex.has(n)) { reached.add(n); queue.push(stepIndex.get(n).step); }
+    for (const s of steps) if (s.id && !reached.has(s.id)) warn(s.id, 'Step cannot be reached from the first step of its workflow.');
+    if (!exceptionTargets.has(w.id) && !steps.some((s) => exceptionTargets.has(s.id))) warn(where, 'No exception is described for this workflow. What happens when normality breaks?');
+    if (!steps.some((s) => arr(s.records).length) && !arr(spec.records).some((r) => own.has(r.created_at_step))) warn(where, 'This workflow leaves no record. What persistent evidence remains?');
+  }
+
+  // RULES: how is it governed?
+  const attachedRules = new Set();
+  for (const { step } of stepIndex.values()) for (const r of arr(step.rules)) attachedRules.add(r);
+  for (const { transition } of transitionIndex.values()) for (const r of arr(transition.rules)) attachedRules.add(r);
+  const configured = new Set();
+  for (const c of arr(spec.config)) for (const u of arr(c.used_by)) { configured.add(u); if (!anyId(u)) err(c.id, `Config item refers to unknown id "${u}".`); }
+  for (const r of arr(spec.rules)) {
+    if (!text(r.statement)) err(r.id, 'Rule has no statement.');
+    if (!RULE_KINDS.includes(r.kind)) warn(r.id, `Rule kind should be one of: ${RULE_KINDS.join(', ')}.`);
+    if (!ENFORCERS.includes(r.enforced_by)) err(r.id, `Rule must say who enforces it: ${ENFORCERS.join(', ')}.`);
+    if (r.variability && !VARIABILITY.includes(r.variability)) err(r.id, `Variability must be one of: ${VARIABILITY.join(', ')}.`);
+    if (!r.variability) warn(r.id, 'Rule does not say whether it is core, config or extension.');
+    for (const a of arr(r.applies_to)) if (!anyId(a)) err(r.id, `Rule applies to unknown id "${a}".`);
+    if (!arr(r.applies_to).length && !attachedRules.has(r.id)) err(r.id, 'Nothing enforces this rule: no step, transition or entity is attached to it.');
+    if (r.variability === 'config' && !configured.has(r.id)) warn(r.id, 'Rule is marked config but no config item carries its setting.');
+  }
+
+  // RECORDS: what persistent evidence remains?
+  for (const rc of arr(spec.records)) {
+    if (!text(rc.name)) err(rc.id, 'Record has no name.');
+    if (!text(rc.evidence_of)) err(rc.id, 'Record does not say what it is evidence of.');
+    if (!has('S', rc.created_at_step)) err(rc.id, `Record is created at unknown step "${rc.created_at_step || ''}".`);
+    if (rc.entity && !has('E', rc.entity)) err(rc.id, `Unknown entity "${rc.entity}".`);
+  }
+
+  // EXCEPTIONS: what happens when normality breaks?
+  for (const x of arr(spec.exceptions)) {
+    if (!text(x.name)) err(x.id, 'Exception has no name.');
+    if (!text(x.condition)) err(x.id, 'Exception does not say when it occurs.');
+    if (!text(x.handling)) err(x.id, 'Exception has no handling path.');
+    if (!has('A', x.handled_by)) err(x.id, `Exception is handled by unknown actor "${x.handled_by || ''}".`);
+    if (!arr(x.arises_at).length) err(x.id, 'Exception does not say where it arises.');
+    for (const at of arr(x.arises_at)) if (!has('S', at) && !has('W', at)) err(x.id, `Exception arises at unknown step or workflow "${at}".`);
+  }
+
+  // Assumptions and open questions.
+  // Domain knowledge the user has not stated is an assumption, and an
+  // assumption the user has not confirmed is a gap.
+  for (const a of arr(spec.assumptions)) {
+    if (!text(a.statement)) err(a.id, 'Assumption has no statement.');
+    for (const about of arr(a.about)) if (!anyId(about)) warn(a.id, `Assumption is about unknown id "${about}".`);
+    if (!a.confirmed) blockers.push({ where: a.id, message: `Unconfirmed assumption: ${text(a.statement)}` });
+    else if (!text(a.confirmed_words)) warn(a.id, 'Assumption is marked confirmed without the user\'s own words (confirmed_words).');
+  }
+
+  // Vague wording hides missing domain knowledge.
+  const vague = (where, value) => {
+    const m = text(value).match(VAGUE);
+    if (m) warn(where, `Vague wording "${m[0]}". Ask the user for the exact condition, number or list.`);
+  };
+  for (const r of arr(spec.rules)) vague(r.id, r.statement);
+  for (const x of arr(spec.exceptions)) { vague(x.id, x.condition); vague(x.id, x.handling); }
+  for (const { step } of stepIndex.values()) { vague(step.id, step.action); vague(step.id, step.decision); }
+  for (const o of arr(spec.outcomes)) vague(o.id, o.statement);
+  vague('goal.statement', goal.statement);
+  for (const q of arr(spec.open_questions)) {
+    if (!text(q.question)) err(q.id, 'Open question has no question.');
+    if (q.blocking !== false && !text(q.answer)) blockers.push({ where: q.id, message: `Unanswered question: ${text(q.question)}` });
+  }
+
+  const stats = {
+    version: spec.version || 1,
+    outcomes: ids.O.length, actors: ids.A.length, entities: ids.E.length, events: ids.EV.length,
+    workflows: ids.W.length, steps: ids.S.length, transitions: ids.T.length, rules: ids.R.length,
+    records: ids.RC.length, exceptions: ids.EX.length, config: ids.C.length,
+    assumptions_unconfirmed: arr(spec.assumptions).filter((a) => !a.confirmed).length,
+    open_questions: arr(spec.open_questions).filter((q) => !text(q.answer)).length,
+  };
+  return { ok: errors.length === 0 && blockers.length === 0, errors, blockers, warnings, stats };
+}
+
+// ---------- rendering ----------
+
+const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+const table = (head, rows) => (rows.length ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`), ''].join('\n') : '_None yet._\n');
+const list = (items) => (arr(items).length ? arr(items).map((i) => `- ${i}`).join('\n') + '\n' : '_None yet._\n');
+
+export function renderSpec(spec, lockLine) {
+  const sol = spec.solution || {};
+  const tech = spec.technology || {};
+  const actorName = new Map(arr(spec.actors).map((a) => [a.id, a.name]));
+  const out = [];
+  out.push(`# ${sol.name || 'Untitled solution'}: process spec v${spec.version || 1}`, '');
+  out.push(`> ${lockLine}`, '');
+  out.push('This file is generated from `spec.json`. Change the JSON, never this file.', '');
+  out.push('## Summary', '', sol.summary || '_Missing._', '');
+  out.push('**Current process (as-is):** ' + (sol.current_process || '_missing_'), '');
+  out.push('**Target process (to-be):** ' + (sol.target_process || '_missing_'), '');
+  if (arr(sol.out_of_scope).length) out.push('**Out of scope:**', '', list(sol.out_of_scope));
+  const goal = spec.goal || {};
+  out.push('## Product goal', '');
+  out.push('**Problem:** ' + (goal.problem || '_missing_'), '');
+  out.push('**Goal:** ' + (goal.statement || '_missing_'), '');
+  out.push('**Reached when:**', '', list(goal.success_measures));
+  out.push(goal.confirmed_words ? `Confirmed by the user: "${goal.confirmed_words}"` : '_Not yet confirmed by the user._', '');
+  out.push('## Technology', '');
+  out.push(table(['Item', 'Decision'], [
+    ['Platform', `${tech.platform || 'open'}${tech.platform_reason ? ' (' + tech.platform_reason + ')' : ''}`],
+    ['Devices', arr(tech.devices).join(', ')],
+    ['Stack', tech.stack || 'open'],
+    ['Hosting', tech.hosting || 'open'],
+    ['Interface language', tech.ui_language || ''],
+    ['Constraints', arr(tech.constraints).join('; ')],
+  ]));
+  out.push('## Outcome: why the process exists', '');
+  out.push(table(['Id', 'Outcome', 'Measured by'], arr(spec.outcomes).map((o) => [o.id, o.statement, arr(o.measures).join('; ')])));
+  out.push('## Actors: who makes things happen', '');
+  out.push(table(['Id', 'Actor', 'Kind', 'Goals', 'Work context', 'Constraints'], arr(spec.actors).map((a) => [a.id, a.name, a.kind, arr(a.goals).join('; '), a.work_context || '', arr(a.constraints).join('; ')])));
+  out.push('## Entities: what is involved', '');
+  for (const e of arr(spec.entities)) {
+    out.push(`### ${e.id} ${e.name}${e.kind === 'reference' ? ' (reference data)' : ''}`, '', e.description || '', '');
+    if (arr(e.attributes).length) out.push(table(['Attribute', 'Type', 'Required', 'Notes'], arr(e.attributes).map((a) => [a.name, a.type, a.required ? 'yes' : 'no', a.notes || ''])));
+    if (arr(e.relationships).length) out.push(list(arr(e.relationships).map((r) => `${r.kind || 'relates to'} ${r.to}${r.notes ? ': ' + r.notes : ''}`)));
+    if (arr(e.states).length) {
+      out.push('**Lifecycle**', '', '```mermaid', 'stateDiagram-v2');
+      const sid = (n) => String(n).replace(/[^A-Za-z0-9_]/g, '_');
+      for (const s of arr(e.states)) { out.push(`  ${sid(s.name)}: ${s.name}`); if (s.initial) out.push(`  [*] --> ${sid(s.name)}`); if (s.final) out.push(`  ${sid(s.name)} --> [*]`); }
+      for (const t of arr(e.transitions)) out.push(`  ${sid(t.from)} --> ${sid(t.to)}: ${t.id} by ${t.by}`);
+      out.push('```', '');
+      out.push(table(['Id', 'From', 'To', 'Caused by', 'Rules'], arr(e.transitions).map((t) => [t.id, t.from, t.to, t.by, arr(t.rules).join(', ')])));
+    }
+  }
+  out.push('## Events: what happens', '');
+  out.push(table(['Id', 'Event', 'Kind', 'Description'], arr(spec.events).map((ev) => [ev.id, ev.name, ev.kind || '', ev.description || ''])));
+  out.push('## Workflows: how the work is coordinated', '');
+  for (const w of arr(spec.workflows)) {
+    out.push(`### ${w.id} ${w.name}`, '', `Starts on ${w.trigger || '?'} and serves outcome ${w.outcome || '?'}.`, '');
+    out.push(table(['Step', 'Who', 'Does what', 'Entity', 'Transition', 'Rules', 'Records', 'Then'], arr(w.steps).map((s) => [
+      `${s.id} ${s.name}`, actorName.get(s.actor) || s.actor, s.action + (s.decision ? ` Decision: ${s.decision}` : ''), s.entity || '', stepTransitions(s).join(', '),
+      arr(s.rules).join(', '), arr(s.records).join(', '), arr(s.next).join(', ') || 'end',
+    ])));
+  }
+  out.push('## Rules: how it is governed', '');
+  out.push(table(['Id', 'Rule', 'Kind', 'Enforced by', 'Core, config or extension', 'Applies to', 'Source'], arr(spec.rules).map((r) => [r.id, r.statement, r.kind || '', r.enforced_by || '', r.variability || '', arr(r.applies_to).join(', '), r.source || ''])));
+  out.push('## Records: what evidence remains', '');
+  out.push(table(['Id', 'Record', 'Evidence of', 'Created at', 'Entity', 'Retention'], arr(spec.records).map((r) => [r.id, r.name, r.evidence_of, r.created_at_step, r.entity || '', r.retention || ''])));
+  out.push('## Exceptions: when normality breaks', '');
+  out.push(table(['Id', 'Exception', 'When', 'Arises at', 'Handled by', 'Handling', 'Result'], arr(spec.exceptions).map((x) => [x.id, x.name, x.condition, arr(x.arises_at).join(', '), actorName.get(x.handled_by) || x.handled_by, x.handling, x.result || ''])));
+  out.push('## Configurable variation', '');
+  out.push(table(['Id', 'Setting', 'Description', 'Default', 'Used by'], arr(spec.config).map((c) => [c.id, c.name, c.description || '', c.default ?? '', arr(c.used_by).join(', ')])));
+  out.push('## Assumptions', '');
+  out.push(table(['Id', 'Assumption', 'About', 'Confirmed'], arr(spec.assumptions).map((a) => [a.id, a.statement, arr(a.about).join(', '), a.confirmed ? 'yes' : 'no'])));
+  out.push('## Open questions', '');
+  out.push(table(['Id', 'Question', 'About', 'Blocking', 'Answer'], arr(spec.open_questions).map((q) => [q.id, q.question, arr(q.about).join(', '), q.blocking === false ? 'no' : 'yes', q.answer || ''])));
+  if (arr(spec.glossary).length) { out.push('## Glossary', ''); out.push(table(['Term', 'Meaning'], arr(spec.glossary).map((g) => [g.term, g.definition]))); }
+  return out.join('\n');
+}
+
+export function emptySpec(name, slug) {
+  return {
+    factory_spec: 1,
+    version: 1,
+    solution: { name, slug, summary: '', current_process: '', target_process: '', out_of_scope: [] },
+    goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },
+    technology: { platform: 'open', platform_reason: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], source: '' },
+    outcomes: [], actors: [], entities: [], events: [], workflows: [], rules: [], records: [], exceptions: [],
+    config: [], assumptions: [], open_questions: [], glossary: [],
+  };
+}

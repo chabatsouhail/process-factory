@@ -1,0 +1,243 @@
+// Shared helpers for the process-factory scripts. No dependencies beyond Node itself.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export const ROOT_DIRNAME = 'factory';
+export const ROOT_MARKER = '.factory-root';
+export const TURN_FILE = '.turn';
+
+// The pipeline. Order is fixed and enforced. `steps` maps each stage to the
+// numbered steps of the Process Approach Model.
+export const STAGES = [
+  {
+    id: 'spec',
+    title: 'Research and process spec',
+    steps: '1 Process research, 2 User research',
+    maker: 'spec-writer',
+    auditors: ['spec-auditor', 'domain-guardian'],
+    artifacts: ['spec.json'],
+    required: ['spec.json'],
+  },
+  {
+    id: 'tasks',
+    title: 'Task analysis and information architecture',
+    steps: '3 Task analysis, 4 Information architecture',
+    maker: 'solution-designer',
+    auditors: ['design-auditor', 'domain-guardian'],
+    artifacts: ['design/tasks.md', 'design/information-architecture.md'],
+    required: ['design/tasks.md', 'design/information-architecture.md'],
+  },
+  {
+    id: 'wireframes',
+    title: 'Wireframes',
+    steps: '5 Wireframes',
+    maker: 'solution-designer',
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
+    artifacts: ['design/wireframes'],
+    required: ['design/wireframes/index.html'],
+  },
+  {
+    id: 'prototype',
+    title: 'Interface, prototype and usability test',
+    steps: '6 User interface, 7 Prototype, 8 Usability test',
+    maker: 'solution-designer',
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
+    artifacts: ['design/prototype', 'design/usability-test.md'],
+    required: ['design/prototype/index.html', 'design/usability-test.md'],
+  },
+  {
+    id: 'architecture',
+    title: 'Technical architecture',
+    steps: '9 Technical architecture',
+    maker: 'architect',
+    auditors: ['architecture-auditor', 'domain-guardian'],
+    artifacts: ['architecture'],
+    required: ['architecture/architecture.md', 'architecture/data-model.md', 'architecture/build-plan.json'],
+  },
+  {
+    id: 'build',
+    title: 'Building',
+    steps: '10 Building',
+    maker: 'builder',
+    auditors: ['tester', 'code-reviewer', 'domain-guardian'],
+    artifacts: [], // taken from architecture/build-plan.json (code_paths, test_paths)
+    required: [],
+  },
+  {
+    id: 'rollout',
+    title: 'Rollout',
+    steps: '11 Selective deployment, 12 Hypercare, 13 Full deployment',
+    maker: 'rollout-planner',
+    auditors: ['release-auditor', 'domain-guardian'],
+    artifacts: ['rollout'],
+    required: ['rollout/rollout-plan.md', 'rollout/hypercare.md', 'rollout/full-deployment.md'],
+  },
+];
+
+export const STAGE_IDS = STAGES.map((s) => s.id);
+export const stageIndex = (id) => STAGE_IDS.indexOf(id);
+
+export const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'dist', 'build', '.next', '.nuxt', '__pycache__', '.venv', 'venv', 'coverage', '.cache', '.wrangler', '.pytest_cache', '.phpunit.cache', '.nyc_output', '.turbo', '.parcel-cache', '.mypy_cache', '.ruff_cache', '.gradle']);
+const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db', '.phpunit.result.cache']);
+// The tester writes its own tests, derived from the spec, into a folder with
+// this name inside the test paths while the build is in audit. They are left
+// out of the build's lock digest so that writing them does not look like the
+// builder changing the submission.
+export const AUDIT_TESTS_DIRNAME = 'spec-tests';
+// Files of the build that are not part of its lock: the tester's own tests
+// (a spec-tests folder inside a test path) and whatever the confirmed build
+// plan lists under ignore_paths (files that running the tests leaves behind).
+export function outsideBuildLock(art, file) {
+  const inside = (rel) => isInside(path.resolve(art.base, rel), file);
+  if ((art.ignoreRels || []).some(inside)) return true;
+  return (art.testRels || []).some((rel) => inside(rel) && path.relative(path.resolve(art.base, rel), file).split(path.sep).includes(AUDIT_TESTS_DIRNAME));
+}
+
+export function sha256(input) {
+  return crypto.createHash('sha256').update(input).digest('hex');
+}
+
+export function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+export function writeJson(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+}
+
+export function exists(p) {
+  try { fs.accessSync(p); return true; } catch { return false; }
+}
+
+// Find the factory root: walk up from `start` looking for factory/.factory-root.
+export function findRoot(start) {
+  let dir = path.resolve(start || process.cwd());
+  for (;;) {
+    const candidate = path.join(dir, ROOT_DIRNAME);
+    if (exists(path.join(candidate, ROOT_MARKER))) return candidate;
+    if (exists(path.join(dir, ROOT_MARKER)) && path.basename(dir) === ROOT_DIRNAME) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export function listFiles(target) {
+  // Returns sorted absolute paths of all files under target (file or directory).
+  const out = [];
+  const walk = (p) => {
+    let st;
+    try { st = fs.statSync(p); } catch { return; }
+    if (st.isDirectory()) {
+      if (SKIP_DIRS.has(path.basename(p))) return;
+      for (const name of fs.readdirSync(p).sort()) walk(path.join(p, name));
+    } else if (st.isFile() && !SKIP_FILES.has(path.basename(p))) {
+      out.push(p);
+    }
+  };
+  walk(target);
+  return out;
+}
+
+export function digestPaths(baseDir, relPaths, skip = null) {
+  // One digest over file names and contents. Null when nothing exists yet.
+  const h = crypto.createHash('sha256');
+  let count = 0;
+  for (const rel of [...relPaths].sort()) {
+    for (const file of listFiles(path.resolve(baseDir, rel))) {
+      if (skip && skip(file)) continue;
+      h.update(path.relative(baseDir, file).split(path.sep).join('/'));
+      h.update('\0');
+      h.update(fs.readFileSync(file));
+      h.update('\0');
+      count++;
+    }
+  }
+  return count ? h.digest('hex') : null;
+}
+
+export function loadBuildPlan(solutionDir) {
+  const file = path.join(solutionDir, 'architecture', 'build-plan.json');
+  if (!exists(file)) return null;
+  try { return readJson(file); } catch { return null; }
+}
+
+// Where a stage keeps its artifacts: { base, rels }. Build artifacts live in
+// the project itself, at the paths the build plan names.
+export function stageArtifacts(rootDir, solutionDir, stageId) {
+  const stage = STAGES[stageIndex(stageId)];
+  if (stageId !== 'build') return { base: solutionDir, rels: stage.artifacts };
+  const plan = loadBuildPlan(solutionDir);
+  const projectDir = path.dirname(rootDir);
+  const list = (v) => (Array.isArray(v) ? v.filter((p) => typeof p === 'string' && p.trim()) : []);
+  const rels = plan ? [...list(plan.code_paths), ...list(plan.test_paths)] : [];
+  return { base: projectDir, rels, testRels: plan ? list(plan.test_paths) : [], ignoreRels: plan ? list(plan.ignore_paths) : [] };
+}
+
+export function currentDigest(rootDir, solutionDir, stageId) {
+  const art = stageArtifacts(rootDir, solutionDir, stageId);
+  if (!art.rels.length) return null;
+  return digestPaths(art.base, art.rels, stageId === 'build' ? (file) => outsideBuildLock(art, file) : null);
+}
+
+export function loadState(solutionDir) {
+  const file = path.join(solutionDir, 'state.json');
+  if (!exists(file)) return null;
+  const state = readJson(file);
+  for (const id of STAGE_IDS) {
+    if (!state.stages[id]) state.stages[id] = emptyStage();
+  }
+  return state;
+}
+
+export function emptyStage() {
+  return { status: 'pending', round: 0, digest: null, base: null, audits: [], ready_turn: null, confirmed: null, reopened: null };
+}
+
+export function saveState(solutionDir, state) {
+  writeJson(path.join(solutionDir, 'state.json'), state);
+}
+
+// Chain value of a confirmed stage: binds its artifacts to everything upstream.
+export function chainOf(state, idx) {
+  if (idx < 0) return 'root';
+  const st = state.stages[STAGE_IDS[idx]];
+  if (!st.confirmed) return null;
+  return sha256(`${st.confirmed.base}:${st.confirmed.digest}`);
+}
+
+// A stage is valid when the user confirmed it, nothing in it changed since,
+// and it was built on the upstream that stands today.
+export function stageValidity(rootDir, solutionDir, state, idx) {
+  const id = STAGE_IDS[idx];
+  const st = state.stages[id];
+  if (st.status !== 'confirmed' || !st.confirmed) return { valid: false, reason: st.status };
+  const upstream = chainOf(state, idx - 1);
+  if (upstream === null || st.confirmed.base !== upstream) return { valid: false, reason: 'upstream-changed' };
+  const now = currentDigest(rootDir, solutionDir, id);
+  if (now !== st.confirmed.digest) return { valid: false, reason: 'drift' };
+  return { valid: true };
+}
+
+// The first stage that is not valid is the only stage that may be worked on.
+export function firstOpenStage(rootDir, solutionDir, state) {
+  for (let i = 0; i < STAGES.length; i++) {
+    const v = stageValidity(rootDir, solutionDir, state, i);
+    if (!v.valid) return { index: i, id: STAGE_IDS[i], reason: v.reason };
+  }
+  return null;
+}
+
+export function readTurn(rootDir) {
+  try {
+    const n = parseInt(fs.readFileSync(path.join(rootDir, TURN_FILE), 'utf8').trim(), 10);
+    return Number.isFinite(n) ? n : null;
+  } catch { return null; }
+}
+
+export function isInside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
