@@ -8,14 +8,16 @@ import {
   ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
   chainOf, stageValidity, firstOpenStage, readTurn, readMessages, findQuoted, readAuditReport, isInside, SKIP_DIRS,
-  DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, SYSTEM_LOCK, SYSTEM_DRAFT, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_FILES,
-  BRAND_FACTS, MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, draftDir, systemDigest,
-  publishedVersions, latestVersion, readSystemIndex, readDesignSystem, readSystemLock, compareSystems, systemPinHolds,
+  DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, VISUAL_STAGE, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_PARTS, PART_NAMES, partOfStage,
+  MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, partDir, partDigest, digestPaths,
+  publishedVersions, latestVersion, readSystemIndex, readManifest, readPartLock, comparePart, compareSystems, partPinHolds,
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds } from './spec.mjs';
 
 const MAX_ROUNDS_BEFORE_ESCALATION = 3;
 const MIN_DEPLOY_GUIDE_CHARS = 300;
+// Tokens only this solution needs, written at the visual design system stage.
+const SOLUTION_TOKENS = 'design/visual/tokens.json';
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -87,16 +89,30 @@ function requireCurrent(ctx, stageId, verb) {
   return open;
 }
 
-function systemChangedMessage(ctx) {
-  const lock = readSystemLock(ctx.solutionDir) || {};
+// What the latest published version changes in the parts of the design
+// system this solution is designed against. `parts` holds the parts with a
+// breaking change; `rules` says whether the rules are among them.
+function systemChanges(ctx) {
   const latest = latestVersion(ctx.rootDir);
-  const cmp = compareSystems(draftDir(ctx.solutionDir), versionDir(ctx.rootDir, latest));
-  const what = cmp.changes.filter((c) => c.breaking).map((c) => c.what);
+  const parts = [];
+  for (const part of PART_NAMES) {
+    const lock = readPartLock(ctx.solutionDir, part);
+    if (!lock || !Number.isInteger(lock.version) || lock.version >= latest) continue;
+    const cmp = comparePart(part, partDir(ctx.solutionDir, part), versionDir(ctx.rootDir, latest, part));
+    if (cmp.kind === 'breaking') parts.push({ part, lock, what: cmp.changes.filter((c) => c.breaking).map((c) => c.what) });
+  }
+  return { latest, parts, rules: parts.some((p) => p.part === 'rules') };
+}
+
+function systemChangedMessage(ctx) {
+  const { latest, parts, rules } = systemChanges(ctx);
+  const what = parts.flatMap((p) => p.what);
+  const on = parts.length ? Math.min(...parts.map((p) => p.lock.version)) : '?';
   const listed = `${what.slice(0, 8).join('; ')}${what.length > 8 ? `; and ${what.length - 8} more` : ''}`;
-  const reach = cmp.scope === 'visual'
-    ? 'Only the look changed, so adopting it reruns this solution from the prototype stage on. Its design direction, tasks and wireframes stand.'
-    : 'Interaction patterns, content rules, the name, the tone or the languages changed, so adopting it reruns this solution from the design direction on.';
-  return `Design system version ${latest} is published. It changes or removes things that ${ctx.slug} was designed against (version ${lock.version ?? '?'}): ${listed}. ${reach} The user decides: "adopt ${ctx.slug} --by <name> --words \"<their reply>\"", or "keep-pin ${ctx.slug} --by <name> --words \"<their reply>\"" to stay on version ${lock.version ?? '?'}. ${ctx.slug} waits until they do.`;
+  const reach = rules
+    ? 'Interaction patterns, content rules, the name, the tone or the languages changed, so adopting it reruns this solution from the design direction on.'
+    : 'Only the look changed, so adopting it reruns this solution from the prototype stage on. Its design direction, tasks, wireframes and visual design system stage stand.';
+  return `Design system version ${latest} is published. It changes or removes things that ${ctx.slug} was designed against (version ${on}): ${listed}. ${reach} The user decides: "adopt ${ctx.slug} --by <name> --words \"<their reply>\"", or "keep-pin ${ctx.slug} --by <name> --words \"<their reply>\"" to stay on version ${on}. ${ctx.slug} waits until they do.`;
 }
 
 function driftMessage(ctx, stageId) {
@@ -133,9 +149,10 @@ function reopenFrom(ctx, targetId, reason, by) {
     st.carry = null;
     st.ready_turn = null;
   }
-  // A reopened design direction works on the solution's copy of the system:
-  // put it there if it is missing, and move it up to a version that only adds.
-  if (targetId === DIRECTION_STAGE) seedDraft(ctx);
+  // A reopened design direction or visual design system works on the
+  // solution's copy of its part of the system: put it there if it is
+  // missing, and move it up to a version that only adds.
+  if (partOfStage(targetId)) seedPart(ctx, partOfStage(targetId));
   log(state, 'reopened', targetId, `${by}: ${reason}`);
   return rerun;
 }
@@ -301,11 +318,12 @@ function deepMerge(target, source) {
   return target;
 }
 
-// The tokens of a solution: the design system it pins, then the solution-only
-// tokens of the direction, then those the prototype stage added.
+// The tokens of a solution: the look of the design system it pins, then the
+// solution-only tokens of the visual design system stage, then those the
+// prototype stage added.
 function mergedTokens(solutionDir) {
   const out = {};
-  for (const rel of [`${SYSTEM_DRAFT}/tokens.json`, 'design/direction/tokens.json', 'design/prototype/tokens.json']) {
+  for (const rel of [`${SYSTEM_PARTS.look.dir}/tokens.json`, SOLUTION_TOKENS, 'design/prototype/tokens.json']) {
     const file = path.join(solutionDir, rel);
     if (!exists(file)) continue;
     try { deepMerge(out, readJson(file)); } catch (e) { refuse(`${rel} is not valid JSON: ${e.message}`); }
@@ -364,58 +382,68 @@ function copySystem(from, to) {
   fs.cpSync(from, to, { recursive: true });
 }
 
-// Every solution works on its own copy of the design system. A new design
-// direction starts from the latest published version, or from an empty
-// template when nothing is published yet. A copy that is still exactly the
-// version the solution pinned moves up by itself to a newer version that
-// only adds to it.
-function seedDraft(ctx) {
-  const { rootDir, solutionDir } = ctx;
-  const draft = draftDir(solutionDir);
-  const latest = latestVersion(rootDir);
-  if (!exists(path.join(draft, 'system.json'))) {
-    if (latest) {
-      copySystem(versionDir(rootDir, latest), draft);
-      return `The design system of ${ctx.slug} starts from published version ${latest}, copied to ${SYSTEM_DRAFT}/.`;
-    }
-    for (const [rel, content] of Object.entries(DESIGN_SYSTEM_TEMPLATE)) {
-      fs.mkdirSync(path.dirname(path.join(draft, rel)), { recursive: true });
-      fs.writeFileSync(path.join(draft, rel), content);
-    }
-    return `No design system is published in this workspace yet. An empty one is in ${SYSTEM_DRAFT}/: this design direction builds version 1.`;
+function writeTemplate(dir, part) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const [rel, content] of Object.entries(DESIGN_SYSTEM_TEMPLATE[part])) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
   }
-  const lock = readSystemLock(solutionDir);
-  if (lock && latest > lock.version && systemDigest(draft) === lock.digest) {
-    const cmp = compareSystems(draft, versionDir(rootDir, latest));
-    if (cmp.kind !== 'breaking') {
-      copySystem(versionDir(rootDir, latest), draft);
-      return `The design system of ${ctx.slug} moved from version ${lock.version} to version ${latest}, which only adds to it.`;
+}
+
+// Every solution works on its own copy of each part of the design system.
+// The stage that owns a part starts from the latest published version of it,
+// or from an empty template when nothing is published yet. A copy that is
+// still exactly the version the solution pinned moves up by itself to a newer
+// version that only adds to it.
+function seedPart(ctx, part) {
+  const { rootDir, solutionDir } = ctx;
+  const P = SYSTEM_PARTS[part];
+  const copy = partDir(solutionDir, part);
+  const latest = latestVersion(rootDir);
+  if (!exists(path.join(copy, P.manifest))) {
+    const from = latest ? versionDir(rootDir, latest, part) : null;
+    if (from && exists(path.join(from, P.manifest))) copySystem(from, copy);
+    else writeTemplate(copy, part);
+    const made = readManifest(copy, part);
+    if (made && Number.isInteger(made.version) && made.version >= 1) return `${ctx.slug} starts from published version ${latest} of the design system's ${P.holds}, copied to ${P.dir}/.`;
+    return part === 'rules'
+      ? `No design system is published in this workspace yet. Its empty rules are in ${P.dir}/: this design direction builds version 1.`
+      : `The design system of this workspace has no look yet. An empty one is in ${P.dir}/: this stage builds it, for the components the wireframes use, as version ${latest + 1}.`;
+  }
+  const lock = readPartLock(solutionDir, part);
+  if (lock && latest > lock.version && partDigest(copy) === lock.digest) {
+    const cmp = comparePart(part, copy, versionDir(rootDir, latest, part));
+    if (cmp.kind === 'additive') {
+      copySystem(versionDir(rootDir, latest, part), copy);
+      return `${ctx.slug} moved from version ${lock.version} to version ${latest} of the design system's ${P.holds}, which only adds to it.`;
     }
     const kept = ctx.state.design_system_kept;
-    if (!(kept && kept.version === latest)) return `Note: design system version ${latest} is published and changes things ${ctx.slug} was designed against. The user decides between "adopt" and "keep-pin" before this design direction can be submitted.`;
+    if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) return `Note: design system version ${latest} is published and changes things ${ctx.slug} was designed against. The user decides between "adopt" and "keep-pin" before this stage can be submitted.`;
   }
   return '';
 }
 
-// The gates of the design direction: a complete design system whose brand
-// facts come from the user, a version number that is honest about what
-// changed, and a catalog entry for every rule that can refuse and every
-// exception. Returns the pin and whether the system will be published.
-function validateDirection(ctx) {
+// The gates every part of the design system passes before its stage is
+// submitted: all its files, brand facts that come from the user, and a
+// version number that is honest about what changed. Adds to `problems` and
+// returns the pin and whether the part will be published.
+function validatePart(ctx, part, problems) {
   const { rootDir, solutionDir } = ctx;
-  const problems = [];
-  const draft = draftDir(solutionDir);
-  for (const f of SYSTEM_FILES) if (!exists(path.join(draft, f))) problems.push(`${SYSTEM_DRAFT}/${f} is missing.`);
-  for (const f of ['system.json', 'tokens.json']) {
-    if (exists(path.join(draft, f))) { try { readJson(path.join(draft, f)); } catch (e) { problems.push(`${SYSTEM_DRAFT}/${f} is not valid JSON: ${e.message}`); } }
+  const P = SYSTEM_PARTS[part];
+  const copy = partDir(solutionDir, part);
+  for (const f of P.files) if (!exists(path.join(copy, f))) problems.push(`${P.dir}/${f} is missing.`);
+  for (const f of P.files.filter((x) => x.endsWith('.json'))) {
+    if (exists(path.join(copy, f))) { try { readJson(path.join(copy, f)); } catch (e) { problems.push(`${P.dir}/${f} is not valid JSON: ${e.message}`); } }
   }
-  const sys = readDesignSystem(draft);
+  const sys = readManifest(copy, part);
   if (sys) {
-    if (!Number.isInteger(sys.version) || sys.version < 1) problems.push(`${SYSTEM_DRAFT}/system.json needs a whole "version" of 1 or more. The first design direction in a workspace builds version 1.`);
+    if (!Number.isInteger(sys.version) || sys.version < 1) problems.push(part === 'rules'
+      ? `${P.dir}/${P.manifest} needs a whole "version" of 1 or more. The first design direction in a workspace builds version 1.`
+      : `${P.dir}/${P.manifest} needs a whole "version" of 1 or more: the look is still the empty template. The first visual design system stage in a workspace builds it.`);
     const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
-    for (const key of BRAND_FACTS) {
+    for (const key of P.brand) {
       const fact = brand[key];
-      if (!fact || typeof fact !== 'object' || !String(fact.value ?? '').trim()) { problems.push(`Brand fact "${key}" has no value in system.json. Brand facts come from the user; if they have none, propose one as an assumption and get their yes.`); continue; }
+      if (!fact || typeof fact !== 'object' || !String(fact.value ?? '').trim()) { problems.push(`Brand fact "${key}" has no value in ${P.manifest}. Brand facts come from the user; if they have none, propose one as an assumption and get their yes.`); continue; }
       const source = String(fact.source || '').trim();
       if (source === 'assumption') {
         if (!String(fact.confirmed_words || '').trim()) problems.push(`ASK USER brand ${key}: "${fact.value}" is an assumption the user has not confirmed in their own words.`);
@@ -425,28 +453,35 @@ function validateDirection(ctx) {
     }
   }
   const latest = latestVersion(rootDir);
-  const digest = systemDigest(draft);
-  const match = publishedVersions(rootDir).find((n) => systemDigest(versionDir(rootDir, n)) === digest);
+  const digest = partDigest(copy);
+  const match = publishedVersions(rootDir).filter((n) => partDigest(versionDir(rootDir, n, part)) === digest).pop();
   let pin = null;
   let publish = false;
   if (match !== undefined) {
     pin = { version: match, digest };
     if (match < latest) {
-      const cmp = compareSystems(draft, versionDir(rootDir, latest));
+      const cmp = comparePart(part, copy, versionDir(rootDir, latest, part));
       const kept = ctx.state.design_system_kept;
       if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) problems.push(`ASK USER design system: ${ctx.slug} is on version ${match}, and version ${latest} changes things it was designed against. The user decides: "adopt ${ctx.slug}" or "keep-pin ${ctx.slug}", each with --by and --words.`);
     }
   } else if (sys) {
     const next = latest + 1;
     const index = readSystemIndex(rootDir).versions.find((v) => v.version === latest);
-    if (sys.version !== next) problems.push(`The design system in ${SYSTEM_DRAFT}/ differs from every published version, so it is published as version ${next} when the user confirms this stage. Set "version" to ${next} in its system.json.${latest && sys.version <= latest && index && index.solution && index.solution !== ctx.slug ? ` Version ${latest} was published by "${index.solution}" meanwhile: bring your changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ first.` : ''}`);
+    if (sys.version !== next) problems.push(`The ${part} of the design system in ${P.dir}/ ${part === 'rules' ? 'differ' : 'differs'} from every published version, so ${part === 'rules' ? 'they are' : 'it is'} published as version ${next} when the user confirms this stage. Set "version" to ${next} in ${P.manifest}.${latest && sys.version <= latest && index && index.solution && index.solution !== ctx.slug ? ` Version ${latest} was published by "${index.solution}" meanwhile: bring your changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${part}/ first.` : ''}`);
     const line = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === next);
-    if (!line || !String(line.summary || '').trim()) problems.push(`system.json needs a changelog line for version ${next}: { "version": ${next}, "solution": "${ctx.slug}", "summary": "what changed" }.`);
+    if (!line || !String(line.summary || '').trim()) problems.push(`${P.manifest} needs a changelog line for version ${next}: { "version": ${next}, "solution": "${ctx.slug}", "summary": "what changed" }.`);
     pin = { version: next, digest };
     publish = true;
   }
-  const tokens = path.join(solutionDir, 'design', 'direction', 'tokens.json');
-  if (exists(tokens)) { try { readJson(tokens); } catch (e) { problems.push(`design/direction/tokens.json is not valid JSON: ${e.message}`); } }
+  return { pin, publish, latest };
+}
+
+// The gates of the design direction: the rules of the design system, and a
+// catalog entry for every rule that can refuse and every exception.
+function validateDirection(ctx) {
+  const { solutionDir } = ctx;
+  const problems = [];
+  const result = validatePart(ctx, 'rules', problems);
   const catalog = loadMessages(solutionDir);
   problems.push(...catalog.problems);
   const spec = loadSpec(solutionDir);
@@ -456,55 +491,78 @@ function validateDirection(ctx) {
   const group = traceReport(ctx).gaps[DIRECTION_STAGE];
   if (countGaps(group)) problems.push(`Every system rule that can refuse an action, and every exception, needs its message in messages.json:\n${formatGaps(group)}`);
   if (problems.length) refuse(`The design direction is not ready:\n- ${problems.join('\n- ')}`);
-  return { pin, publish, latest };
+  return result;
 }
 
-// A design direction that will publish a new version was drafted on top of
-// the version that was the latest when it was submitted. If another solution
-// published in between, the draft must be brought onto that version first.
+// The gates of the visual design system: the look of the design system, with
+// brand facts that come from the user, and the solution's own tokens if any.
+function validateVisual(ctx) {
+  const { solutionDir } = ctx;
+  const problems = [];
+  const result = validatePart(ctx, 'look', problems);
+  const tokens = path.join(solutionDir, SOLUTION_TOKENS);
+  if (exists(tokens)) { try { readJson(tokens); } catch (e) { problems.push(`${SOLUTION_TOKENS} is not valid JSON: ${e.message}`); } }
+  if (problems.length) refuse(`The visual design system is not ready:\n- ${problems.join('\n- ')}`);
+  return result;
+}
+
+// A stage that will publish a new version was drafted on top of the version
+// that was the latest when it was submitted. If another solution published
+// in between, the draft must be brought onto that version first.
 function requireSystemBase(ctx, stageId) {
-  if (stageId !== DIRECTION_STAGE) return;
+  const part = partOfStage(stageId);
+  if (!part) return;
   const pending = ctx.state.stages[stageId].system;
   if (!pending || !pending.publish) return;
   const latest = latestVersion(ctx.rootDir);
-  if (latest !== pending.base) refuse(`Design system version ${latest} was published while the design direction of ${ctx.slug} was in audit. Run begin, have the design lead bring its changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ as version ${latest + 1}, and submit again so every auditor sees it.`);
+  if (latest !== pending.base) refuse(`Design system version ${latest} was published while stage "${stageId}" of ${ctx.slug} was in audit. Run begin, have the design lead bring its changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${part}/ as version ${latest + 1}, and submit again so every auditor sees it.`);
 }
 
-// Publishes a solution's changed design system as the next version. Only the
+const versionDigest = (rootDir, n) => digestPaths(versionDir(rootDir, n), ['.']);
+
+// Publishes a solution's changed part of the design system as the next
+// version. The other part is carried over from the version before. Only the
 // orchestrator writes to the published versions, and only here: when the
-// user confirms the design direction that changed the system.
-function publishSystem(ctx, by) {
+// user confirms the stage that changed the part.
+function publishSystem(ctx, part, by) {
   const { rootDir, solutionDir } = ctx;
   const latest = latestVersion(rootDir);
   const version = latest + 1;
   const dest = versionDir(rootDir, version);
-  copySystem(draftDir(solutionDir), dest);
+  fs.rmSync(dest, { recursive: true, force: true });
+  for (const p of PART_NAMES) {
+    const to = path.join(dest, p);
+    if (p === part) copySystem(partDir(solutionDir, p), to);
+    else if (latest && exists(path.join(versionDir(rootDir, latest, p), SYSTEM_PARTS[p].manifest))) copySystem(versionDir(rootDir, latest, p), to);
+    else writeTemplate(to, p);
+  }
   const cmp = latest ? compareSystems(versionDir(rootDir, latest), dest) : { kind: 'first', scope: null, changes: [] };
   if (cmp.kind === 'same') cmp.kind = 'additive';
-  const sys = readDesignSystem(dest) || {};
+  const sys = readManifest(path.join(dest, part), part) || {};
   const line = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === version);
   const index = readSystemIndex(rootDir);
-  index.versions.push({ version, digest: systemDigest(dest), solution: ctx.slug, confirmed_by: by, at: now(), turn: readTurn(rootDir), kind: cmp.kind, scope: cmp.kind === 'breaking' ? cmp.scope : null, summary: line ? String(line.summary || '') : '', changes: cmp.changes.map((c) => c.what) });
+  index.versions.push({ version, part, digest: versionDigest(rootDir, version), solution: ctx.slug, confirmed_by: by, at: now(), turn: readTurn(rootDir), kind: cmp.kind, scope: cmp.kind === 'breaking' ? cmp.scope : null, summary: line ? String(line.summary || '') : '', changes: cmp.changes.map((c) => c.what) });
   writeJson(path.join(designSystemDir(rootDir), SYSTEM_INDEX), index);
   const asked = solutions(rootDir).filter((slug) => {
     if (slug === ctx.slug) return false;
     const dir = path.join(rootDir, slug);
     const st = loadState(dir);
-    return st && st.stages[DIRECTION_STAGE].confirmed && !systemPinHolds(rootDir, dir, st);
+    return st && PART_NAMES.some((p) => st.stages[SYSTEM_PARTS[p].stage].confirmed && !partPinHolds(rootDir, dir, st, p));
   });
   return { version, kind: cmp.kind, asked };
 }
 
-// The design direction's files were changed by the orchestrator itself (a
-// newer design system copied in). Bind the confirmed direction to its files
-// again, and carry the confirmed stages after it, up to `lastIdx`, onto the
-// new chain: their own files did not change and do not depend on what did.
-function reseal(rootDir, solutionDir, state, lastIdx) {
-  const dirIdx = stageIndex(DIRECTION_STAGE);
-  const d = state.stages[DIRECTION_STAGE];
+// The files of a confirmed stage were changed by the orchestrator itself (a
+// newer design system copied in, or a layout brought up to date). Bind the
+// stage to its files again, and carry the confirmed stages after it, up to
+// `lastIdx`, onto the new chain: their own files did not change and do not
+// depend on what did.
+function reseal(rootDir, solutionDir, state, stageId, lastIdx) {
+  const dirIdx = stageIndex(stageId);
+  const d = state.stages[stageId];
   if (!d.confirmed) return;
   let oldChain = chainOf(state, dirIdx);
-  const digest = currentDigest(rootDir, solutionDir, DIRECTION_STAGE);
+  const digest = currentDigest(rootDir, solutionDir, stageId);
   d.digest = digest;
   d.confirmed.digest = digest;
   for (let i = dirIdx + 1; i < STAGES.length; i++) {
@@ -614,12 +672,39 @@ function validateBuildPlan(ctx) {
   return plan;
 }
 
+// Splits a design system kept as one folder (system.json, tokens.json,
+// components.md, patterns.md, content-guide.md, preview/, assets/) into its
+// two parts. The same folder always splits into the same two parts, so a
+// solution's copy and the published version it was copied from still match.
+function splitSystem(flatDir, rulesDir, lookDir) {
+  const sys = readManifest(flatDir, 'rules') || {};
+  const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
+  const pick = (keys) => Object.fromEntries(keys.filter((k) => brand[k] !== undefined).map((k) => [k, brand[k]]));
+  const changelog = Array.isArray(sys.changelog) ? sys.changelog : [];
+  const version = Number.isInteger(sys.version) ? sys.version : 0;
+  const move = (name, toDir) => {
+    if (!exists(path.join(flatDir, name)) || path.join(flatDir, name) === path.join(toDir, name)) return;
+    fs.mkdirSync(toDir, { recursive: true });
+    fs.rmSync(path.join(toDir, name), { recursive: true, force: true });
+    fs.renameSync(path.join(flatDir, name), path.join(toDir, name));
+  };
+  for (const name of ['tokens.json', 'components.md', 'preview', 'assets']) move(name, lookDir);
+  for (const name of ['patterns.md', 'content-guide.md']) move(name, rulesDir);
+  fs.rmSync(path.join(flatDir, 'system.json'), { force: true });
+  writeJson(path.join(rulesDir, 'system.json'), { version, brand: pick(SYSTEM_PARTS.rules.brand), interface_languages: Array.isArray(sys.interface_languages) ? sys.interface_languages : [], changelog });
+  writeJson(path.join(lookDir, 'look.json'), { version, brand: pick(SYSTEM_PARTS.look.brand), changelog });
+}
+
 // A workspace made by an earlier version of the plugin is brought to the
 // current layout the first time the orchestrator reads it.
 //   - A profile without a Brand section gains one.
 //   - A design system kept as one live folder becomes published version N,
-//     and every solution pinned to it gets its own copy, bound to the stages
-//     it had already confirmed.
+//     and every solution pinned to it gets its own copy.
+//   - A design system kept whole in the design direction is split into its
+//     rules, which stay there, and its look, which moves to the visual design
+//     system stage. Every solution keeps the design direction, tasks and
+//     wireframes it had confirmed. The visual design system stage runs next,
+//     starting from the look the solution already had.
 function migrateWorkspace(rootDir) {
   const profile = path.join(rootDir, 'profile.md');
   if (exists(profile)) {
@@ -627,32 +712,65 @@ function migrateWorkspace(rootDir) {
     if (!/^## Brand\b/m.test(text)) fs.writeFileSync(profile, `${text.trimEnd()}\n\n${BRAND_SECTION}`);
   }
   const sysDir = designSystemDir(rootDir);
-  if (!exists(path.join(sysDir, 'system.json'))) return;
-  const sys = readDesignSystem(sysDir) || {};
-  const version = Number.isInteger(sys.version) ? sys.version : 0;
   const names = ['system.json', 'tokens.json', 'components.md', 'patterns.md', 'content-guide.md', 'preview', 'assets'];
-  if (version < 1 || exists(versionDir(rootDir, version))) {
-    for (const n of names) fs.rmSync(path.join(sysDir, n), { recursive: true, force: true });
-    return;
+  const flatLock = (solutionDir) => readPartLock(solutionDir, 'rules');
+  if (exists(path.join(sysDir, 'system.json'))) {
+    const sys = readManifest(sysDir, 'rules') || {};
+    const version = Number.isInteger(sys.version) ? sys.version : 0;
+    const dest = versionDir(rootDir, version);
+    if (version < 1 || exists(dest)) {
+      for (const n of names) fs.rmSync(path.join(sysDir, n), { recursive: true, force: true });
+    } else {
+      fs.mkdirSync(dest, { recursive: true });
+      for (const n of names) if (exists(path.join(sysDir, n))) fs.renameSync(path.join(sysDir, n), path.join(dest, n));
+      const index = readSystemIndex(rootDir);
+      const last = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === version) || {};
+      index.versions.push({ version, digest: '', solution: String(last.solution || ''), confirmed_by: '', at: now(), turn: null, kind: 'first', scope: null, summary: String(last.summary || 'Carried over from the earlier layout of the design system.'), changes: [] });
+      writeJson(path.join(sysDir, SYSTEM_INDEX), index);
+      for (const slug of solutions(rootDir)) {
+        const solutionDir = path.join(rootDir, slug);
+        const lock = flatLock(solutionDir);
+        if (!lock || lock.version !== version || exists(path.join(partDir(solutionDir, 'rules'), 'system.json'))) continue;
+        copySystem(dest, partDir(solutionDir, 'rules'));
+      }
+    }
   }
-  const dest = versionDir(rootDir, version);
-  fs.mkdirSync(dest, { recursive: true });
-  for (const n of names) if (exists(path.join(sysDir, n))) fs.renameSync(path.join(sysDir, n), path.join(dest, n));
-  const index = readSystemIndex(rootDir);
-  const last = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === version) || {};
-  index.versions.push({ version, digest: systemDigest(dest), solution: String(last.solution || ''), confirmed_by: '', at: now(), turn: null, kind: 'first', scope: null, summary: String(last.summary || 'Carried over from the earlier layout of the design system.'), changes: [] });
-  writeJson(path.join(sysDir, SYSTEM_INDEX), index);
+  // Published versions kept whole become versions with two parts.
+  let listed = [];
+  try { listed = fs.readdirSync(path.join(sysDir, VERSIONS_DIRNAME)); } catch { /* none yet */ }
+  const split = [];
+  for (const name of listed) {
+    const dir = path.join(sysDir, VERSIONS_DIRNAME, name);
+    if (!/^v\d+$/.test(name) || !exists(path.join(dir, 'system.json')) || exists(path.join(dir, 'rules'))) continue;
+    splitSystem(dir, path.join(dir, 'rules'), path.join(dir, 'look'));
+    split.push(parseInt(name.slice(1), 10));
+  }
+  if (split.length) {
+    const index = readSystemIndex(rootDir);
+    for (const v of index.versions) if (split.includes(v.version)) v.digest = versionDigest(rootDir, v.version);
+    writeJson(path.join(sysDir, SYSTEM_INDEX), index);
+  }
+  // Solutions whose copy is still whole, inside the design direction.
   for (const slug of solutions(rootDir)) {
     const solutionDir = path.join(rootDir, slug);
-    const lock = readSystemLock(solutionDir);
-    if (!lock || lock.version !== version || exists(path.join(draftDir(solutionDir), 'system.json'))) continue;
+    const rules = partDir(solutionDir, 'rules');
+    const look = partDir(solutionDir, 'look');
+    if (!exists(path.join(rules, 'system.json')) || exists(path.join(look, 'look.json')) || !['tokens.json', 'components.md', 'preview'].some((n) => exists(path.join(rules, n)))) continue;
     const state = loadState(solutionDir);
-    copySystem(dest, draftDir(solutionDir));
-    writeJson(path.join(solutionDir, SYSTEM_LOCK), { version, digest: systemDigest(draftDir(solutionDir)) });
+    const lock = flatLock(solutionDir);
+    splitSystem(rules, rules, look);
+    for (const [from, to] of [['design/direction/visual.md', 'design/visual/visual.md'], ['design/direction/tokens.json', SOLUTION_TOKENS]]) {
+      if (!exists(path.join(solutionDir, from)) || exists(path.join(solutionDir, to))) continue;
+      fs.mkdirSync(path.dirname(path.join(solutionDir, to)), { recursive: true });
+      fs.renameSync(path.join(solutionDir, from), path.join(solutionDir, to));
+    }
+    if (lock && Number.isInteger(lock.version)) for (const part of PART_NAMES) writeJson(path.join(solutionDir, SYSTEM_PARTS[part].lock), { version: lock.version, digest: partDigest(partDir(solutionDir, part)) });
     const st = state.stages[DIRECTION_STAGE];
-    if (st.confirmed) reseal(rootDir, solutionDir, state, STAGES.length - 1);
+    if (st.confirmed) reseal(rootDir, solutionDir, state, DIRECTION_STAGE, stageIndex(VISUAL_STAGE) - 1);
     else if (st.status === 'submitted' || st.status === 'ready') { st.status = 'in_progress'; st.audits = []; st.ready_turn = null; }
-    log(state, 'pipeline-updated', DIRECTION_STAGE, `The design system moved to published versions. ${slug} keeps its own copy of version ${version}.`);
+    const made = readManifest(look, 'look');
+    if (made && made.version >= 1) state.stages[VISUAL_STAGE].carried_look = true;
+    log(state, 'pipeline-updated', VISUAL_STAGE, `The look of the design system moved out of the design direction into the visual design system stage, after the wireframes. ${slug} keeps its design direction and the look it had, in ${SYSTEM_PARTS.look.dir}/.`);
     saveState(solutionDir, state);
   }
 }
@@ -676,7 +794,7 @@ const commands = {
     const solutionDir = path.join(rootDir, slug);
     if (exists(path.join(solutionDir, 'state.json'))) refuse(`Solution "${slug}" already exists. Use "next ${slug}" to continue it.`);
     const name = typeof opt.name === 'string' ? opt.name : slug;
-    for (const d of ['notes', 'reports', 'design/direction', 'architecture', 'rollout/guides']) fs.mkdirSync(path.join(solutionDir, d), { recursive: true });
+    for (const d of ['notes', 'reports', 'design/direction', 'design/visual', 'architecture', 'rollout/guides']) fs.mkdirSync(path.join(solutionDir, d), { recursive: true });
     writeJson(path.join(solutionDir, 'spec.json'), emptySpec(name, slug));
     const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])), history: [] };
     log(state, 'created', 'spec', name);
@@ -702,7 +820,7 @@ const commands = {
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') st.round += 1;
     else if (st.status === 'submitted' || st.status === 'ready') st.round += 1;
-    const seeded = stage.id === DIRECTION_STAGE ? seedDraft(ctx) : '';
+    const seeded = partOfStage(stage.id) ? seedPart(ctx, partOfStage(stage.id)) : '';
     const was = st.status;
     st.status = 'in_progress';
     st.audits = [];
@@ -732,13 +850,14 @@ const commands = {
       if (result.warnings.length) notes.push(`${result.warnings.length} warning(s) for the auditor to judge. Run: check ${ctx.slug}`);
     }
     st.system = null;
-    if (stage.id === DIRECTION_STAGE) {
-      const result = validateDirection(ctx);
-      // The orchestrator writes the pin: the version and digest of the design
-      // system this solution is designed against.
-      writeJson(path.join(ctx.solutionDir, SYSTEM_LOCK), result.pin);
-      st.system = { publish: result.publish, base: result.latest, version: result.pin.version };
-      notes.push(result.publish ? `The design system of ${ctx.slug} differs from what is published. It becomes version ${result.pin.version} for every solution when the user confirms this stage.` : `${ctx.slug} is pinned to published design system version ${result.pin.version}.`);
+    const part = partOfStage(stage.id);
+    if (part) {
+      const result = part === 'rules' ? validateDirection(ctx) : validateVisual(ctx);
+      // The orchestrator writes the pin: the version and digest of the part
+      // of the design system this solution is designed against.
+      writeJson(path.join(ctx.solutionDir, SYSTEM_PARTS[part].lock), result.pin);
+      st.system = { part, publish: result.publish, base: result.latest, version: result.pin.version };
+      notes.push(result.publish ? `The ${part} of the design system of ${ctx.slug} ${part === 'rules' ? 'differ' : 'differs'} from what is published. The design system becomes version ${result.pin.version} for every solution when the user confirms this stage.` : `${ctx.slug} is pinned to published design system version ${result.pin.version} for its ${part}.`);
     }
     if (stage.id === 'wireframes') {
       const loaded = loadTexts(ctx.solutionDir);
@@ -904,10 +1023,11 @@ const commands = {
     st.confirmed = { by: opt.by, words: opt.words.trim(), at: now(), digest, base: st.base, round: st.round };
     if (quoted) st.confirmed.message_turn = quoted.turn;
     let published = null;
-    if (stage.id === DIRECTION_STAGE) {
-      if (st.system && st.system.publish) published = publishSystem(ctx, opt.by);
+    if (partOfStage(stage.id)) {
+      if (st.system && st.system.publish) published = publishSystem(ctx, partOfStage(stage.id), opt.by);
       const kept = ctx.state.design_system_kept;
       if (kept && kept.version !== latestVersion(ctx.rootDir)) delete ctx.state.design_system_kept;
+      delete st.carried_look;
     }
     st.status = 'confirmed';
     log(ctx.state, 'confirmed', stage.id, `${opt.by}: "${opt.words.trim()}"`);
@@ -1016,34 +1136,40 @@ const commands = {
     });
     const pins = solutions(ctx.rootDir).map((slug) => {
       const dir = path.join(ctx.rootDir, slug);
-      const lock = readSystemLock(dir);
       const state = loadState(dir);
-      if (!lock) return { slug, version: null, status: 'not pinned yet' };
-      if (lock.version >= latest) return { slug, version: lock.version, status: lock.version > latest ? 'a draft, published when its design direction is confirmed' : 'current' };
-      const cmp = compareSystems(draftDir(dir), versionDir(ctx.rootDir, latest));
       const kept = state && state.design_system_kept && state.design_system_kept.version === latest;
-      return { slug, version: lock.version, status: cmp.kind !== 'breaking' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to adopt or keep` };
+      const parts = Object.fromEntries(PART_NAMES.map((part) => {
+        const lock = readPartLock(dir, part);
+        if (!lock) return [part, { version: null, status: 'not set yet' }];
+        if (lock.version > latest) return [part, { version: lock.version, status: `a draft, published when its ${part === 'rules' ? 'design direction' : 'visual design system stage'} is confirmed` }];
+        const cmp = comparePart(part, partDir(dir, part), versionDir(ctx.rootDir, latest, part));
+        return [part, { version: lock.version, status: cmp.kind === 'same' ? 'current' : cmp.kind === 'additive' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to adopt or keep` }];
+      }));
+      return { slug, ...parts };
     });
     const result = { folder: `${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}`, latest, versions, pins };
     if (opt.json) { console.log(JSON.stringify(result, null, 2)); return; }
-    console.log(latest ? `Design system: latest published version is ${latest}, in ${result.folder}/v${latest}/.` : 'Design system: nothing published yet. The first design direction builds version 1.');
+    console.log(latest ? `Design system: latest published version is ${latest}, in ${result.folder}/v${latest}/ (rules/ and look/).` : 'Design system: nothing published yet. The first design direction builds version 1.');
     for (const v of versions) console.log(`  version ${v.version}${v.kind ? ` (${v.kind})` : ''}${v.solution ? `, from ${v.solution}` : ''}${v.summary ? `: ${v.summary}` : ''}`);
-    for (const p of pins) console.log(`  ${p.slug}: ${p.version === null ? p.status : `version ${p.version} (${p.status})`}`);
-    console.log(`Each solution works on its own copy in <slug>/${SYSTEM_DRAFT}/. The orchestrator writes the pin and publishes a changed copy when the user confirms the design direction.`);
+    const show = (p) => (p.version === null ? p.status : `version ${p.version} (${p.status})`);
+    for (const p of pins) console.log(`  ${p.slug}: rules ${show(p.rules)}; look ${show(p.look)}`);
+    console.log(`Each solution works on its own copy: the rules in <slug>/${SYSTEM_PARTS.rules.dir}/ (design direction), the look in <slug>/${SYSTEM_PARTS.look.dir}/ (visual design system). The orchestrator writes the pins and publishes a changed copy when the user confirms its stage.`);
   },
 
   'keep-pin'({ pos, opt }) {
     const ctx = context(opt, pos[0]);
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Keeping the older version is the user\'s decision: --by <name> --words "<their reply>".');
-    const lock = readSystemLock(ctx.solutionDir);
-    if (!lock) refuse(`${ctx.slug} has no design direction yet, so there is no version to keep.`);
+    const locks = PART_NAMES.map((part) => readPartLock(ctx.solutionDir, part)).filter(Boolean);
+    if (!locks.length) refuse(`${ctx.slug} has no design direction yet, so there is no version to keep.`);
     const latest = latestVersion(ctx.rootDir);
-    if (systemPinHolds(ctx.rootDir, ctx.solutionDir, ctx.state)) refuse(`${ctx.slug} has nothing to decide: no published version changes what it was designed against.`);
+    const changed = systemChanges(ctx).parts;
+    if (PART_NAMES.every((part) => partPinHolds(ctx.rootDir, ctx.solutionDir, ctx.state, part))) refuse(`${ctx.slug} has nothing to decide: no published version changes what it was designed against.`);
     requireUserWrote(ctx, latest, 'keep the older version', opt.words);
-    ctx.state.design_system_kept = { version: latest, lock_version: lock.version ?? null, by: opt.by, words: opt.words.trim(), at: now() };
-    log(ctx.state, 'kept-pin', DIRECTION_STAGE, `${opt.by}: "${opt.words.trim()}" (stays on version ${lock.version}, latest is ${latest})`);
+    const on = Math.min(...(changed.length ? changed.map((p) => p.lock.version) : locks.map((l) => l.version)));
+    ctx.state.design_system_kept = { version: latest, lock_version: on, by: opt.by, words: opt.words.trim(), at: now() };
+    log(ctx.state, 'kept-pin', SYSTEM_PARTS[changed.length ? changed[0].part : 'rules'].stage, `${opt.by}: "${opt.words.trim()}" (stays on version ${on}, latest is ${latest})`);
     saveState(ctx.solutionDir, ctx.state);
-    console.log(`${ctx.slug} stays on design system version ${lock.version}, which it keeps in ${SYSTEM_DRAFT}/. If a later version changes it again, the user is asked again.`);
+    console.log(`${ctx.slug} stays on design system version ${on}, which it keeps in its own copy. If a later version changes it again, the user is asked again.`);
   },
 
   adopt({ pos, opt }) {
@@ -1051,47 +1177,65 @@ const commands = {
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Adopting a design system version is the user\'s decision: --by <name> --words "<their reply>".');
     const { rootDir, solutionDir, state } = ctx;
     const latest = latestVersion(rootDir);
-    const lock = readSystemLock(solutionDir);
-    const draft = draftDir(solutionDir);
-    if (!lock || !exists(path.join(draft, 'system.json'))) refuse(`${ctx.slug} has no design direction yet. It starts from the latest published version by itself.`);
-    if (lock.version >= latest) refuse(`${ctx.slug} is already on the latest design system (version ${lock.version}).`);
-    if (systemDigest(draft) !== lock.digest) refuse(`The design system copy of ${ctx.slug} has changes of its own that are not published. The design lead brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ by hand, in the design direction.`);
-    const st = state.stages[DIRECTION_STAGE];
-    if (st.status === 'submitted' || st.status === 'ready') refuse(`The design direction of ${ctx.slug} is in audit or waiting for the user. Run begin first, then adopt.`);
-    requireUserWrote(ctx, latest, 'adopt it', opt.words);
-    const cmp = compareSystems(draft, versionDir(rootDir, latest));
-    const words = `${opt.by}: "${opt.words.trim()}"`;
-    copySystem(versionDir(rootDir, latest), draft);
-    delete state.design_system_kept;
-    if (!st.confirmed) {
-      log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${lock.version} to ${latest})`);
-      saveState(solutionDir, state);
-      console.log(`${ctx.slug} now works on design system version ${latest}. Its design direction is not confirmed yet, so the design lead carries on against it.`);
-      return;
+    // The parts this solution holds that the latest version does differently.
+    const behind = [];
+    let any = false;
+    for (const part of PART_NAMES) {
+      const lock = readPartLock(solutionDir, part);
+      const copy = partDir(solutionDir, part);
+      if (!lock || !exists(path.join(copy, SYSTEM_PARTS[part].manifest))) continue;
+      any = true;
+      if (lock.version >= latest) continue;
+      const cmp = comparePart(part, copy, versionDir(rootDir, latest, part));
+      if (cmp.kind !== 'same') behind.push({ part, lock, copy, cmp, st: state.stages[SYSTEM_PARTS[part].stage] });
     }
-    writeJson(path.join(solutionDir, SYSTEM_LOCK), { version: latest, digest: systemDigest(draft) });
-    if (cmp.kind === 'breaking' && cmp.scope === 'full') {
-      // Patterns, content rules or the brand voice changed: the direction
-      // itself must be redone against the new system.
-      const digest = currentDigest(rootDir, solutionDir, DIRECTION_STAGE);
-      st.digest = digest;
-      const rerun = reopenFrom(ctx, DIRECTION_STAGE, `adopt design system version ${latest}: ${cmp.changes.filter((c) => c.breaking).map((c) => c.what).join('; ')}`, opt.by);
-      log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${lock.version} to ${latest})`);
+    if (!any) refuse(`${ctx.slug} has no design direction yet. It starts from the latest published version by itself.`);
+    if (!behind.length) refuse(`${ctx.slug} is already on the latest design system (version ${latest}).`);
+    for (const b of behind) {
+      if (partDigest(b.copy) !== b.lock.digest) refuse(`The design system copy of ${ctx.slug} in ${SYSTEM_PARTS[b.part].dir}/ has changes of its own that are not published. The design lead brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${b.part}/ by hand, in the stage that owns them.`);
+      if (b.st.status === 'submitted' || b.st.status === 'ready') refuse(`Stage "${SYSTEM_PARTS[b.part].stage}" of ${ctx.slug} is in audit or waiting for the user. Run begin first, then adopt.`);
+    }
+    requireUserWrote(ctx, latest, 'adopt it', opt.words);
+    const from = Math.min(...behind.map((b) => b.lock.version));
+    const words = `${opt.by}: "${opt.words.trim()}"`;
+    const reason = `adopt design system version ${latest}: ${behind.flatMap((b) => b.cmp.changes.filter((c) => c.breaking).map((c) => c.what)).join('; ')}`;
+    for (const b of behind) {
+      copySystem(versionDir(rootDir, latest, b.part), b.copy);
+      if (b.st.confirmed) writeJson(path.join(solutionDir, SYSTEM_PARTS[b.part].lock), { version: latest, digest: partDigest(b.copy) });
+    }
+    delete state.design_system_kept;
+    const rules = behind.find((b) => b.part === 'rules');
+    const look = behind.find((b) => b.part === 'look');
+    if (rules && rules.st.confirmed && rules.cmp.kind === 'breaking') {
+      // Patterns, content rules, the name, the tone or the languages changed:
+      // the direction itself must be redone against the new rules.
+      rules.st.digest = currentDigest(rootDir, solutionDir, DIRECTION_STAGE);
+      const rerun = reopenFrom(ctx, DIRECTION_STAGE, reason, opt.by);
+      log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${from} to ${latest})`);
       saveState(solutionDir, state);
       console.log(`${ctx.slug} adopts design system version ${latest}. Its patterns, content rules or brand voice changed, so these stages run again, in order: ${rerun.join(' > ')}.`);
       return;
     }
-    // Only the look changed, or the version only adds: the design direction,
-    // tasks and wireframes stand. A change to the look reruns the solution
-    // from the prototype; an addition reruns nothing.
-    const visual = cmp.kind === 'breaking';
-    reseal(rootDir, solutionDir, state, visual ? stageIndex('wireframes') : STAGES.length - 1);
+    if (!behind.some((b) => b.st.confirmed)) {
+      log(state, 'adopted', SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest})`);
+      saveState(solutionDir, state);
+      console.log(`${ctx.slug} now works on design system version ${latest}. The stage that holds what changed is not confirmed yet, so the design lead carries on against it.`);
+      return;
+    }
+    // The rules only gained something: every confirmed stage stands. A
+    // change to the look leaves the design direction, tasks, wireframes and
+    // the visual design system stage standing, and reruns the solution from
+    // the prototype. An addition reruns nothing.
+    const last = STAGES.length - 1;
+    if (rules && rules.st.confirmed) reseal(rootDir, solutionDir, state, DIRECTION_STAGE, last);
+    const visual = Boolean(look && look.st.confirmed && look.cmp.kind === 'breaking');
+    if (look && look.st.confirmed) reseal(rootDir, solutionDir, state, VISUAL_STAGE, visual ? stageIndex(VISUAL_STAGE) : last);
     const proto = state.stages.prototype;
-    if (visual && proto.status !== 'pending') proto.reopened = { at: now(), reason: `adopt design system version ${latest}: ${cmp.changes.filter((c) => c.breaking).map((c) => c.what).join('; ')}`, by: opt.by };
-    log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${lock.version} to ${latest}, ${visual ? 'reruns from the prototype' : 'nothing reruns'})`);
+    if (visual && proto.status !== 'pending') proto.reopened = { at: now(), reason, by: opt.by };
+    log(state, 'adopted', visual ? VISUAL_STAGE : SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest}, ${visual ? 'reruns from the prototype' : 'nothing reruns'})`);
     saveState(solutionDir, state);
     console.log(visual
-      ? `${ctx.slug} adopts design system version ${latest}. Only the look changed: its design direction, tasks and wireframes stand, and every stage from the prototype on runs again, in order.`
+      ? `${ctx.slug} adopts design system version ${latest}. Only the look changed: its design direction, tasks, wireframes and visual design system stage stand, and every stage from the prototype on runs again, in order.`
       : `${ctx.slug} adopts design system version ${latest}, which only adds to the version it had. Nothing runs again.`);
   },
 
@@ -1150,7 +1294,7 @@ function nextAction(ctx) {
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
     const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
-    return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${waiting.join(', ')}.${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --verdict pass|fail|upstream [--target <stage>] --report reports/<file> --blocking N --major N --minor N --summary "..."` };
+    return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${waiting.join(', ')}.${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report)` };
   }
   return { ...base, action: 'confirm', audits: st.audits, instruction: `Audits passed. Present stage "${stage.id}" to the user in plain words and end your turn. After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they ask for a change instead, run begin again and rework.` };
 }
@@ -1158,7 +1302,8 @@ function nextAction(ctx) {
 // A solution that was designed before the design direction existed already
 // has screens the user confirmed. Its first design direction starts from them.
 function earlierScreensNote(ctx, stageId) {
-  if (stageId !== DIRECTION_STAGE || readSystemLock(ctx.solutionDir)) return '';
+  if (stageId === VISUAL_STAGE && ctx.state.stages[VISUAL_STAGE].carried_look) return ` This solution already has a look, made in its design direction before this stage existed (${SYSTEM_PARTS.look.dir}/). Tell the design lead to start from it: check it against the components the wireframes use, and keep what the user approved wherever it serves.`;
+  if (stageId !== DIRECTION_STAGE || readPartLock(ctx.solutionDir, 'rules')) return '';
   const had = ['design/prototype/index.html', 'design/wireframes/index.html'].filter((rel) => exists(path.join(ctx.solutionDir, rel)));
   if (!had.length) return '';
   return ` This solution already has screens the user confirmed before the design direction existed (${had.join(', ')}). Tell the design lead to derive the direction from them, so that what the user approved stands wherever the rules allow.`;
@@ -1215,18 +1360,28 @@ Patterns proven in one solution and reusable in the next go here, sorted as core
 `;
 
 const DESIGN_SYSTEM_TEMPLATE = {
-  'system.json': JSON.stringify({
-    version: 0,
-    note: 'Empty until the first design direction builds version 1. Brand facts come only from the user: see the Brand section of profile.md.',
-    brand: {},
-    interface_languages: [],
-    changelog: [],
-  }, null, 2) + '\n',
-  'tokens.json': JSON.stringify({ color: {}, type: {}, space: {}, radius: {}, elevation: {}, modes: { light: {}, dark: {} } }, null, 2) + '\n',
-  'components.md': '# Components\n\nEmpty until the first design direction. Each component: purpose, states, when to use it, accessibility notes, touch size per device.\n',
-  'patterns.md': '# Interaction patterns\n\nEmpty until the first design direction.\n',
-  'content-guide.md': '# Content guide\n\nEmpty until the first design direction. Voice and tone, message formulas, capitalisation, numbers and dates, per interface language.\n',
-  'preview/index.html': '<!doctype html>\n<meta charset="utf-8">\n<title>Design system</title>\n<p>Empty until the first design direction renders every token and component here.</p>\n',
+  rules: {
+    'system.json': JSON.stringify({
+      version: 0,
+      note: 'Empty until the first design direction builds version 1. The name and the tone come only from the user: see the Brand section of profile.md.',
+      brand: {},
+      interface_languages: [],
+      changelog: [],
+    }, null, 2) + '\n',
+    'patterns.md': '# Interaction patterns\n\nEmpty until the first design direction.\n',
+    'content-guide.md': '# Content guide\n\nEmpty until the first design direction. Voice and tone, message formulas, capitalisation, numbers and dates, per interface language.\n',
+  },
+  look: {
+    'look.json': JSON.stringify({
+      version: 0,
+      note: 'Empty until the first visual design system stage builds the look. The logo, the colours and the typefaces come only from the user: see the Brand section of profile.md.',
+      brand: {},
+      changelog: [],
+    }, null, 2) + '\n',
+    'tokens.json': JSON.stringify({ color: {}, type: {}, space: {}, radius: {}, elevation: {}, modes: { light: {}, dark: {} } }, null, 2) + '\n',
+    'components.md': '# Components\n\nEmpty until the first visual design system stage. Each component: purpose, states, when to use it, accessibility notes, touch size per device.\n',
+    'preview/index.html': '<!doctype html>\n<meta charset="utf-8">\n<title>Design system</title>\n<p>Empty until the first visual design system stage renders every token and component here.</p>\n',
+  },
 };
 
 const HELP = `process-factory orchestrator
@@ -1244,7 +1399,7 @@ const HELP = `process-factory orchestrator
   render <slug>                      write spec.md from spec.json
   trace <slug> [--json]              where each spec id shows up in design, code and tests
   status [slug] [--json]             where each solution stands
-  system [--json]                    the design system: published versions, and which solution is on which
+  system [--json]                    the design system: published versions, and which version each solution is on
   adopt <slug> --by NAME --words "their reply"
                                      the user takes the latest design system version for a solution
   keep-pin <slug> --by NAME --words "their reply"

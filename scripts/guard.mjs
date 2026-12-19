@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, readMessages, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
-  stageValidity, firstOpenStage, isInside, outsideBuildLock, DESIGN_SYSTEM_DIRNAME, SYSTEM_DRAFT,
+  stageValidity, firstOpenStage, isInside, outsideBuildLock, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS,
 } from './lib.mjs';
 
 function readInput() {
@@ -61,10 +61,10 @@ function onEdit(input) {
   const slugs = fs.readdirSync(root).filter((d) => exists(path.join(root, d, 'state.json')));
 
   // The published design system is written by the orchestrator alone, when
-  // the user confirms a design direction that changed it. A solution's own
-  // copy, in its design direction, follows the rules of that stage below.
+  // the user confirms a stage that changed it. A solution's own copy follows
+  // the rules of the stage that holds it, below.
   if (isInside(path.join(root, DESIGN_SYSTEM_DIRNAME), target)) {
-    deny(`${path.basename(root)}/${DESIGN_SYSTEM_DIRNAME}/ holds the published versions of the design system. Nobody edits them. To change the system, the design lead edits the solution's own copy in <slug>/${SYSTEM_DRAFT}/ during its design direction, and the orchestrator publishes it as the next version when the user confirms that stage.`);
+    deny(`${path.basename(root)}/${DESIGN_SYSTEM_DIRNAME}/ holds the published versions of the design system. Nobody edits them. To change the system, the design lead edits the solution's own copy: the rules in <slug>/${SYSTEM_PARTS.rules.dir}/ during its design direction, the look in <slug>/${SYSTEM_PARTS.look.dir}/ during its visual design system stage. The orchestrator publishes a changed copy as the next version when the user confirms that stage.`);
     return;
   }
   for (const slug of slugs) {

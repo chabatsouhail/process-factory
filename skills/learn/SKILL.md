@@ -37,10 +37,11 @@ Standardize what does not vary, configure what varies, customize only what is tr
 | Learning | Reopen |
 | --- | --- |
 | A fact about the process: actor, step, rule, record, exception, outcome, goal | `spec` |
-| A brand fact, an interaction principle, a content rule, a message that is missing or says the wrong thing, a pattern or component of the design system | `design-direction` |
+| The name or the tone, an interaction principle, a content rule, a message that is missing or says the wrong thing, an interaction pattern of the design system | `design-direction` |
 | Who does what in which order on which screen, navigation, naming | `tasks` |
 | Layout and controls on a screen, where a message shows, the wording of a message | `wireframes` |
-| Visual layer, behaviour of the prototype | `prototype` |
+| The logo, a colour, a typeface, a token or a component of the design system | `visual-system` |
+| Visual layer of a screen, behaviour of the prototype | `prototype` |
 | Data model, stack, performance, integration, hosting | `architecture` |
 | A defect against the confirmed spec and architecture | `build` |
 | The rollout itself: scope, training, operator guides, support | `rollout` |
@@ -61,13 +62,13 @@ When the rerun is confirmed, update the reusable catalog in `factory/profile.md`
 
 ## 5. Promote what the design proved
 
-A component, pattern or token that this solution added for itself and that proved itself in use belongs in the shared design system, so the next solution starts with it. With the user's agreement, reopen this solution's design direction:
+A component, pattern or token that this solution added for itself and that proved itself in use belongs in the shared design system, so the next solution starts with it. With the user's agreement, reopen the stage that owns it in this solution: the visual design system for a component or a token, the design direction for an interaction pattern.
 
 ```
-reopen <slug> design-direction --reason "promote <what> into the design system: <what use showed, in the user's words>"
+reopen <slug> visual-system --reason "promote <what> into the design system: <what use showed, in the user's words>"
 ```
 
-The design lead moves it from the solution's additions into the solution's copy of the system (`design/direction/system/`), raises the version and adds a changelog line. The stages after it run again as usual, and the orchestrator publishes the new version when the user confirms the design direction. A promotion only adds to the system, so no other solution is interrupted: each starts from the new version at its next design direction, and its user can ask to adopt it sooner, which reruns nothing.
+The design lead moves it from the solution's additions into the solution's copy of the system (`design/visual/system/` for the look, `design/direction/system/` for the rules), raises the version and adds a changelog line. The stages after it run again as usual, and the orchestrator publishes the new version when the user confirms the reopened stage. A promotion only adds to the system, so no other solution is interrupted: each starts from the new version the next time it runs that stage, and its user can ask to adopt it sooner, which reruns nothing.
 
 The candidates are in the additions lists of the solution, `design/wireframes/additions.md` and `design/prototype/additions.md`, each marked with whether another solution would reuse it.
 

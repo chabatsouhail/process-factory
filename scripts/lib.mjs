@@ -14,15 +14,41 @@ export const MESSAGE_MAX_CHARS = 4000;
 // The shared design system lives beside profile.md and serves every solution.
 export const DESIGN_SYSTEM_DIRNAME = 'design-system';
 export const DIRECTION_STAGE = 'design-direction';
-export const SYSTEM_LOCK = 'design/direction/system-lock.json';
-// Each solution carries its own copy of the design system it is designed
-// against. The design lead changes the system there, as a draft. The
-// orchestrator publishes a changed draft as a new, immutable version when the
-// user confirms the design direction.
-export const SYSTEM_DRAFT = 'design/direction/system';
+export const VISUAL_STAGE = 'visual-system';
 export const VERSIONS_DIRNAME = 'versions';
 export const SYSTEM_INDEX = 'index.json';
-export const SYSTEM_FILES = ['system.json', 'tokens.json', 'components.md', 'patterns.md', 'content-guide.md', 'preview/index.html'];
+// The design system has two parts, each owned by one stage. The rules
+// (interaction patterns, content guide, the name, the tone, the languages)
+// are set in the design direction, before any screen is drawn. The look
+// (logo, colours, typefaces, tokens, styled components) is made in the visual
+// design system stage, after the wireframes, when it is known which
+// components the screens use. A published version holds both parts, in
+// versions/v<N>/rules and versions/v<N>/look. Each solution carries its own
+// copy of each part, changes it there as a draft, and the orchestrator
+// publishes a changed part as a new, immutable version when the user confirms
+// the stage that owns it.
+export const SYSTEM_PARTS = {
+  rules: {
+    stage: DIRECTION_STAGE,
+    dir: 'design/direction/system',
+    lock: 'design/direction/system-lock.json',
+    manifest: 'system.json',
+    files: ['system.json', 'patterns.md', 'content-guide.md'],
+    brand: ['name', 'tone'],
+    holds: 'rules (interaction patterns, content guide, name, tone, languages)',
+  },
+  look: {
+    stage: VISUAL_STAGE,
+    dir: 'design/visual/system',
+    lock: 'design/visual/system-lock.json',
+    manifest: 'look.json',
+    files: ['look.json', 'tokens.json', 'components.md', 'preview/index.html'],
+    brand: ['logo', 'colours', 'typefaces'],
+    holds: 'look (logo, colours, typefaces, tokens, components)',
+  },
+};
+export const PART_NAMES = Object.keys(SYSTEM_PARTS);
+export const partOfStage = (stageId) => PART_NAMES.find((p) => SYSTEM_PARTS[p].stage === stageId) || null;
 export const BRAND_FACTS = ['name', 'logo', 'colours', 'typefaces', 'tone'];
 // The message wording of a solution, written at the wireframes stage.
 export const MESSAGE_TEXTS = 'design/wireframes/messages.json';
@@ -43,12 +69,12 @@ export const STAGES = [
   {
     id: 'design-direction',
     title: 'Design direction',
-    steps: 'the interaction, content and visual rules for steps 3 to 8',
+    steps: 'the interaction and content rules for steps 3 to 8',
     maker: 'design-lead',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/direction'],
     required: [
-      'design/direction/interaction.md', 'design/direction/visual.md', 'design/direction/content-guide.md',
+      'design/direction/interaction.md', 'design/direction/content-guide.md',
       'design/direction/messages.json', 'design/direction/system/system.json',
     ],
   },
@@ -69,6 +95,15 @@ export const STAGES = [
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/wireframes'],
     required: ['design/wireframes/index.html', 'design/wireframes/messages.json'],
+  },
+  {
+    id: 'visual-system',
+    title: 'Visual design system',
+    steps: 'the look for steps 6 to 8, for the components the wireframes use',
+    maker: 'design-lead',
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
+    artifacts: ['design/visual'],
+    required: ['design/visual/visual.md', 'design/visual/system/look.json'],
   },
   {
     id: 'prototype',
@@ -263,18 +298,20 @@ export function designSystemDir(rootDir) {
   return path.join(rootDir, DESIGN_SYSTEM_DIRNAME);
 }
 
-export function versionDir(rootDir, n) {
-  return path.join(designSystemDir(rootDir), VERSIONS_DIRNAME, `v${n}`);
+// A published version, or one part of it (versions/v<N>/rules, .../look).
+export function versionDir(rootDir, n, part = '') {
+  return path.join(designSystemDir(rootDir), VERSIONS_DIRNAME, `v${n}`, part);
 }
 
-export function draftDir(solutionDir) {
-  return path.join(solutionDir, SYSTEM_DRAFT);
+// A solution's own copy of one part of the design system.
+export function partDir(solutionDir, part) {
+  return path.join(solutionDir, SYSTEM_PARTS[part].dir);
 }
 
-// One digest over every file of a design system folder, by the files' paths
-// inside it, so a solution's copy and a published version compare equal when
-// their contents are equal. Null when the folder is empty or missing.
-export function systemDigest(dir) {
+// One digest over every file of a folder, by the files' paths inside it, so a
+// solution's copy of a part and the same part of a published version compare
+// equal when their contents are equal. Null when the folder is empty or missing.
+export function partDigest(dir) {
   return digestPaths(dir, ['.']);
 }
 
@@ -283,7 +320,7 @@ export function publishedVersions(rootDir) {
   const dir = path.join(designSystemDir(rootDir), VERSIONS_DIRNAME);
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return []; }
-  return names.map((n) => /^v(\d+)$/.exec(n)).filter(Boolean).map((m) => parseInt(m[1], 10)).filter((n) => exists(path.join(dir, `v${n}`, 'system.json'))).sort((a, b) => a - b);
+  return names.map((n) => /^v(\d+)$/.exec(n)).filter(Boolean).map((m) => parseInt(m[1], 10)).filter((n) => exists(path.join(dir, `v${n}`, 'rules', SYSTEM_PARTS.rules.manifest))).sort((a, b) => a - b);
 }
 
 export function latestVersion(rootDir) {
@@ -298,13 +335,15 @@ export function readSystemIndex(rootDir) {
   } catch { return { versions: [] }; }
 }
 
-// system.json of a design system folder: a solution's copy or a published version.
-export function readDesignSystem(dir) {
-  try { return readJson(path.join(dir, 'system.json')); } catch { return null; }
+// The manifest of one part, in a solution's copy or in a published version:
+// system.json for the rules, look.json for the look.
+export function readManifest(dir, part) {
+  try { return readJson(path.join(dir, SYSTEM_PARTS[part].manifest)); } catch { return null; }
 }
 
-export function readSystemLock(solutionDir) {
-  try { return readJson(path.join(solutionDir, SYSTEM_LOCK)); } catch { return null; }
+// The pin of one part: the version and digest this solution is designed against.
+export function readPartLock(solutionDir, part) {
+  try { return readJson(path.join(solutionDir, SYSTEM_PARTS[part].lock)); } catch { return null; }
 }
 
 function tokenLeaves(obj, prefix = '', out = new Map()) {
@@ -326,80 +365,92 @@ function sections(file) {
   return out;
 }
 
-// What changed from one design system to another, and what it means for a
-// solution designed against the older one.
-//   kind   same | additive | breaking. Additive: everything the older system
+// What changed in one part of the design system from one folder to another,
+// and what it means for a solution designed against the older one.
+//   kind   same | additive | breaking. Additive: everything the older part
 //          holds is still there, unchanged, and something was added.
-//   scope  for a breaking change: "visual" when only the look changed (tokens,
-//          components, logo, colours, typefaces, assets), which touches a
-//          solution from its prototype on; "full" when interaction patterns,
-//          the content guide, the name, the tone or the languages changed,
-//          which touches it from its design direction on.
-const VISUAL_BRAND = new Set(['logo', 'colours', 'typefaces']);
-export function compareSystems(oldDir, newDir) {
+// A breaking change to the look touches a solution from its prototype on. A
+// breaking change to the rules touches it from its design direction on.
+export function comparePart(part, oldDir, newDir) {
   const changes = [];
-  const add = (what, breaking, scope) => changes.push({ what, breaking, scope });
+  const add = (what, breaking) => changes.push({ what, breaking, part });
   const json = (dir, f) => { try { return readJson(path.join(dir, f)); } catch { return null; } };
-  const oldTokens = tokenLeaves(json(oldDir, 'tokens.json') || {});
-  const newTokens = tokenLeaves(json(newDir, 'tokens.json') || {});
-  for (const [k, v] of oldTokens) {
-    if (!newTokens.has(k)) add(`token ${k} removed`, true, 'visual');
-    else if (newTokens.get(k) !== v) add(`token ${k} changed`, true, 'visual');
-  }
-  for (const k of newTokens.keys()) if (!oldTokens.has(k)) add(`token ${k} added`, false, 'visual');
-  const oldSys = json(oldDir, 'system.json') || {};
-  const newSys = json(newDir, 'system.json') || {};
-  for (const key of BRAND_FACTS) {
+  const oldSys = json(oldDir, SYSTEM_PARTS[part].manifest) || {};
+  const newSys = json(newDir, SYSTEM_PARTS[part].manifest) || {};
+  for (const key of SYSTEM_PARTS[part].brand) {
     const a = JSON.stringify((oldSys.brand || {})[key]?.value ?? null);
     const b = JSON.stringify((newSys.brand || {})[key]?.value ?? null);
-    if (a !== b) add(`brand ${key} changed`, a !== 'null', VISUAL_BRAND.has(key) ? 'visual' : 'full');
+    if (a !== b) add(`brand ${key} changed`, a !== 'null');
   }
-  const oldLangs = Array.isArray(oldSys.interface_languages) ? oldSys.interface_languages : [];
-  const newLangs = Array.isArray(newSys.interface_languages) ? newSys.interface_languages : [];
-  for (const l of oldLangs) if (!newLangs.includes(l)) add(`interface language ${l} removed`, true, 'full');
-  for (const l of newLangs) if (!oldLangs.includes(l)) add(`interface language ${l} added`, false, 'full');
-  for (const [file, scope, noun] of [['components.md', 'visual', 'component'], ['patterns.md', 'full', 'pattern'], ['content-guide.md', 'full', 'content guide section']]) {
+  const bySection = (file, noun) => {
     const a = sections(path.join(oldDir, file));
     const b = sections(path.join(newDir, file));
     for (const [h, body] of a) {
-      if (!b.has(h)) add(`${noun} "${h}" removed`, true, scope);
-      else if (b.get(h) !== body) add(`${noun} "${h}" changed`, true, scope);
+      if (!b.has(h)) add(`${noun} "${h}" removed`, true);
+      else if (b.get(h) !== body) add(`${noun} "${h}" changed`, true);
     }
-    for (const h of b.keys()) if (!a.has(h)) add(`${noun} "${h}" added`, false, scope);
+    for (const h of b.keys()) if (!a.has(h)) add(`${noun} "${h}" added`, false);
+  };
+  if (part === 'rules') {
+    const oldLangs = Array.isArray(oldSys.interface_languages) ? oldSys.interface_languages : [];
+    const newLangs = Array.isArray(newSys.interface_languages) ? newSys.interface_languages : [];
+    for (const l of oldLangs) if (!newLangs.includes(l)) add(`interface language ${l} removed`, true);
+    for (const l of newLangs) if (!oldLangs.includes(l)) add(`interface language ${l} added`, false);
+    bySection('patterns.md', 'pattern');
+    bySection('content-guide.md', 'content guide section');
+  } else {
+    const oldTokens = tokenLeaves(json(oldDir, 'tokens.json') || {});
+    const newTokens = tokenLeaves(json(newDir, 'tokens.json') || {});
+    for (const [k, v] of oldTokens) {
+      if (!newTokens.has(k)) add(`token ${k} removed`, true);
+      else if (newTokens.get(k) !== v) add(`token ${k} changed`, true);
+    }
+    for (const k of newTokens.keys()) if (!oldTokens.has(k)) add(`token ${k} added`, false);
+    bySection('components.md', 'component');
+    const assets = (dir) => new Map(listFiles(path.join(dir, 'assets')).map((f) => [path.relative(dir, f).split(path.sep).join('/'), sha256(fs.readFileSync(f))]));
+    const oldAssets = assets(oldDir);
+    const newAssets = assets(newDir);
+    for (const [f, d] of oldAssets) {
+      if (!newAssets.has(f)) add(`${f} removed`, true);
+      else if (newAssets.get(f) !== d) add(`${f} changed`, true);
+    }
+    for (const f of newAssets.keys()) if (!oldAssets.has(f)) add(`${f} added`, false);
   }
-  const assets = (dir) => new Map(listFiles(path.join(dir, 'assets')).map((f) => [path.relative(dir, f).split(path.sep).join('/'), sha256(fs.readFileSync(f))]));
-  const oldAssets = assets(oldDir);
-  const newAssets = assets(newDir);
-  for (const [f, d] of oldAssets) {
-    if (!newAssets.has(f)) add(`${f} removed`, true, 'visual');
-    else if (newAssets.get(f) !== d) add(`${f} changed`, true, 'visual');
-  }
-  for (const f of newAssets.keys()) if (!oldAssets.has(f)) add(`${f} added`, false, 'visual');
+  const kind = !changes.length ? 'same' : changes.some((c) => c.breaking) ? 'breaking' : 'additive';
+  return { kind, changes };
+}
+
+// One published version against another, both parts.
+//   scope  for a breaking change: "visual" when only the look changed, "full"
+//          when the rules changed.
+export function compareSystems(oldVersionDir, newVersionDir) {
+  const changes = PART_NAMES.flatMap((part) => comparePart(part, path.join(oldVersionDir, part), path.join(newVersionDir, part)).changes);
   const breaking = changes.filter((c) => c.breaking);
   const kind = !changes.length ? 'same' : breaking.length ? 'breaking' : 'additive';
-  const scope = breaking.some((c) => c.scope === 'full') ? 'full' : 'visual';
+  const scope = breaking.some((c) => c.part === 'rules') ? 'full' : 'visual';
   return { kind, scope, changes };
 }
 
-// Is a confirmed design direction still good against the published design
-// system? It is when no newer version exists, when the newer version only
-// adds to what this solution was designed against, or when the user chose to
-// keep the older version against exactly the latest one.
-export function systemPinHolds(rootDir, solutionDir, state) {
-  const lock = readSystemLock(solutionDir);
+// Is one part of a solution's design system still good against what is
+// published? It is when no newer version exists, when the newer version
+// leaves this part alone or only adds to it, or when the user chose to keep
+// the older version against exactly the latest one.
+export function partPinHolds(rootDir, solutionDir, state, part) {
+  const lock = readPartLock(solutionDir, part);
   if (!lock) return true;
   const latest = latestVersion(rootDir);
   if (!Number.isInteger(lock.version) || latest <= lock.version) return true;
-  if (compareSystems(draftDir(solutionDir), versionDir(rootDir, latest)).kind !== 'breaking') return true;
+  if (comparePart(part, partDir(solutionDir, part), versionDir(rootDir, latest, part)).kind !== 'breaking') return true;
   const kept = state.design_system_kept;
   return Boolean(kept && kept.version === latest);
 }
 
 // A stage is valid when the user confirmed it, nothing in it changed since,
 // and it was built on the upstream that stands today. The design direction
-// is also invalid when a newer published design system changes or removes
-// something this solution was designed against, and the user has not yet
-// chosen between adopting it and keeping the older version.
+// and the visual design system are also invalid when a newer published
+// design system changes or removes something in their part that this
+// solution was designed against, and the user has not yet chosen between
+// adopting it and keeping the older version.
 export function stageValidity(rootDir, solutionDir, state, idx) {
   const id = STAGE_IDS[idx];
   const st = state.stages[id];
@@ -408,7 +459,8 @@ export function stageValidity(rootDir, solutionDir, state, idx) {
   if (upstream === null || st.confirmed.base !== upstream) return { valid: false, reason: 'upstream-changed' };
   const now = currentDigest(rootDir, solutionDir, id);
   if (now !== st.confirmed.digest) return { valid: false, reason: 'drift' };
-  if (id === DIRECTION_STAGE && !systemPinHolds(rootDir, solutionDir, state)) return { valid: false, reason: 'system-changed' };
+  const part = partOfStage(id);
+  if (part && !partPinHolds(rootDir, solutionDir, state, part)) return { valid: false, reason: 'system-changed' };
   return { valid: true };
 }
 

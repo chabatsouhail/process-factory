@@ -2,34 +2,52 @@
 
 Paths under `factory/` unless stated.
 
-## The design system: `<slug>/design/direction/system/`
+## The design system, in two parts
 
-Every solution has its own copy of the system, in this folder. `begin` of the design direction fills it with the latest published version, or with an empty template (version 0) when nothing is published yet. The first design direction of the workspace builds version 1. The files below are the same in a solution's copy and in a published version (`design-system/versions/v<N>/`). Only the design lead edits the copy, and nobody edits a published version.
+Every solution has its own copy of the system, in two folders. The stage that owns a part fills it at `begin` with that part of the latest published version, or with an empty template (version 0) when nothing is published yet. The files are the same in a solution's copy and in a published version (`design-system/versions/v<N>/rules/` and `design-system/versions/v<N>/look/`). Only the design lead edits a copy, during the stage that owns it, and nobody edits a published version.
 
-### `system.json`
+| Part | Solution's copy | Stage | Files |
+| --- | --- | --- | --- |
+| Rules | `<slug>/design/direction/system/` | design-direction | `system.json`, `patterns.md`, `content-guide.md` |
+| Look | `<slug>/design/visual/system/` | visual-system | `look.json`, `tokens.json`, `components.md`, `preview/index.html`, `assets/` |
+
+### `system.json` (rules)
 
 ```json
 {
   "version": 1,
   "brand": {
-    "name":      { "value": "Atelier Martin", "source": "profile.md" },
-    "logo":      { "value": "assets/logo.svg", "source": "laundry/notes/01-2026-03-04-intake.md" },
-    "colours":   { "value": "deep green #1f5f4a and white", "source": "profile.md" },
-    "typefaces": { "value": "the system font of each device", "source": "assumption", "confirmed_words": "Yes, the phone's own font is fine." },
-    "tone":      { "value": "plain, polite, short", "source": "profile.md" }
+    "name": { "value": "Atelier Martin", "source": "profile.md" },
+    "tone": { "value": "plain, polite, short", "source": "profile.md" }
   },
   "interface_languages": ["fr", "ar"],
   "changelog": [
-    { "version": 1, "solution": "laundry", "summary": "First version: brand, tokens, 14 components, 9 patterns." }
+    { "version": 1, "solution": "laundry", "summary": "First rules: 9 patterns, content guide in two languages." }
   ]
 }
 ```
 
-- `version` is a whole number. When the copy differs from the published version it started from, set it to the latest published number plus one and add a changelog line with that number, the solution and a summary. The orchestrator refuses any other number.
-- Every brand fact (`name`, `logo`, `colours`, `typefaces`, `tone`) has a `value` and a `source`. The source is `profile.md`, a notes file given from the factory folder (`<slug>/notes/<file>`), or `assumption`. An assumption carries `confirmed_words`: the user's own reply, exactly. A value may be "none" when the user said so (no logo, for example).
-- Asset files such as the logo live in `assets/` inside the copy, and the logo's value is its path from there.
+### `look.json` (look)
 
-### `tokens.json`
+```json
+{
+  "version": 2,
+  "brand": {
+    "logo":      { "value": "assets/logo.svg", "source": "laundry/notes/01-2026-03-04-intake.md" },
+    "colours":   { "value": "deep green #1f5f4a and white", "source": "profile.md" },
+    "typefaces": { "value": "the system font of each device", "source": "assumption", "confirmed_words": "Yes, the phone's own font is fine." }
+  },
+  "changelog": [
+    { "version": 2, "solution": "laundry", "summary": "First look: brand, tokens, the 14 components the wireframes use." }
+  ]
+}
+```
+
+- `version` is a whole number: the version of the shared system in which this part last changed. When the copy differs from the published version it started from, set it to the latest published number plus one and add a changelog line with that number, the solution and a summary. The orchestrator refuses any other number. One line of numbers covers both parts, so the first look of a workspace is normally version 2.
+- Every brand fact has a `value` and a `source`: `name` and `tone` in `system.json`, `logo`, `colours` and `typefaces` in `look.json`. The source is `profile.md`, a notes file given from the factory folder (`<slug>/notes/<file>`), or `assumption`. An assumption carries `confirmed_words`: the user's own reply, exactly. A value may be "none" when the user said so (no logo, for example).
+- Asset files such as the logo live in `assets/` inside the look, and the logo's value is its path from there.
+
+### `tokens.json` (look)
 
 ```json
 {
@@ -49,23 +67,23 @@ Every solution has its own copy of the system, in this folder. `begin` of the de
 
 Names say what a token is for, not what it looks like. Each colour pair meets contrast for the place it is used.
 
-The orchestrator generates the tokens file of the prototype and of the code from this file. Every value becomes a CSS custom property named by its path: `color.brand.light` becomes `--color-brand-light`, `space.4` becomes `--space-4`, `type.body.size` becomes `--type-body-size`. Solution-only tokens (`design/direction/tokens.json`, then `design/prototype/tokens.json`) are laid over it in the same format.
+The orchestrator generates the tokens file of the prototype and of the code from this file. Every value becomes a CSS custom property named by its path: `color.brand.light` becomes `--color-brand-light`, `space.4` becomes `--space-4`, `type.body.size` becomes `--type-body-size`. Solution-only tokens (`design/visual/tokens.json`, then `design/prototype/tokens.json`) are laid over it in the same format.
 
-### `components.md`
+### `components.md` (look)
 
-One `## ` section per component, the heading being its name: purpose, anatomy, states (default, focus, pressed, disabled, loading, error), when to use it and when not, accessibility notes (label, role, keyboard), touch size per device, and the tokens it uses.
+One `## ` section per component the screens use, the heading being its name: purpose, anatomy, states (default, focus, pressed, disabled, loading, error), when to use it and when not, accessibility notes (label, role, keyboard), touch size per device, and the tokens it uses.
 
-### `patterns.md`
+### `patterns.md` (rules)
 
-One `## ` section per interaction pattern: the problem, the pattern, an example, and the components it uses. At least: a list that shows first what needs action, confirming an irreversible step, a refused action and its message, empty, loading and error states, working offline and catching up, choosing among many, entering a number or a date on a phone.
+One `## ` section per interaction pattern: the problem, the pattern, an example, and the kinds of control it needs, named in plain words. A pattern describes behaviour and sets no colour, size or spacing. At least: a list that shows first what needs action, confirming an irreversible step, a refused action and its message, empty, loading and error states, working offline and catching up, choosing among many, entering a number or a date on a phone.
 
-### `content-guide.md`
+### `content-guide.md` (rules)
 
 In `## ` sections: voice and tone; the message formula (what happened, then what to do, never blame, never a code); capitalisation; numbers, money, dates and times; per interface language, with examples.
 
 The orchestrator compares versions by these sections: a section with a new heading is an addition, and a section whose text changed or that is gone is a change. So keep one thing per section and do not rename a heading in passing.
 
-### `preview/index.html`
+### `preview/index.html` (look)
 
 Every token and component rendered, in plain HTML and CSS, opened by double click.
 
@@ -74,11 +92,26 @@ Every token and component rendered, in plain HTML and CSS, opened by double clic
 | File | Holds |
 | --- | --- |
 | `interaction.md` | Principles per human actor and device, from the spec's work context, and the system patterns each actor relies on most |
-| `visual.md` | The visual direction: how the system is applied here, and any solution-only additions with the reason they stay out of the shared system |
-| `tokens.json` | Optional. Solution-only tokens, same format as the shared tokens |
 | `content-guide.md` | This solution's content: the glossary terms as they appear on screen, sample data rules, anything the shared guide leaves open |
 | `messages.json` | The message catalog |
-| `system-lock.json` | The pin |
+| `system-lock.json` | The pin for the rules |
+
+## The solution's visual design: `<slug>/design/visual/`
+
+| File | Holds |
+| --- | --- |
+| `visual.md` | The component inventory, then the visual direction: how the look is applied here, and any solution-only additions with the reason they stay out of the shared system |
+| `tokens.json` | Optional. Solution-only tokens, same format as the shared tokens |
+| `system-lock.json` | The pin for the look |
+
+The inventory in `visual.md` is one table:
+
+```markdown
+| Component | Used on | States shown | Styling |
+| --- | --- | --- | --- |
+| Status badge | orders-list.html (TK-01), order.html (TK-02) | received, ready, late | added to the system in version 2 |
+| Signature pad | delivery-confirm.html (TK-04) | empty, signed | solution-only |
+```
 
 ### `messages.json` (the catalog)
 
@@ -103,7 +136,7 @@ Every token and component rendered, in plain HTML and CSS, opened by double clic
 { "version": 1, "digest": "..." }
 ```
 
-The pin: the version and digest of the system this solution is designed against. The orchestrator writes it when the design direction is submitted, and again when the user adopts a newer version.
+A pin: the version and digest of one part of the system this solution is designed against. There is one for the rules (`design/direction/system-lock.json`) and one for the look (`design/visual/system-lock.json`). The orchestrator writes each when its stage is submitted, and again when the user adopts a newer version.
 
 ## The wording: `<slug>/design/wireframes/messages.json`
 
@@ -122,7 +155,7 @@ The pin: the version and digest of the system this solution is designed against.
 
 ## Additions: `design/wireframes/additions.md`, `design/prototype/additions.md`
 
-Only when a stage needs something the direction lacks. One `## ` section per addition:
+Only when a stage needs something the system lacks: an interaction pattern at the wireframes, a component, pattern or token at the prototype. One `## ` section per addition:
 
 ```markdown
 ## Signature pad
@@ -132,4 +165,4 @@ Only when a stage needs something the direction lacks. One `## ` section per add
 - Reuse: another solution with proof of delivery would want it. Candidate for the shared system.
 ```
 
-Kind is component, pattern or token. A token's value goes in `design/prototype/tokens.json`, in the format of the shared tokens. The design lead approves or fails each addition in its audit of the stage.
+Kind is component, pattern or token. A token's value goes in `design/prototype/tokens.json`, in the format of the shared tokens. The design lead approves or fails each addition in its audit of the stage. A component the wireframes use needs no addition: the visual design system stage styles it.

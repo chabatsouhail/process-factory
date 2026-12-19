@@ -1,6 +1,6 @@
 # Process factory
 
-A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through eight stages that always run in order. Auditor agents check every stage, weak work goes back until it passes, and you confirm each stage last. A run carries on until the finished product is ready to deploy.
+A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine stages that always run in order. Auditor agents check every stage, weak work goes back until it passes, and you confirm each stage last. A run carries on until the finished product is ready to deploy.
 
 It is a Claude Code plugin: six skills, fourteen agents, two hooks and one orchestrator script, packaged together.
 
@@ -28,13 +28,14 @@ Every stage runs the same cycle: **work, submit, audit, your confirmation**.
 | # | Stage | Steps of the model | Who does the work | Who checks it before you |
 | --- | --- | --- | --- | --- |
 | 1 | spec | 1 Process research, 2 User research | spec-writer | spec-auditor, domain-guardian |
-| 2 | design direction | The interaction, content and visual rules for steps 3 to 8 | design-lead | design-auditor, usability-auditor, domain-guardian |
+| 2 | design direction | The interaction and content rules for steps 3 to 8 | design-lead | design-auditor, usability-auditor, domain-guardian |
 | 3 | tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, design-lead, domain-guardian |
 | 4 | wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
-| 5 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
-| 6 | architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
-| 7 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
-| 8 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
+| 5 | visual design system | The look for steps 6 to 8, for the components the wireframes use | design-lead | design-auditor, usability-auditor, domain-guardian |
+| 6 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
+| 7 | architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
+| 8 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
+| 9 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
 
 Five things are enforced by a script and hooks, not left to the model's good will:
 
@@ -48,7 +49,7 @@ Five things are enforced by a script and hooks, not left to the model's good wil
 
 The lead conversation does not stop between stages. It pauses only for your confirmation of a stage, for a question about your business, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every stage stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
 
-The run ends when all eight stages are confirmed and the product is **ready to deploy**:
+The run ends when all nine stages are confirmed and the product is **ready to deploy**:
 
 - The build is not accepted without a deployment guide, documented settings with no secret in the code, a database created from migrations, a command for reference data and the first administrator, and a setup that works from a clean copy. The tester proves that setup in a clean copy, and the release auditor follows the guide once more at the end.
 - The rollout plan opens with a go-live checklist: every step from the confirmed build to a running system, each marked ready or yours to do.
@@ -67,13 +68,14 @@ The product goal and the domain knowledge make or break a solution, so the facto
 
 ### Design system and design lead
 
-Every solution in a workspace shares one design system: brand facts, design tokens, components, interaction patterns, a content guide, and a preview page that renders all of it. The **design lead** owns it, separately from the solution designer who draws the screens. It is kept as published versions in `factory/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
+Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is the logo, colours, typefaces, design tokens, styled components, and a preview page that renders them. The **design lead** owns both, separately from the solution designer who draws the screens. The system is kept as published versions in `factory/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
 
-- In the **design direction** stage, right after the spec, the design lead sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. In the first solution of a workspace the design lead also builds version 1 of the design system.
-- The solution designer then draws tasks, wireframes and prototype inside those rules, and the design lead audits each of them, then the code, then the operator guides. A component or pattern the direction did not foresee is declared in an additions list at the stage that needs it, and the design lead approves it there.
-- A design lead changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the design direction, the orchestrator publishes the changed copy as the next version.
-- **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked for them once, with the technology question. If you have none, the design lead proposes a neutral start and you confirm it in your own words.
-- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: adopt it or keep the older version, which the solution still holds in full. Adopting a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its tasks and wireframes stand. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
+- In the **design direction** stage, right after the spec, the design lead sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. No colour or component is decided here. In the first solution of a workspace this stage publishes version 1 of the design system: its rules.
+- In the **visual design system** stage, after the wireframes and before the prototype, the design lead makes the look. By then it is known which components the screens really use (tables, forms, status badges), so it styles those and nothing else. In the first solution of a workspace this stage publishes version 2: the same rules, plus the look.
+- The solution designer draws tasks, wireframes and prototype inside those rules, and the design lead audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the design lead approves it there.
+- A design lead changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
+- **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the design lead proposes a neutral start and you confirm it in your own words.
+- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: adopt it or keep the older version, which the solution still holds in full. Adopting a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
 
 ### Technology
 
@@ -137,7 +139,7 @@ skills/
   factory-rules/               rules every agent follows: stages, deliverables, audit standard
 agents/
   spec-writer                  turns your notes into the spec; never invents a fact
-  design-lead                  owns the design system; sets the design direction; audits screens, code and guides against it
+  design-lead                  owns the design system; sets the design direction and makes the visual design system; audits screens, code and guides
   solution-designer            tasks and information architecture, wireframes, interface and prototype
   architect                    stack, data model, state machines, operations, sliced build plan
   builder                      implements slice by slice, with spec ids at every point of enforcement, and leaves it ready to deploy
@@ -145,7 +147,7 @@ agents/
   domain-guardian              audits every stage: goal served, nothing guessed, nothing ignored
   spec-auditor                 challenges the model: lifecycles, rules, exceptions, records
   design-auditor               the design covers the whole spec and nothing beyond it
-  usability-auditor            judges the design direction and walks every task as each actor in their real work context
+  usability-auditor            judges the design direction and the look, and walks every task as each actor in their real work context
   architecture-auditor         the architecture realizes the whole spec and can be built
   tester                       writes tests from the spec, independently of the builder, runs them, proves the setup from a clean copy
   code-reviewer                fidelity, server-side enforcement, security, error handling (the screens are the design lead's)
@@ -168,8 +170,10 @@ factory/
   <solution>/
     notes/                     your words, verbatim
     spec.json, spec.md         the process spec and its readable version
-    design/direction/          interaction principles, visual direction, content guide, message catalog, and this
-                               solution's own copy of the design system (system/) with its pin
+    design/direction/          interaction principles, content guide, message catalog, and this solution's own
+                               copy of the rules of the design system (system/) with its pin
+    design/visual/             component inventory, visual direction, and this solution's own copy of the look
+                               of the design system (system/) with its pin
     design/                    tasks, information architecture, wireframes, prototype, usability test script
     architecture/              architecture, data model, build plan
     rollout/                   rollout plan, operator guides, hypercare, full deployment
@@ -186,10 +190,11 @@ The code itself is written in your project, outside `factory/`, in the folders t
 
 A running session keeps the version it loaded; the update applies in the next session or after `/reload-plugins`. The orchestrator then brings the workspace up to date the first time it reads it:
 
-- A solution started on an older pipeline gains the new stages. The confirmed spec stays confirmed, the design direction runs next, and every later stage runs again with its audits and your confirmation. A stage that was being worked on, in audit or waiting for you goes back to "must run again"; its files stay and are updated, not redone from nothing.
+- A solution started on an older pipeline gains the new stages. Everything confirmed before a new stage stays confirmed, the new stage runs next, and every later stage runs again with its audits and your confirmation. A stage that was being worked on, in audit or waiting for you goes back to "must run again"; its files stay and are updated, not redone from nothing.
 - A solution that already had screens you confirmed gets a design direction derived from those screens, so that what you approved stands wherever the rules allow.
 - An older `profile.md` gains the Brand section, and you are asked for your brand facts once.
-- A design system kept as one live folder (version 0.2.0) becomes a published version, and each solution designed against it gets its own copy and keeps every stage it had confirmed.
+- A design system kept as one live folder (version 0.2.0) becomes a published version, and each solution designed against it gets its own copy.
+- A solution from version 0.3, whose design direction held the whole design system, keeps its confirmed design direction, tasks and wireframes. The look it already had (tokens, components, logo, colours, typefaces, visual direction) moves into the new visual design system stage, which runs next and starts from that look, so nothing you approved is redone from nothing. The prototype and the stages after it run again. Published versions are split into rules and look in the same way.
 
 ## Models and cost
 
@@ -208,7 +213,7 @@ The lead conversation runs on whatever model your session uses. It coordinates m
 
 When a stage keeps failing, the lead conversation raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A full run dispatches a maker and two to four auditors per stage, about 33 dispatches for a clean run, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
+A full run dispatches a maker and two to four auditors per stage, about 37 dispatches for a clean run, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
@@ -227,5 +232,5 @@ A full run dispatches a maker and two to four auditors per stage, about 33 dispa
 - The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already; anything else is listed under `ignore_paths` in the build plan.
 - The orchestrator can be run by hand: `node scripts/factory.mjs` prints its commands, and `node scripts/factory.mjs status` shows every solution in the current project.
-- `node scripts/factory.mjs system` lists the published design system versions and which solution is on which.
+- `node scripts/factory.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.

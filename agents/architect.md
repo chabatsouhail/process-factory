@@ -16,7 +16,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/SKILL.md` and the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/stages.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage architecture`. If it refuses, stop and report the refusal word for word.
 3. Read the product goal, the glossary and the technology section of `spec.json`, and `factory/profile.md`. Hold everything you do against the goal.
-4. Read the whole confirmed spec, the confirmed design direction with the solution's design system in `design/direction/system/`, the tasks, the information architecture, the message wording in `design/wireframes/messages.json` and the prototype with its additions list, if it has one. Look at the existing project code, if any, for conventions already in place.
+4. Read the whole confirmed spec, the confirmed design direction with the rules of the solution's design system in `design/direction/system/`, the confirmed visual design system in `design/visual/` with the look in `design/visual/system/`, the tasks, the information architecture, the message wording in `design/wireframes/messages.json` and the prototype with its additions list, if it has one. Look at the existing project code, if any, for conventions already in place.
 
 ## Your work
 
