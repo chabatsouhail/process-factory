@@ -10,36 +10,36 @@ Maker: spec-writer. Method: the `process-spec` skill.
 - `spec.md`: generated with `render`, for reading.
 - The gap checker reports no `GAP` and no `ASK USER` line before the stage can be submitted. `ASK USER` points are closed by the user, through the lead conversation.
 
-## design-direction (the rules for steps 3 to 8)
+## design-direction (the interaction and content rules for steps 3 to 8)
 
 Maker: design-lead. Auditors: design-auditor, usability-auditor, domain-guardian. Method and file formats: the `design-system` skill.
 
-The rules for all three kinds of design are set once, here, before any screen is drawn. The later design stages apply them layer by layer, and the design lead audits each layer.
+The rules for interaction and content are set once, here, before any screen is drawn, because tasks and wireframes depend on them. The look is not set here. It is made in the visual design system stage, after the wireframes, when it is known which components the screens use.
 
-| Kind of design | Rules set here | Applied in | Checked by |
+| Kind of design | Rules set in | Applied in | Checked by |
 | --- | --- | --- | --- |
-| Interaction | Principles per actor and device, plus the system's patterns | tasks (flows, navigation), wireframes (controls, states), prototype (behaviour) | design-lead, usability-auditor |
-| Content | Content guide, glossary terms, the catalog of messages | tasks (area and screen names), wireframes (labels, the wording of every message, sample data) | design-lead, domain-guardian |
-| Visual | The tokens and components of the system, plus solution-only additions | prototype (visual layer) | design-lead, usability-auditor |
+| Interaction | design-direction: principles per actor and device, plus the system's patterns | tasks (flows, navigation), wireframes (controls, states), prototype (behaviour) | design-lead, usability-auditor |
+| Content | design-direction: content guide, glossary terms, the catalog of messages | tasks (area and screen names), wireframes (labels, the wording of every message, sample data) | design-lead, domain-guardian |
+| Visual | visual-system: the tokens and components of the system, plus solution-only additions | prototype (visual layer) | design-lead, usability-auditor |
 | All three, in code | The same | build | design-lead, code-reviewer |
 
-`design/direction/system/` (this solution's own copy of the shared design system)
-- `begin` puts it there: the latest published version, or an empty template when the workspace has none yet. The first design direction of a workspace builds version 1 in it, from the brand facts the user gave in the Brand section of `factory/profile.md` or in the notes. Later directions reuse it and extend it only with what other solutions would reuse.
-- `system.json` (version, brand facts with their sources, interface languages, changelog), `tokens.json`, `components.md`, `patterns.md`, `content-guide.md`, `preview/index.html`, and `assets/` for a logo.
+`design/direction/system/` (this solution's own copy of the rules of the shared design system)
+- `begin` puts it there: the rules of the latest published version, or an empty template when the workspace has none yet. The first design direction of a workspace builds version 1 in it. Later directions reuse it and extend it only with what other solutions would reuse.
+- `system.json` (version, the name as shown and the tone with their sources, interface languages, changelog), `patterns.md`, `content-guide.md`.
+- The name as shown to users and the tone of voice are the user's, from the Brand section of `factory/profile.md` or the notes. The logo, the colours and the typefaces are not asked for at this stage.
 - A copy that differs from every published version is a new version: set `version` to the latest published number plus one and add a changelog line. The orchestrator publishes it to `factory/design-system/versions/` when the user confirms this stage, and not before. Nobody edits the published versions.
 
 `design/direction/`
 - `interaction.md`: interaction principles per human actor and device, from the work context in the spec.
-- `visual.md`: how the system is applied here, and any solution-only additions with the reason they stay out of the shared system. Solution-only tokens in `tokens.json`, if any.
 - `content-guide.md`: this solution's content, on top of the shared guide.
 - `messages.json`: the catalog. The interface languages of this solution as short codes, from the interface language in the spec, and one entry per system rule that can refuse an action (validation, permission, constraint, policy) and per exception, ids `MSG-01` onward. Each entry says in one plain sentence what the message must tell the person. The wording itself is written at the wireframes stage.
-- `system-lock.json`: the pin, the version and digest of the system this solution is designed against. The orchestrator writes it at submit. Do not write it.
+- `system-lock.json`: the pin, the version and digest of the rules this solution is designed against. The orchestrator writes it at submit. Do not write it.
 
-The orchestrator refuses to submit the stage unless the system copy is complete with a version of 1 or more, every brand fact has a source and no brand assumption is unconfirmed, a changed copy carries the next version number and its changelog line, the catalog names its languages, and every refusing rule and exception has its catalog entry.
+The orchestrator refuses to submit the stage unless the rules copy is complete with a version of 1 or more, the name and the tone have a source and no assumption about them is unconfirmed, a changed copy carries the next version number and its changelog line, the catalog names its languages, and every refusing rule and exception has its catalog entry.
 
 When a later published version changes or removes something this solution was designed against, the solution stops and the user decides: adopt it or keep this version. A version that only adds interrupts nothing. The `design-system` skill has the detail.
 
-On a solution that already has confirmed screens from before the design direction existed, derive the direction from those screens: describe the principles, wording and look they already follow, so that what the user approved stands wherever the rules allow. Report where a screen cannot stand.
+On a solution that already has confirmed screens from before the design direction existed, derive the direction from those screens: describe the principles and wording they already follow, so that what the user approved stands wherever the rules allow. Report where a screen cannot stand.
 
 ## tasks (steps 3 and 4: task analysis, information architecture)
 
@@ -62,20 +62,42 @@ Maker: solution-designer. Auditors: design-auditor, usability-auditor, design-le
 
 `design/wireframes/`: low-fidelity HTML, one file per screen, plain grey boxes and real labels, no visual polish. `index.html` lists every screen grouped by actor and links to it.
 - Every task has its screens, each marked with `data-task="TK-01"` on the main element and a visible caption naming the task.
-- Each screen shows placement, controls and states: empty, loading, filled, error, and the entity state it displays, using the interaction patterns of the design system.
+- Each screen shows placement, controls and states: empty, loading, filled, error, and the entity state it displays, using the interaction patterns of the design system. Controls are named plainly and consistently (table, form field, status badge, primary button), because the visual design system stage styles exactly the components these screens use.
 - `design/wireframes/messages.json`: the wording of every message of the catalog, one text per message and per interface language, following the content guides and saying what the catalog entry says it must. This file is the one source of every message's words for the prototype, the code and the operator guides. The orchestrator refuses the stage while a message lacks its wording in any language.
 - Every exception path has a screen or a visible state on a screen. Every system rule that can refuse an action shows its message, worded exactly as in `messages.json`, marked `data-message="MSG-01"` where it appears.
-- `design/wireframes/additions.md`, only if a screen needs a pattern or component the direction lacks: see "What the direction did not foresee" in the factory rules.
+- `design/wireframes/additions.md`, only if a screen needs an interaction pattern the direction lacks: see "What the direction did not foresee" in the factory rules. Components need no declaration here: they get their look in the next stage.
 - Layout fits the platform and devices in the spec. Labels use the interface language in the spec.
 - Sample data is realistic for the business. No lorem ipsum.
+
+## visual-system (the look for steps 6 to 8)
+
+Maker: design-lead. Auditors: design-auditor, usability-auditor, domain-guardian. Method and file formats: the `design-system` skill.
+
+The look is made here, after the wireframes and before the prototype, so that it styles the components the tasks and wireframes really use and nothing else. Brand facts about the look (logo, colours, typefaces) are asked for here, not earlier.
+
+`design/visual/visual.md`
+- The component inventory, first: a table of every component the confirmed wireframes use, the screens that use it, and where its styling comes from (already in the system, added to the system by this stage, or solution-only). Every control and state on a wireframe maps to a row. Nothing is styled that no screen uses, except what the system already held from earlier solutions.
+- The visual direction: how the look is applied in this solution (density, hierarchy, light and dark), and any solution-only additions with the reason they stay out of the shared system. Solution-only tokens in `design/visual/tokens.json`, if any.
+
+`design/visual/system/` (this solution's own copy of the look of the shared design system)
+- `begin` puts it there: the look of the latest published version, or an empty template when the workspace has no look yet. The first visual design system stage of a workspace builds the look, from the brand facts the user gave in the Brand section of `factory/profile.md` or in the notes. Later ones reuse it and add only the components their wireframes use and the system lacks.
+- `look.json` (version, the logo, the colours and the typefaces with their sources, changelog), `tokens.json`, `components.md`, `preview/index.html`, and `assets/` for a logo.
+- A copy that differs from every published version is a new version, numbered and published as at the design direction. The rules of the system are carried into that version unchanged.
+- `design/visual/system-lock.json` is the pin for the look, written by the orchestrator at submit. Do not write it.
+
+The orchestrator refuses to submit the stage unless the look copy is complete with a version of 1 or more, every brand fact of the look has a source and no brand assumption is unconfirmed, and a changed copy carries the next version number and its changelog line.
+
+A component a wireframe uses that follows no interaction pattern of the direction is not styled around: it is upstream to `wireframes` (an undeclared addition) or to `design-direction` (a pattern that is wrong).
+
+On a solution whose look was made in its design direction, before this stage existed, start from that look: check it against the components the wireframes use, and keep what the user approved wherever it serves.
 
 ## prototype (steps 6, 7 and 8: user interface, prototype, usability test)
 
 Maker: solution-designer. Auditors: design-auditor, usability-auditor, design-lead, domain-guardian.
 
 `design/prototype/`: a clickable prototype in plain HTML, CSS and a little JavaScript, no build step, opened by double click. `index.html` is the entry, with a way to choose the actor.
-- `design/prototype/tokens.css` is written by `factory.mjs generate <slug>` from the solution's design system, the solution-only tokens of the direction and `design/prototype/tokens.json` if the prototype added any. Every screen links it and takes every colour, type size and spacing from it. Nobody edits it, and the orchestrator refuses a prototype whose copy differs.
-- The real visual layer: hierarchy, type, colour, components, taken only from the solution's design system, the solution-only additions of the direction, and what `design/prototype/additions.md` declares. Contrast and touch targets meet what the system sets for each device.
+- `design/prototype/tokens.css` is written by `factory.mjs generate <slug>` from the look of the solution's design system, the solution-only tokens of the visual design system stage and `design/prototype/tokens.json` if the prototype added any. Every screen links it and takes every colour, type size and spacing from it. Nobody edits it, and the orchestrator refuses a prototype whose copy differs.
+- The real visual layer: hierarchy, type, colour, components, taken only from the look of the solution's design system (`design/visual/system/`), the solution-only additions of `design/visual/visual.md`, and what `design/prototype/additions.md` declares. Contrast and touch targets meet what the system sets for each device.
 - Messages are worded exactly as in `design/wireframes/messages.json`.
 - Each task can be walked from start to done with sample data, including its exception paths. State changes are simulated in the page.
 - Screens keep their `data-task` and `data-message` marks.

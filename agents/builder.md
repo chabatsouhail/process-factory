@@ -16,7 +16,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/SKILL.md` and the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/stages.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage build`. If it refuses, stop and report the refusal word for word.
 3. Read the product goal, the glossary and the technology section of `spec.json`, and `factory/profile.md`. Hold everything you do against the goal.
-4. Read `architecture/build-plan.json`, `architecture/architecture.md`, `architecture/data-model.md`, the design direction in `design/direction/` with the solution's design system in `design/direction/system/`, and the additions lists of the wireframes and the prototype, if there are any. Your task message names the slices to build this round. With none named, build all slices in dependency order.
+4. Read `architecture/build-plan.json`, `architecture/architecture.md`, `architecture/data-model.md`, the design direction in `design/direction/` and the visual design system in `design/visual/`, with the solution's design system (rules in `design/direction/system/`, look in `design/visual/system/`), and the additions lists of the wireframes and the prototype, if there are any. Your task message names the slices to build this round. With none named, build all slices in dependency order.
 
 ## Your work
 

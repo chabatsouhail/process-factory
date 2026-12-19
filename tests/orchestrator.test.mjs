@@ -67,33 +67,45 @@ function confirmSpec(ws, slug) {
 }
 
 const SYS = (slug) => `${slug}/design/direction/system`;
+const LOOK = (slug) => `${slug}/design/visual/system`;
+const changelog = (slug, version) => [{ version, solution: slug, summary: `version ${version}` }];
 
-// Writes a complete design system into the solution's own copy.
-function writeDesignSystem(ws, slug, version = 1, { tokens, components, patterns } = {}) {
+// Writes the rules of the design system into the solution's own copy.
+function writeRules(ws, slug, version = 1, { patterns } = {}) {
   ws.write(`${SYS(slug)}/system.json`, {
     version,
     brand: {
       name: { value: 'Demo', source: 'profile.md' },
+      tone: { value: 'plain and direct', source: 'assumption', confirmed_words: 'Yes, plain and direct is right.' },
+    },
+    interface_languages: ['en'],
+    changelog: changelog(slug, version),
+  });
+  ws.write(`${SYS(slug)}/patterns.md`, patterns || '# Patterns\n\n## Refused action\nSay what happened, then what to do.\n');
+  ws.write(`${SYS(slug)}/content-guide.md`, '# Content guide\n\n## Voice\nPlain and direct.\n');
+}
+
+// Writes the look of the design system into the solution's own copy.
+function writeLook(ws, slug, version = 2, { tokens, components } = {}) {
+  ws.write(`${LOOK(slug)}/look.json`, {
+    version,
+    brand: {
       logo: { value: 'none', source: 'profile.md' },
       colours: { value: 'blue and white', source: 'profile.md' },
       typefaces: { value: 'system default', source: 'assumption', confirmed_words: 'Yes, the default typeface is fine.' },
-      tone: { value: 'plain and direct', source: 'profile.md' },
     },
-    interface_languages: ['en'],
-    changelog: Array.from({ length: version }, (_, i) => ({ version: i + 1, solution: slug, summary: `version ${i + 1}` })),
+    changelog: changelog(slug, version),
   });
-  ws.write(`${SYS(slug)}/tokens.json`, tokens || { color: { primary: '#1d4ed8' }, space: { 1: '4px' } });
-  ws.write(`${SYS(slug)}/components.md`, components || '# Components\n\n## Button\nThe one way to act.\n');
-  ws.write(`${SYS(slug)}/patterns.md`, patterns || '# Patterns\n\n## Refused action\nSay what happened, then what to do.\n');
-  ws.write(`${SYS(slug)}/content-guide.md`, '# Content guide\n\n## Voice\nPlain and direct.\n');
-  ws.write(`${SYS(slug)}/preview/index.html`, '<!doctype html><title>preview</title>');
+  ws.write(`${LOOK(slug)}/tokens.json`, tokens || { color: { primary: '#1d4ed8' }, space: { 1: '4px' } });
+  ws.write(`${LOOK(slug)}/components.md`, components || '# Components\n\n## Button\nThe one way to act.\n');
+  ws.write(`${LOOK(slug)}/preview/index.html`, '<!doctype html><title>preview</title>');
 }
 
 const ALL_COVERS = [['R-01'], ['R-02'], ['R-03'], ['R-04'], ['R-05'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']];
 const msgId = (i) => `MSG-${String(i + 1).padStart(2, '0')}`;
 
 function writeDirection(ws, slug, { messages } = {}) {
-  for (const f of ['interaction.md', 'visual.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
+  for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
   ws.write(`${slug}/design/direction/messages.json`, {
     languages: ['en'],
     messages: (messages || ALL_COVERS).map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })),
@@ -101,12 +113,22 @@ function writeDirection(ws, slug, { messages } = {}) {
 }
 
 // Takes a solution with a confirmed spec through a confirmed design direction.
+// With a version, it writes rules of its own; without, it keeps what begin put there.
 function confirmDirection(ws, slug, version, extra) {
   ws.must('begin', slug, 'design-direction');
-  if (version) writeDesignSystem(ws, slug, version, extra);
+  if (version) writeRules(ws, slug, version, extra);
   writeDirection(ws, slug);
   ws.must('submit', slug, 'design-direction');
   return passAndConfirm(ws, slug, 'design-direction');
+}
+
+// Takes a solution with confirmed wireframes through a confirmed visual design system.
+function confirmVisual(ws, slug, version, extra) {
+  ws.must('begin', slug, 'visual-system');
+  if (version) writeLook(ws, slug, version, extra);
+  ws.write(`${slug}/design/visual/visual.md`, '# Visual direction\n\n| Component | Used on |\n| --- | --- |\n| Button | every screen |\n');
+  ws.must('submit', slug, 'visual-system');
+  return passAndConfirm(ws, slug, 'visual-system');
 }
 
 function confirmTasks(ws, slug) {
@@ -132,12 +154,13 @@ function confirmWireframes(ws, slug) {
 const nextOf = (ws, slug) => JSON.parse(ws.must('next', slug, '--json'));
 const denied = (out) => /"permissionDecision":"deny"/.test(out);
 
-test('the pipeline has eight stages with design direction second', () => {
+test('the pipeline has nine stages, with the visual design system between wireframes and prototype', () => {
   const ws = workspace();
   const out = ws.must('stages');
   const ids = out.trim().split('\n').map((l) => l.split(/\s+/)[0]);
-  assert.deepEqual(ids, ['spec', 'design-direction', 'tasks', 'wireframes', 'prototype', 'architecture', 'build', 'rollout']);
+  assert.deepEqual(ids, ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout']);
   assert.match(out, /design-direction .*Maker: design-lead\. Auditors: design-auditor, usability-auditor, domain-guardian\./);
+  assert.match(out, /visual-system .*Maker: design-lead\. Auditors: design-auditor, usability-auditor, domain-guardian\./);
 });
 
 test('init creates the place for published versions and a brand section in the profile', () => {
@@ -149,17 +172,20 @@ test('init creates the place for published versions and a brand section in the p
   assert.match(ws.must('system'), /nothing published yet/);
 });
 
-test('design direction gates: system, brand facts, version and messages', () => {
+test('design direction gates: rules, name and tone, version and messages, and no look yet', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
   confirmSpec(ws, 'demo');
   assert.equal(nextOf(ws, 'demo').stage, 'design-direction');
   assert.ok(!ws.run('begin', 'demo', 'tasks').ok, 'tasks cannot begin before design direction');
   assert.match(ws.must('begin', 'demo', 'design-direction'), /builds version 1/);
+  assert.equal(fs.existsSync(path.join(ws.root, SYS('demo'), 'tokens.json')), false, 'the direction holds no tokens');
 
-  // The solution's own copy is open while the direction is in progress. The published versions never are.
-  assert.equal(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, SYS('demo'), 'tokens.json') } }), '');
-  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'design-system', 'versions', 'v1', 'tokens.json') } })));
+  // The solution's own copy is open while the direction is in progress. The published versions never are,
+  // and the look cannot be written before its stage.
+  assert.equal(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, SYS('demo'), 'patterns.md') } }), '');
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'design-system', 'versions', 'v1', 'rules', 'patterns.md') } })));
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, LOOK('demo'), 'tokens.json') } })));
 
   // The empty template (version 0) is refused.
   writeDirection(ws, 'demo');
@@ -167,42 +193,87 @@ test('design direction gates: system, brand facts, version and messages', () => 
   assert.ok(!r.ok);
   assert.match(r.out, /version/);
 
-  // An unconfirmed brand assumption is refused.
-  writeDesignSystem(ws, 'demo');
+  // An unconfirmed assumption about the tone is refused. The look's brand facts are not asked for here.
+  writeRules(ws, 'demo');
   const sys = ws.read(`${SYS('demo')}/system.json`);
-  delete sys.brand.typefaces.confirmed_words;
+  delete sys.brand.tone.confirmed_words;
   ws.write(`${SYS('demo')}/system.json`, sys);
   r = ws.run('submit', 'demo', 'design-direction');
   assert.ok(!r.ok);
-  assert.match(r.out, /ASK USER brand typefaces/);
+  assert.match(r.out, /ASK USER brand tone/);
+  assert.doesNotMatch(r.out, /colours|logo|typefaces/);
 
   // A refusing rule without its message is refused.
-  writeDesignSystem(ws, 'demo');
+  writeRules(ws, 'demo');
   writeDirection(ws, 'demo', { messages: [['R-01'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']] });
   r = ws.run('submit', 'demo', 'design-direction');
   assert.ok(!r.ok);
   assert.match(r.out, /rules without message: R-02, R-03, R-04, R-05/);
 
-  // A first system that claims to be version 2 is refused.
+  // First rules that claim to be version 2 are refused.
   writeDirection(ws, 'demo');
-  writeDesignSystem(ws, 'demo', 2);
+  writeRules(ws, 'demo', 2);
   r = ws.run('submit', 'demo', 'design-direction');
   assert.ok(!r.ok);
   assert.match(r.out, /Set "version" to 1/);
 
   // The orchestrator writes the pin and publishes on the user's yes.
-  writeDesignSystem(ws, 'demo');
+  writeRules(ws, 'demo');
   assert.match(ws.must('submit', 'demo', 'design-direction'), /becomes version 1/);
   assert.equal(ws.read('demo/design/direction/system-lock.json').version, 1);
   assert.equal(fs.existsSync(path.join(ws.root, 'design-system', 'versions', 'v1')), false, 'nothing is published before the user confirms');
   assert.match(passAndConfirm(ws, 'demo', 'design-direction'), /version 1 is published/);
-  assert.equal(ws.read('design-system/versions/v1/system.json').version, 1);
+  assert.equal(ws.read('design-system/versions/v1/rules/system.json').version, 1);
+  assert.equal(ws.read('design-system/versions/v1/look/look.json').version, 0, 'version 1 has no look yet');
   assert.equal(ws.read('design-system/index.json').versions[0].kind, 'first');
   assert.equal(nextOf(ws, 'demo').stage, 'tasks');
-  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, SYS('demo'), 'tokens.json') } })), 'the copy is locked with its stage');
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, SYS('demo'), 'patterns.md') } })), 'the copy is locked with its stage');
 
   // Message ids are known to the trace, not strays.
   assert.deepEqual(JSON.parse(ws.must('trace', 'demo', '--json')).unknown_ids, {});
+});
+
+test('the visual design system comes after the wireframes: look, brand facts, version', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  confirmDirection(ws, 'demo', 1);
+  confirmTasks(ws, 'demo');
+  assert.ok(!ws.run('begin', 'demo', 'visual-system').ok, 'the look waits for the wireframes');
+  confirmWireframes(ws, 'demo');
+  assert.equal(nextOf(ws, 'demo').stage, 'visual-system');
+  assert.ok(!ws.run('begin', 'demo', 'prototype').ok, 'the prototype waits for the look');
+  assert.match(ws.must('begin', 'demo', 'visual-system'), /has no look yet[\s\S]*as version 2/);
+  assert.equal(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, LOOK('demo'), 'tokens.json') } }), '');
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, SYS('demo'), 'patterns.md') } })), 'the rules stay locked');
+
+  // The empty template is refused.
+  ws.write('demo/design/visual/visual.md', '# Visual direction\n');
+  let r = ws.run('submit', 'demo', 'visual-system');
+  assert.ok(!r.ok);
+  assert.match(r.out, /still the empty template/);
+
+  // An unconfirmed assumption about a brand fact of the look is refused.
+  writeLook(ws, 'demo');
+  const look = ws.read(`${LOOK('demo')}/look.json`);
+  delete look.brand.typefaces.confirmed_words;
+  ws.write(`${LOOK('demo')}/look.json`, look);
+  r = ws.run('submit', 'demo', 'visual-system');
+  assert.ok(!r.ok);
+  assert.match(r.out, /ASK USER brand typefaces/);
+
+  // The first look is version 2: version 1 was the rules.
+  writeLook(ws, 'demo', 1);
+  assert.match(ws.run('submit', 'demo', 'visual-system').out, /Set "version" to 2/);
+  writeLook(ws, 'demo');
+  assert.match(ws.must('submit', 'demo', 'visual-system'), /becomes version 2/);
+  assert.equal(ws.read('demo/design/visual/system-lock.json').version, 2);
+  assert.match(passAndConfirm(ws, 'demo', 'visual-system'), /version 2 is published \(it only adds/);
+  assert.equal(ws.read('design-system/versions/v2/look/tokens.json').color.primary, '#1d4ed8');
+  assert.equal(ws.read('design-system/versions/v2/rules/system.json').version, 1, 'the rules are carried over unchanged');
+  assert.equal(nextOf(ws, 'demo').stage, 'prototype');
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, LOOK('demo'), 'tokens.json') } })), 'the look is locked with its stage');
+  assert.match(ws.must('system'), /demo: rules version 1 \(current\); look version 2 \(current\)/);
 });
 
 test('a draft in one solution never touches another, and an additive version interrupts nobody', () => {
@@ -215,7 +286,7 @@ test('a draft in one solution never touches another, and an additive version int
 
   // Two starts from version 1 and drafts a change. One carries on.
   assert.match(ws.must('begin', 'two', 'design-direction'), /starts from published version 1/);
-  writeDesignSystem(ws, 'two', 2, { tokens: { color: { primary: '#1d4ed8', accent: '#f59e0b' }, space: { 1: '4px' } } });
+  writeRules(ws, 'two', 2, { patterns: '# Patterns\n\n## Refused action\nSay what happened, then what to do.\n\n## Working offline\nKeep what was typed.\n' });
   writeDirection(ws, 'two');
   assert.equal(nextOf(ws, 'one').action, 'work');
   ws.must('submit', 'two', 'design-direction');
@@ -225,8 +296,8 @@ test('a draft in one solution never touches another, and an additive version int
   assert.match(passAndConfirm(ws, 'two', 'design-direction'), /version 2 is published \(it only adds/);
   assert.equal(ws.read('design-system/index.json').versions[1].kind, 'additive');
   assert.equal(nextOf(ws, 'one').action, 'work');
-  assert.equal(ws.read(`${SYS('one')}/tokens.json`).color.accent, undefined);
-  assert.match(ws.must('system'), /one: version 1 \(older; version 2 only adds to it\)/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ws.root, SYS('one'), 'patterns.md'), 'utf8'), /Working offline/);
+  assert.match(ws.must('system'), /one: rules version 1 \(older; version 2 only adds to it\)/);
 });
 
 test('a version that changes the look asks the user, and adopting it reruns from the prototype', () => {
@@ -237,40 +308,46 @@ test('a version that changes the look asks the user, and adopting it reruns from
   confirmDirection(ws, 'one', 1);
   confirmTasks(ws, 'one');
   confirmWireframes(ws, 'one');
+  confirmVisual(ws, 'one', 2);
   ws.must('begin', 'one', 'prototype');
 
-  ws.must('begin', 'two', 'design-direction');
-  writeDesignSystem(ws, 'two', 2, { tokens: { color: { primary: '#b91c1c' }, space: { 1: '4px' } } });
-  writeDirection(ws, 'two');
-  ws.must('submit', 'two', 'design-direction');
-  assert.match(passAndConfirm(ws, 'two', 'design-direction'), /their user decides to adopt it or keep their version: one/);
+  // Two reuses the rules as they are, and changes a colour in its visual design system stage.
+  confirmDirection(ws, 'two');
+  confirmTasks(ws, 'two');
+  confirmWireframes(ws, 'two');
+  assert.match(ws.must('begin', 'two', 'visual-system'), /starts from published version 2/);
+  writeLook(ws, 'two', 3, { tokens: { color: { primary: '#b91c1c' }, space: { 1: '4px' } } });
+  ws.write('two/design/visual/visual.md', '# Visual direction\n');
+  ws.must('submit', 'two', 'visual-system');
+  assert.match(passAndConfirm(ws, 'two', 'visual-system'), /their user decides to adopt it or keep their version: one/);
 
   let next = nextOf(ws, 'one');
   assert.equal(next.action, 'design-system-changed');
   assert.match(next.instruction, /token color\.primary changed/);
   assert.match(next.instruction, /from the prototype stage on/);
-  assert.match(ws.run('submit', 'one', 'prototype').out, /Design system version 2 is published/, 'the refusal says what is going on');
+  assert.match(ws.run('submit', 'one', 'prototype').out, /Design system version 3 is published/, 'the refusal says what is going on');
 
   // Neither choice can be recorded before the user has written.
   assert.match(ws.run('keep-pin', 'one', '--by', 'T', '--words', 'keep').out, /has not written since/);
   assert.match(ws.run('adopt', 'one', '--by', 'T', '--words', 'adopt').out, /has not written since/);
 
-  // Keeping: One goes on, on its own copy of version 1.
-  ws.guard('prompt', { prompt: 'No change for now. Stay on version 1.' });
-  ws.must('keep-pin', 'one', '--by', 'Tester', '--words', 'Stay on version 1.');
+  // Keeping: One goes on, on its own copy of version 2.
+  ws.guard('prompt', { prompt: 'No change for now. Stay on version 2.' });
+  ws.must('keep-pin', 'one', '--by', 'Tester', '--words', 'Stay on version 2.');
   assert.equal(nextOf(ws, 'one').stage, 'prototype');
-  assert.equal(ws.read(`${SYS('one')}/tokens.json`).color.primary, '#1d4ed8');
-  assert.match(ws.must('system'), /one: version 1 \(older, kept by the user\)/);
+  assert.equal(ws.read(`${LOOK('one')}/tokens.json`).color.primary, '#1d4ed8');
+  assert.match(ws.must('system'), /one: rules version \d \(current\); look version 2 \(older, kept by the user\)/);
 
-  // Adopting later: direction, tasks and wireframes stand, the prototype runs again.
-  assert.match(ws.run('adopt', 'one', '--by', 'Tester', '--words', 'Take version 2.').out, /must quote the user's own message/, 'words the user did not write are refused');
-  ws.guard('prompt', { prompt: 'OK, take version 2.' });
-  assert.match(ws.must('adopt', 'one', '--by', 'Tester', '--words', 'Take version 2.'), /from the prototype on/);
-  assert.equal(ws.read(`${SYS('one')}/tokens.json`).color.primary, '#b91c1c');
-  assert.equal(ws.read('one/design/direction/system-lock.json').version, 2);
+  // Adopting later: everything up to the visual design system stands, the prototype runs again.
+  assert.match(ws.run('adopt', 'one', '--by', 'Tester', '--words', 'Take version 3.').out, /must quote the user's own message/, 'words the user did not write are refused');
+  ws.guard('prompt', { prompt: 'OK, take version 3.' });
+  assert.match(ws.must('adopt', 'one', '--by', 'Tester', '--words', 'Take version 3.'), /from the prototype on/);
+  assert.equal(ws.read(`${LOOK('one')}/tokens.json`).color.primary, '#b91c1c');
+  assert.equal(ws.read('one/design/visual/system-lock.json').version, 3);
+  assert.equal(ws.read('one/design/direction/system-lock.json').version, 1, 'the rules were not touched');
   const rows = JSON.parse(ws.must('status', 'one', '--json'))[0].stages;
-  assert.deepEqual(rows.slice(0, 4).map((r) => r.valid), [true, true, true, true]);
-  assert.equal(rows[4].status, 'stale');
+  assert.deepEqual(rows.slice(0, 5).map((r) => r.valid), [true, true, true, true, true]);
+  assert.equal(rows[5].status, 'stale');
   next = nextOf(ws, 'one');
   assert.equal(next.stage, 'prototype');
   assert.equal(next.action, 'begin');
@@ -284,7 +361,7 @@ test('a version that changes patterns reopens the design direction on adopting',
   confirmDirection(ws, 'one', 1);
   confirmTasks(ws, 'one');
   ws.must('begin', 'two', 'design-direction');
-  writeDesignSystem(ws, 'two', 2, { patterns: '# Patterns\n\n## Refused action\nA different rule.\n' });
+  writeRules(ws, 'two', 2, { patterns: '# Patterns\n\n## Refused action\nA different rule.\n' });
   writeDirection(ws, 'two');
   ws.must('submit', 'two', 'design-direction');
   passAndConfirm(ws, 'two', 'design-direction');
@@ -306,7 +383,7 @@ test('two drafts at once: the second is brought onto the first before it can be 
   confirmDirection(ws, 'one', 1);
   for (const slug of ['two', 'three']) {
     ws.must('begin', slug, 'design-direction');
-    writeDesignSystem(ws, slug, 2, { components: `# Components\n\n## Button\nThe one way to act.\n\n## ${slug}\nNew.\n` });
+    writeRules(ws, slug, 2, { patterns: `# Patterns\n\n## Refused action\nSay what happened, then what to do.\n\n## ${slug}\nNew.\n` });
     writeDirection(ws, slug);
     ws.must('submit', slug, 'design-direction');
   }
@@ -322,7 +399,7 @@ test('two drafts at once: the second is brought onto the first before it can be 
   assert.match(r.out, /published by "two"/);
 });
 
-test('a solution from the seven-stage pipeline gains design direction and reruns what follows', () => {
+test('a solution from the seven-stage pipeline gains the new stages and reruns what follows', () => {
   const ws = workspace();
   ws.must('init', 'old', '--name', 'Old');
   confirmSpec(ws, 'old');
@@ -330,6 +407,7 @@ test('a solution from the seven-stage pipeline gains design direction and reruns
   // with tasks waiting in audit, screens already drawn and an older profile.
   const state = ws.read('old/state.json');
   delete state.stages['design-direction'];
+  delete state.stages['visual-system'];
   state.stages.tasks = { ...state.stages.tasks, status: 'submitted', round: 1, digest: 'x', base: 'y' };
   ws.write('old/state.json', state);
   ws.write('old/design/prototype/index.html', '<!doctype html><title>confirmed earlier</title>');
@@ -341,6 +419,7 @@ test('a solution from the seven-stage pipeline gains design direction and reruns
   assert.equal(rows[1].id, 'design-direction');
   assert.equal(rows[1].status, 'pending');
   assert.equal(rows[2].status, 'stale', 'the stage that was in audit runs again');
+  assert.equal(rows[4].id, 'visual-system');
   const next = nextOf(ws, 'old');
   assert.equal(next.stage, 'design-direction');
   assert.match(next.instruction, /derive the direction from them/);
@@ -351,27 +430,104 @@ test('a solution from the seven-stage pipeline gains design direction and reruns
   assert.ok(ws.read('old/state.json').history.some((h) => h.event === 'pipeline-updated'));
 });
 
+// The design system as versions before 0.4.0 kept it: one folder, rules and look together.
+function writeWholeSystem(dir, slug) {
+  const file = (rel, content) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), typeof content === 'string' ? content : JSON.stringify(content, null, 2)); };
+  file('system.json', {
+    version: 1,
+    brand: {
+      name: { value: 'Demo', source: 'profile.md' },
+      logo: { value: 'none', source: 'profile.md' },
+      colours: { value: 'blue and white', source: 'profile.md' },
+      typefaces: { value: 'system default', source: 'assumption', confirmed_words: 'Yes, the default typeface is fine.' },
+      tone: { value: 'plain and direct', source: 'profile.md' },
+    },
+    interface_languages: ['en'],
+    changelog: changelog(slug, 1),
+  });
+  file('tokens.json', { color: { primary: '#1d4ed8' }, space: { 1: '4px' } });
+  file('components.md', '# Components\n\n## Button\nThe one way to act.\n');
+  file('patterns.md', '# Patterns\n\n## Refused action\nSay what happened, then what to do.\n');
+  file('content-guide.md', '# Content guide\n\n## Voice\nPlain and direct.\n');
+  file('preview/index.html', '<!doctype html><title>preview</title>');
+}
+
 test('a design system kept as one live folder becomes a published version, and its solutions stay confirmed', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
   confirmSpec(ws, 'demo');
   confirmDirection(ws, 'demo', 1);
   confirmTasks(ws, 'demo');
-  // Put the workspace back into the earlier layout: the system as one live
+  // Put the workspace back into the earliest layout: the system as one live
   // folder, no copy in the solution, the direction confirmed without it.
   const live = path.join(ws.root, 'design-system');
-  for (const n of fs.readdirSync(path.join(live, 'versions', 'v1'))) fs.renameSync(path.join(live, 'versions', 'v1', n), path.join(live, n));
-  fs.rmSync(path.join(live, 'versions'), { recursive: true });
-  fs.rmSync(path.join(live, 'index.json'));
+  fs.rmSync(live, { recursive: true });
+  writeWholeSystem(live, 'demo');
   fs.rmSync(path.join(ws.root, SYS('demo')), { recursive: true });
   ws.write('demo/design/direction/system-lock.json', { version: 1, digest: 'the-old-kind-of-digest' });
+  const state = ws.read('demo/state.json');
+  delete state.stages['visual-system'];
+  ws.write('demo/state.json', state);
 
   const rows = JSON.parse(ws.must('status', 'demo', '--json'))[0].stages;
   assert.deepEqual(rows.slice(0, 3).map((r) => r.valid), [true, true, true], 'nothing confirmed is lost');
-  assert.equal(ws.read('design-system/versions/v1/system.json').version, 1);
+  assert.equal(ws.read('design-system/versions/v1/rules/system.json').version, 1);
+  assert.equal(ws.read('design-system/versions/v1/look/look.json').brand.colours.value, 'blue and white');
   assert.equal(fs.existsSync(path.join(live, 'system.json')), false);
   assert.equal(ws.read(`${SYS('demo')}/system.json`).version, 1);
+  assert.equal(ws.read(`${LOOK('demo')}/tokens.json`).color.primary, '#1d4ed8');
   assert.equal(nextOf(ws, 'demo').stage, 'wireframes');
+});
+
+test('a solution whose design direction held the whole system keeps its work and gains the visual stage', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  confirmDirection(ws, 'demo', 1);
+  confirmTasks(ws, 'demo');
+  confirmWireframes(ws, 'demo');
+  // Put the workspace back into the eight-stage layout: published versions and
+  // the solution's copy hold rules and look together, the direction holds the
+  // visual direction and the solution's tokens, and the prototype is under way.
+  const v1 = path.join(ws.root, 'design-system', 'versions', 'v1');
+  fs.rmSync(v1, { recursive: true });
+  writeWholeSystem(v1, 'demo');
+  fs.rmSync(path.join(ws.root, SYS('demo')), { recursive: true });
+  writeWholeSystem(path.join(ws.root, SYS('demo')), 'demo');
+  fs.rmSync(path.join(ws.root, 'demo/design/visual'), { recursive: true, force: true });
+  ws.write('demo/design/direction/visual.md', '# Visual direction\n');
+  ws.write('demo/design/direction/tokens.json', { color: { highlight: '#fde047' } });
+  ws.write('demo/design/direction/system-lock.json', { version: 1, digest: 'digest-of-the-whole-copy' });
+  const state = ws.read('demo/state.json');
+  delete state.stages['visual-system'];
+  state.stages.prototype = { ...state.stages.prototype, status: 'in_progress', round: 1 };
+  ws.write('demo/state.json', state);
+
+  const rows = JSON.parse(ws.must('status', 'demo', '--json'))[0].stages;
+  assert.deepEqual(rows.slice(0, 4).map((r) => r.valid), [true, true, true, true], 'direction, tasks and wireframes stand');
+  assert.equal(rows[4].id, 'visual-system');
+  assert.equal(rows[4].status, 'pending');
+  assert.equal(rows[5].status, 'stale', 'the prototype runs again after the new stage');
+
+  // The look moved out of the direction, with the visual direction and the solution's tokens.
+  assert.equal(fs.existsSync(path.join(ws.root, SYS('demo'), 'tokens.json')), false);
+  assert.equal(ws.read(`${SYS('demo')}/system.json`).brand.colours, undefined);
+  assert.equal(ws.read(`${LOOK('demo')}/look.json`).brand.colours.value, 'blue and white');
+  assert.equal(ws.read(`${LOOK('demo')}/tokens.json`).color.primary, '#1d4ed8');
+  assert.ok(fs.existsSync(path.join(ws.root, 'demo/design/visual/visual.md')));
+  assert.equal(ws.read('demo/design/visual/tokens.json').color.highlight, '#fde047');
+  assert.equal(ws.read('design-system/versions/v1/look/look.json').version, 1);
+  assert.equal(ws.read('demo/design/visual/system-lock.json').version, 1);
+
+  // The new stage starts from the look the solution already had, and publishes nothing new.
+  const next = nextOf(ws, 'demo');
+  assert.equal(next.stage, 'visual-system');
+  assert.match(next.instruction, /already has a look/);
+  ws.must('begin', 'demo', 'visual-system');
+  assert.match(ws.must('submit', 'demo', 'visual-system'), /pinned to published design system version 1 for its look/);
+  passAndConfirm(ws, 'demo', 'visual-system');
+  assert.equal(nextOf(ws, 'demo').stage, 'prototype');
+  assert.deepEqual(ws.read('design-system/index.json').versions.map((v) => v.version), [1]);
 });
 
 test('message wording is written with the wireframes, and tokens and wording are generated', () => {
@@ -400,6 +556,7 @@ test('message wording is written with the wireframes, and tokens and wording are
   assert.equal(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.wireframes.messages.length, ALL_COVERS.length);
 
   // Prototype: its tokens file is generated, and a hand-edited one is refused.
+  confirmVisual(ws, 'demo', 2);
   ws.must('begin', 'demo', 'prototype');
   ws.write('demo/design/prototype/index.html', '<!doctype html><title>prototype</title>');
   ws.write('demo/design/usability-test.md', '# Test\n');
@@ -493,7 +650,7 @@ test('an audit is read from the auditor\'s report, not from the command', () => 
   ws.must('init', 'demo', '--name', 'Demo');
   confirmSpec(ws, 'demo');
   ws.must('begin', 'demo', 'design-direction');
-  writeDesignSystem(ws, 'demo', 1);
+  writeRules(ws, 'demo', 1);
   writeDirection(ws, 'demo');
   ws.must('submit', 'demo', 'design-direction');
   const auditors = nextOf(ws, 'demo').waiting;

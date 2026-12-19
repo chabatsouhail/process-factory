@@ -1,30 +1,31 @@
 ---
 name: factory-rules
-description: "The working rules of the process-factory pipeline that every maker and auditor agent follows. It covers the eight stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a factory workspace (a folder named factory with a spec.json per solution)."
+description: "The working rules of the process-factory pipeline that every maker and auditor agent follows. It covers the nine stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a factory workspace (a folder named factory with a spec.json per solution)."
 ---
 
 # Factory rules
 
-The factory turns a process spec into a working solution through eight stages. One orchestrator script owns the order. Makers do the work of a stage, auditors check it with a clean slate, and the user confirms last. These rules bind every agent.
+The factory turns a process spec into a working solution through nine stages. One orchestrator script owns the order. Makers do the work of a stage, auditors check it with a clean slate, and the user confirms last. These rules bind every agent.
 
-## The eight stages
+## The nine stages
 
-The stages follow the Process Approach Model: research, design, build, rollout. Before the design steps, a design direction sets the rules every screen follows.
+The stages follow the Process Approach Model: research, design, build, rollout. Before the design steps, a design direction sets the interaction and content rules every screen follows. After the wireframes, a visual design system stage gives the components those screens use their look.
 
 | Stage | Model steps | Maker | Auditors |
 | --- | --- | --- | --- |
 | spec | 1 Process research, 2 User research | spec-writer | spec-auditor, domain-guardian |
-| design-direction | The interaction, content and visual rules for steps 3 to 8 | design-lead | design-auditor, usability-auditor, domain-guardian |
+| design-direction | The interaction and content rules for steps 3 to 8 | design-lead | design-auditor, usability-auditor, domain-guardian |
 | tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, design-lead, domain-guardian |
 | wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
+| visual-system | The look for steps 6 to 8, for the components the wireframes use | design-lead | design-auditor, usability-auditor, domain-guardian |
 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
 | architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
 
-Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the domain guardian and the tester every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, that stage is reopened and every stage from there on runs its full cycle again, in order. Nothing in between is skipped, even when a stage turns out to need no change. One case is lighter by design: a solution that adopts a design system version whose look alone changed keeps its design direction, tasks and wireframes, and runs again from the prototype.
+Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the domain guardian and the tester every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, that stage is reopened and every stage from there on runs its full cycle again, in order. Nothing in between is skipped, even when a stage turns out to need no change. One case is lighter by design: a solution that adopts a design system version whose look alone changed keeps its design direction, tasks, wireframes and visual design system stage, and runs again from the prototype.
 
-A run goes all the way: through all eight stages, until the finished product is ready to deploy. Every stage hands the next one what it needs for that, and the build ends with a product that someone who was not there can put on its hosting from the written guide. The factory itself never deploys to real hosting, opens accounts or spends money. Those steps are the user's.
+A run goes all the way: through all nine stages, until the finished product is ready to deploy. Every stage hands the next one what it needs for that, and the build ends with a product that someone who was not there can put on its hosting from the written guide. The factory itself never deploys to real hosting, opens accounts or spends money. Those steps are the user's.
 
 What each stage must produce is in [reference/stages.md](reference/stages.md). How audits are graded and reported is in [reference/audit-standard.md](reference/audit-standard.md). Read the section for your stage before you start.
 
@@ -55,16 +56,20 @@ factory/
     notes/                   the user's words, verbatim, and their answers to questions
     spec.json                the process spec, source of truth
     spec.md                  generated from spec.json for reading
-    design/direction/        interaction.md, visual.md, content-guide.md, messages.json (which
-                             messages exist), tokens.json if needed
-    design/direction/system/ this solution's own copy of the design system: system.json,
-                             tokens.json, components.md, patterns.md, content-guide.md, preview/.
-                             The design lead changes the system here. system-lock.json beside it
-                             is the pin, written by the orchestrator.
+    design/direction/        interaction.md, content-guide.md, messages.json (which messages exist)
+    design/direction/system/ this solution's own copy of the rules of the design system:
+                             system.json, patterns.md, content-guide.md. The design lead changes
+                             them here, in the design direction. system-lock.json beside it is the
+                             pin, written by the orchestrator.
     design/tasks.md
     design/information-architecture.md
     design/wireframes/       low-fidelity screens, index.html first; messages.json (the wording of
                              every message); additions.md if anything was added
+    design/visual/           visual.md (component inventory, visual direction), tokens.json if needed
+    design/visual/system/    this solution's own copy of the look of the design system: look.json,
+                             tokens.json, components.md, preview/, assets/. The design lead changes
+                             it here, in the visual design system stage. system-lock.json beside it
+                             is the pin, written by the orchestrator.
     design/prototype/        clickable prototype, index.html first; tokens.css (generated);
                              additions.md and tokens.json if anything was added
     design/usability-test.md
@@ -128,17 +133,17 @@ shows what is not yet traced anywhere. An id in a file that the spec does not de
 
 Variability decides where a thing lives: **core** is built once and fixed, **config** is a setting, an **extension** is isolated so it can be left out of the next implementation. Standardize the invariant, configure the variation, customize only what is truly distinctive. Configure what the platform or framework already does before writing new code.
 
-## Design direction and the design system
+## Design direction, visual design system and the shared design system
 
-The design lead sets the interaction, content and visual rules once, in the design direction, on top of a design system shared by every solution in the workspace (the `design-system` skill). Every later stage follows them: tasks and screens use its patterns and words, the wireframes word every message of the catalog, the prototype and the code take their tokens from a generated file, the code reads every message from a generated file, and the operator guides name screens exactly as the build shows them.
+The design lead sets the rules in two stages, on top of a design system shared by every solution in the workspace (the `design-system` skill). The **design direction**, right after the spec, sets the interaction and content rules: tasks and wireframes depend on them. The **visual design system** stage, after the wireframes, makes the look: it styles the components those screens really use. Every later stage follows both: tasks and screens use the patterns and words, the wireframes word every message of the catalog, the prototype and the code take their tokens from a generated file, the code reads every message from a generated file, and the operator guides name screens exactly as the build shows them.
 
-**The system you read is your solution's own copy**, in `design/direction/system/`. It is the version this solution is designed against, whatever has been published since. Never read `factory/design-system/versions/` for your work.
+**The system you read is your solution's own copy**: the rules in `design/direction/system/`, the look in `design/visual/system/`. It is the version this solution is designed against, whatever has been published since. Never read `factory/design-system/versions/` for your work.
 
 **Nothing is retyped.** `factory.mjs generate <slug>` writes `design/prototype/tokens.css` at the prototype stage, and the files the build plan names under `tokens_path` and `messages_path` at the build stage. The orchestrator refuses a prototype or a build whose copy differs from what it generates. Nobody edits those files by hand: change the tokens or the wording at their source, then generate again.
 
-**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need a component, pattern or token it lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` or `design/prototype/additions.md`: what it is, the screens that use it, why nothing in the system serves, and whether another solution would plausibly reuse it. A token added at the prototype goes in `design/prototype/tokens.json`. The design lead approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution; `/process-factory:learn` can promote it into the shared system later. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
+**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the screens that use it, why nothing in the system serves, and whether another solution would plausibly reuse it. A token added at the prototype goes in `design/prototype/tokens.json`. The design lead approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution; `/process-factory:learn` can promote it into the shared system later. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
 
-Brand facts (name, logo, colours, typefaces, tone) are the user's, like business facts. Nobody guesses one.
+Brand facts (name, logo, colours, typefaces, tone) are the user's, like business facts. Nobody guesses one. The name and the tone are settled at the design direction; the logo, the colours and the typefaces at the visual design system stage.
 
 ## Design for the user and the work
 
