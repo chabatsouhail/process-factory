@@ -6,6 +6,10 @@ import crypto from 'node:crypto';
 export const ROOT_DIRNAME = 'factory';
 export const ROOT_MARKER = '.factory-root';
 export const TURN_FILE = '.turn';
+// The shared design system lives beside profile.md and serves every solution.
+export const DESIGN_SYSTEM_DIRNAME = 'design-system';
+export const DIRECTION_STAGE = 'design-direction';
+export const SYSTEM_LOCK = 'design/direction/system-lock.json';
 
 // The pipeline. Order is fixed and enforced. `steps` maps each stage to the
 // numbered steps of the Process Approach Model.
@@ -20,11 +24,23 @@ export const STAGES = [
     required: ['spec.json'],
   },
   {
+    id: 'design-direction',
+    title: 'Design direction',
+    steps: 'the interaction, content and visual rules for steps 3 to 8',
+    maker: 'design-lead',
+    auditors: ['usability-auditor', 'domain-guardian'],
+    artifacts: ['design/direction'],
+    required: [
+      'design/direction/interaction.md', 'design/direction/visual.md', 'design/direction/content-guide.md',
+      'design/direction/messages.json', 'design/direction/system-lock.json',
+    ],
+  },
+  {
     id: 'tasks',
     title: 'Task analysis and information architecture',
     steps: '3 Task analysis, 4 Information architecture',
     maker: 'solution-designer',
-    auditors: ['design-auditor', 'domain-guardian'],
+    auditors: ['design-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/tasks.md', 'design/information-architecture.md'],
     required: ['design/tasks.md', 'design/information-architecture.md'],
   },
@@ -33,7 +49,7 @@ export const STAGES = [
     title: 'Wireframes',
     steps: '5 Wireframes',
     maker: 'solution-designer',
-    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/wireframes'],
     required: ['design/wireframes/index.html'],
   },
@@ -42,7 +58,7 @@ export const STAGES = [
     title: 'Interface, prototype and usability test',
     steps: '6 User interface, 7 Prototype, 8 Usability test',
     maker: 'solution-designer',
-    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/prototype', 'design/usability-test.md'],
     required: ['design/prototype/index.html', 'design/usability-test.md'],
   },
@@ -60,7 +76,7 @@ export const STAGES = [
     title: 'Building',
     steps: '10 Building',
     maker: 'builder',
-    auditors: ['tester', 'code-reviewer', 'domain-guardian'],
+    auditors: ['tester', 'code-reviewer', 'design-lead', 'domain-guardian'],
     artifacts: [], // taken from architecture/build-plan.json (code_paths, test_paths)
     required: [],
   },
@@ -69,9 +85,9 @@ export const STAGES = [
     title: 'Rollout',
     steps: '11 Selective deployment, 12 Hypercare, 13 Full deployment',
     maker: 'rollout-planner',
-    auditors: ['release-auditor', 'domain-guardian'],
+    auditors: ['release-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['rollout'],
-    required: ['rollout/rollout-plan.md', 'rollout/hypercare.md', 'rollout/full-deployment.md'],
+    required: ['rollout/rollout-plan.md', 'rollout/hypercare.md', 'rollout/full-deployment.md', 'rollout/guides'],
   },
 ];
 
@@ -186,8 +202,24 @@ export function loadState(solutionDir) {
   const file = path.join(solutionDir, 'state.json');
   if (!exists(file)) return null;
   const state = readJson(file);
-  for (const id of STAGE_IDS) {
-    if (!state.stages[id]) state.stages[id] = emptyStage();
+  // A solution started on an older pipeline gains the stages added since.
+  // Every later stage that was mid-cycle goes back to stale, so it runs again
+  // after the new stage, with its audits and the user's confirmation. Later
+  // stages already confirmed become invalid by themselves, because their
+  // upstream chain now passes through the new stage.
+  const added = STAGE_IDS.filter((id) => !state.stages[id]);
+  for (const id of added) state.stages[id] = emptyStage();
+  if (added.length) {
+    const first = Math.min(...added.map(stageIndex));
+    for (let i = first + 1; i < STAGE_IDS.length; i++) {
+      const st = state.stages[STAGE_IDS[i]];
+      if (['in_progress', 'submitted', 'ready'].includes(st.status)) {
+        st.status = 'stale';
+        st.audits = [];
+        st.ready_turn = null;
+      }
+    }
+    (state.history = state.history || []).push({ at: new Date().toISOString(), event: 'pipeline-updated', stage: added[0], detail: `New stage(s) ${added.join(', ')} added by a plugin update. They run now, and every later stage runs again.` });
   }
   return state;
 }
@@ -208,8 +240,40 @@ export function chainOf(state, idx) {
   return sha256(`${st.confirmed.base}:${st.confirmed.digest}`);
 }
 
+// ---------- the shared design system ----------
+
+export function designSystemDir(rootDir) {
+  return path.join(rootDir, DESIGN_SYSTEM_DIRNAME);
+}
+
+// One digest over every file of the shared design system. Null when empty.
+export function designSystemDigest(rootDir) {
+  return digestPaths(rootDir, [DESIGN_SYSTEM_DIRNAME]);
+}
+
+export function readDesignSystem(rootDir) {
+  try { return readJson(path.join(designSystemDir(rootDir), 'system.json')); } catch { return null; }
+}
+
+export function readSystemLock(solutionDir) {
+  try { return readJson(path.join(solutionDir, SYSTEM_LOCK)); } catch { return null; }
+}
+
+// Is a confirmed design direction still on the design system that stands
+// today? It is when its lock names the current digest, or when the user chose
+// to keep the older pin against exactly this version of the system.
+export function systemPinHolds(rootDir, solutionDir, state) {
+  const lock = readSystemLock(solutionDir);
+  const current = designSystemDigest(rootDir);
+  if (lock && lock.digest === current) return true;
+  const kept = state.design_system_kept;
+  return Boolean(lock && kept && kept.system_digest === current && kept.lock_digest === lock.digest);
+}
+
 // A stage is valid when the user confirmed it, nothing in it changed since,
-// and it was built on the upstream that stands today.
+// and it was built on the upstream that stands today. The design direction
+// is also invalid when the shared design system moved on from its pin and
+// the user has not chosen to keep the pin.
 export function stageValidity(rootDir, solutionDir, state, idx) {
   const id = STAGE_IDS[idx];
   const st = state.stages[id];
@@ -218,6 +282,7 @@ export function stageValidity(rootDir, solutionDir, state, idx) {
   if (upstream === null || st.confirmed.base !== upstream) return { valid: false, reason: 'upstream-changed' };
   const now = currentDigest(rootDir, solutionDir, id);
   if (now !== st.confirmed.digest) return { valid: false, reason: 'drift' };
+  if (id === DIRECTION_STAGE && !systemPinHolds(rootDir, solutionDir, state)) return { valid: false, reason: 'system-changed' };
   return { valid: true };
 }
 

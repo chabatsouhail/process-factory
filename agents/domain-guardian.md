@@ -30,6 +30,8 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 - A business fact with no source is a blocking finding, even when it is plausible. Plausible guesses are the dangerous ones.
 - A choice presented as technical or as design that in fact decides how the business works is a guess too.
 - An assumption marked confirmed without the user's words in `notes/` is a blocking finding.
+- Brand facts are facts too. At the design direction, every brand fact in `factory/design-system/system.json` (name, logo, colours, typefaces, tone) traces to the Brand section of `factory/profile.md`, to the notes, or to an assumption with the user's own `confirmed_words`. An invented brand fact is blocking, however tasteful.
+- Messages and operator guides speak the business's language. A message or guide that states a business fact the spec does not hold (a deadline, a fee, a person to call) is a guess.
 
 **3. Nothing ignored.**
 - Go through the notes statement by statement. Each one is in the model, or declared out of scope, or carried as an open question. A statement that vanished is a finding.

@@ -16,7 +16,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/SKILL.md` and the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/stages.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage build`. If it refuses, stop and report the refusal word for word.
 3. Read the product goal, the glossary and the technology section of `spec.json`, and `factory/profile.md`. Hold everything you do against the goal.
-4. Read `architecture/build-plan.json`, `architecture/architecture.md` and `architecture/data-model.md`. Your task message names the slices to build this round. With none named, build all slices in dependency order.
+4. Read `architecture/build-plan.json`, `architecture/architecture.md`, `architecture/data-model.md`, the design direction in `design/direction/` and the pinned design system in `factory/design-system/`. Your task message names the slices to build this round. With none named, build all slices in dependency order.
 
 ## Your work
 
@@ -25,6 +25,8 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 - Build every exception as a real path with its own state and screen, as the prototype shows it.
 - Put config in settings with the defaults of the spec. Keep extensions where the architecture isolates them.
 - Follow the confirmed prototype for screens, labels and messages, in the interface language of the spec.
+- Put the design tokens of the pinned system (and the solution-only tokens of the direction) in the one file the plan names under `tokens_path`. Screens take every colour, type size and spacing from it, never as a literal.
+- Take every message from `design/direction/messages.json`, worded exactly, and write its id next to it in the code, for example `// MSG-04` or a key named after it. The orchestrator refuses a build pass while a message id is missing from the code.
 - Write the id of the rule, transition or exception in a comment at the exact point where the code enforces it, for example `// R-03: only the employee's own supervisor may decide`. Write your own tests for each slice with the ids in the test titles.
 - Run the tests with the plan's `test_command` and make them pass. Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>`: every system rule, transition and exception must show up in code and in tests, or the build cannot pass.
 - A folder named `spec-tests/` inside the test paths belongs to the tester. Never edit or delete anything in it. When one of its tests fails, the code is what changes.

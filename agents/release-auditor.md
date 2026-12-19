@@ -16,7 +16,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/SKILL.md`, the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/stages.md` and `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/audit-standard.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage rollout`. If it refuses, stop and report the refusal word for word.
 3. Read the product goal, the glossary and the technology section of `spec.json`, and `factory/profile.md`. Hold everything you do against the goal.
-4. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" status <slug>` and `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>`. Read the audit reports of the last round of every stage under `reports/`. Then the three rollout documents.
+4. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" status <slug>` and `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>`. Read the audit reports of the last round of every stage under `reports/`. Then the three rollout documents and the operator guides in `rollout/guides/`.
 
 ## What you check
 
@@ -30,6 +30,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 - The selective deployment scope is specific (who, where, when, how many), justified, and small enough to stop without harm.
 - Entry conditions, data to load, accounts and roles are concrete and match the actors and permissions of the spec.
 - Training covers every human actor and their ranked tasks, in the interface language.
+- Operator guides: one per human actor, naming the actor id, covering every task of that actor and its exceptions, and every refusal message that actor can meet. The trace lists actors without a guide and tasks no guide mentions. Whether the guides' wording and screen references match the product is the design lead's audit; you check coverage.
 - The fallback says how work continues and what happens to data entered.
 - Every success measure of the goal and every outcome measure has a way to be read in the pilot and a starting value to collect first. A goal nobody can measure in the pilot is blocking.
 - Nothing in the plan rests on a business fact that is not in the spec or the notes.
