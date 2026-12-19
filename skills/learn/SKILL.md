@@ -37,9 +37,9 @@ Standardize what does not vary, configure what varies, customize only what is tr
 | Learning | Reopen |
 | --- | --- |
 | A fact about the process: actor, step, rule, record, exception, outcome, goal | `spec` |
-| A brand fact, an interaction principle, the wording of a message, a pattern or component of the design system | `design-direction` |
+| A brand fact, an interaction principle, a content rule, a message that is missing or says the wrong thing, a pattern or component of the design system | `design-direction` |
 | Who does what in which order on which screen, navigation, naming | `tasks` |
-| Layout and controls on a screen, where a message shows | `wireframes` |
+| Layout and controls on a screen, where a message shows, the wording of a message | `wireframes` |
 | Visual layer, behaviour of the prototype | `prototype` |
 | Data model, stack, performance, integration, hosting | `architecture` |
 | A defect against the confirmed spec and architecture | `build` |
@@ -67,7 +67,9 @@ A component, pattern or token that this solution added for itself and that prove
 reopen <slug> design-direction --reason "promote <what> into the design system: <what use showed, in the user's words>"
 ```
 
-The design lead moves it into `factory/design-system/`, raises the version and adds a changelog line. The stages after it run again as usual. Every other solution in the workspace is then asked whether to adopt the new version or keep its pin.
+The design lead moves it from the solution's additions into the solution's copy of the system (`design/direction/system/`), raises the version and adds a changelog line. The stages after it run again as usual, and the orchestrator publishes the new version when the user confirms the design direction. A promotion only adds to the system, so no other solution is interrupted: each starts from the new version at its next design direction, and its user can ask to adopt it sooner, which reruns nothing.
+
+The candidates are in the additions lists of the solution, `design/wireframes/additions.md` and `design/prototype/additions.md`, each marked with whether another solution would reuse it.
 
 ## Reusing a solution for another site or client
 

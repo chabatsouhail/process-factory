@@ -30,6 +30,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 - The selective deployment scope is specific (who, where, when, how many), justified, and small enough to stop without harm.
 - Entry conditions, data to load, accounts and roles are concrete and match the actors and permissions of the spec.
 - Training covers every human actor and their ranked tasks, in the interface language.
+- Wording is one thing from end to end: take three messages and follow each from `design/wireframes/messages.json` to the messages file in the code and to the operator guide that explains it. A difference anywhere is a finding against the stage that holds it.
 - Operator guides: one per human actor, naming the actor id, covering every task of that actor and its exceptions, and every refusal message that actor can meet. The trace lists actors without a guide and tasks no guide mentions. Whether the guides' wording and screen references match the product is the design lead's audit; you check coverage.
 - The fallback says how work continues and what happens to data entered.
 - Every success measure of the goal and every outcome measure has a way to be read in the pilot and a starting value to collect first. A goal nobody can measure in the pilot is blocking.

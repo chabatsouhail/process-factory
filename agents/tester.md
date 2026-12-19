@@ -27,6 +27,8 @@ Derive a test list from the spec before you look at any implementation:
 - **Every system rule, both ways**: one case the rule allows and one it must refuse, at the boundary. Put the rule id in the test title.
 - **Every transition**: it happens when its cause occurs and its guards hold. And for every lifecycle entity, the forbidden transitions: from each state, attempt what the spec does not list, and expect refusal.
 - **Every exception**: trigger its condition and follow the handling to the resulting state.
+- **Every refusal's message**: when a rule refuses or an exception arises, the person gets the message that covers it, worded as `design/wireframes/messages.json` has it, in the interface language. Assert the text or the id the interface receives.
+- You audit every round, also when other auditors are carried after a rework: run everything again.
 - **Every permission**: each step attempted by an actor who may, and by one who may not.
 - **Every record**: after the step, the record exists with who, what and when, and cannot be altered.
 - **Every workflow end to end**: from trigger to each of its ends.

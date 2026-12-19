@@ -133,6 +133,9 @@ function reopenFrom(ctx, targetId, reason, by) {
     st.carry = null;
     st.ready_turn = null;
   }
+  // A reopened design direction works on the solution's copy of the system:
+  // put it there if it is missing, and move it up to a version that only adds.
+  if (targetId === DIRECTION_STAGE) seedDraft(ctx);
   log(state, 'reopened', targetId, `${by}: ${reason}`);
   return rerun;
 }
@@ -477,6 +480,7 @@ function publishSystem(ctx, by) {
   const dest = versionDir(rootDir, version);
   copySystem(draftDir(solutionDir), dest);
   const cmp = latest ? compareSystems(versionDir(rootDir, latest), dest) : { kind: 'first', scope: null, changes: [] };
+  if (cmp.kind === 'same') cmp.kind = 'additive';
   const sys = readDesignSystem(dest) || {};
   const line = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === version);
   const index = readSystemIndex(rootDir);

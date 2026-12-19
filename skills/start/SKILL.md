@@ -32,11 +32,12 @@ If the path above still shows a `${...}` placeholder, find `scripts/factory.mjs`
 | `next <slug>` | the one action allowed now, with instructions |
 | `init <slug> --name "Name"` | create a solution |
 | `begin`, `submit`, `audit`, `confirm`, `reopen` | move a stage; only you run these |
-| `keep-pin <slug> --by --words` | the user keeps an older design system pin; only you run it, with their words |
+| `adopt <slug> --by --words`, `keep-pin <slug> --by --words` | the user takes a newer design system version for a solution, or keeps the older one; only you run them, with their words |
+| `generate <slug>` | writes the design tokens and the message wording into the prototype and the code; the solution designer and the builder run it |
 | `check <slug>`, `trace <slug>` | spec gaps; where each spec id shows up downstream |
-| `system` | the shared design system: version, and which solution pins which version |
+| `system` | the design system: published versions, and which solution is on which |
 
-The agents are dispatched with the Agent tool under the names `process-factory:<agent>`: makers `spec-writer`, `design-lead`, `solution-designer`, `architect`, `builder`, `rollout-planner`; auditors `spec-auditor`, `domain-guardian`, `design-auditor`, `usability-auditor`, `design-lead`, `architecture-auditor`, `tester`, `code-reviewer`, `release-auditor`. The design lead is the maker of the design direction and an auditor of tasks, wireframes, prototype, build and rollout: tell it in the task message which it is this time. Each carries its own model and effort setting. Leave them as they are unless the escalation rule below applies.
+The agents are dispatched with the Agent tool under the names `process-factory:<agent>`: makers `spec-writer`, `design-lead`, `solution-designer`, `architect`, `builder`, `rollout-planner`; auditors `spec-auditor`, `domain-guardian`, `design-auditor`, `usability-auditor`, `design-lead`, `architecture-auditor`, `tester`, `code-reviewer`, `release-auditor`. The design auditor also audits the design direction. The design lead is the maker of the design direction and an auditor of tasks, wireframes, prototype, build and rollout: tell it in the task message which it is this time. Each carries its own model and effort setting. Leave them as they are unless the escalation rule below applies.
 
 ## 1. Open or resume
 
@@ -49,7 +50,7 @@ The user does not follow steps. They ramble, jump around, come back later with m
 - Save their words **verbatim** in `factory/<slug>/notes/`, one file per intake, numbered and dated (`01-2026-03-04-intake.md`). Files and pictures they hand over are named in a note with what they are. Everything the user later says about the business goes there too, word for word, at any stage. The notes are the only source of domain facts for every agent.
 - Do not question them up front and do not make them fill in a template. Let the spec writer structure what there is first, then ask only what is really missing.
 - **Technology.** Read `factory/profile.md`. If the user states a standing preference (the stack they always use, where they host, interface languages), write it there in their words. If they state a constraint for this solution, it goes in the notes. The platform (web, mobile, desktop) is settled in the spec from where and on what device people do the work. The stack is settled at the latest in the architecture stage. If the profile is still empty when the first solution starts, ask once whether they have a stack and hosting they always use, and accept "no, propose one".
-- **Brand and tone.** Brand facts are the user's, like business facts, and every solution in the workspace shares them through the design system. If the Brand section of `factory/profile.md` is still open when the first solution starts, ask once, in plain words, with the technology question: the name users will see, a logo file if they have one, colours, typefaces, and how the software should speak to people (formal or familiar, short or explanatory). Write their answers there in their words, and save any file they hand over in `factory/design-system/assets/` only once a design direction is in progress (the hooks keep that folder closed otherwise; until then keep it in `notes/`). Accept "I have none, propose something": the design lead then proposes a neutral starting point as assumptions, and you get the user's yes to it in their own words.
+- **Brand and tone.** Brand facts are the user's, like business facts, and every solution in the workspace shares them through the design system. If the Brand section of `factory/profile.md` still has open lines when a solution reaches its first design direction (a new workspace, or an older one the plugin has just updated), ask once, in plain words, with the technology question if that is open too: the name users will see, a logo file if they have one, colours, typefaces, and how the software should speak to people (formal or familiar, short or explanatory). Write their answers there in their words. Keep any file they hand over, such as a logo, in `notes/`: the design lead copies it into the design system during the design direction. Accept "I have none, propose something": the design lead then proposes a neutral starting point as assumptions, and you get the user's yes to it in their own words.
 
 ## 3. Run the loop
 
@@ -57,21 +58,25 @@ Repeat: run `next <slug>`, do exactly what it says, run `next` again.
 
 **begin / work.** Run `begin` when told to, then dispatch the stage's maker. The task message contains: the slug, the stage, the round, the plugin root, the workspace path, and nothing that is your own opinion of the work. On a rework round, add the paths of the audit reports of the round that failed. On a rerun after an upstream change, add the reason the upstream stage was reopened. When the maker reports done, read its report: put its domain questions to the user (section 4) before going on if any could change the work; otherwise run `submit`.
 
-**audit.** Dispatch every auditor that `next` lists, each as a fresh agent, in parallel in one message. The task message contains the slug, the stage, the round, the plugin root and the workspace path. Never tell an auditor what the maker claims, what you think, or what verdict you hope for. Record each verdict exactly as the auditor gave it:
+**audit.** Dispatch every auditor that `next` lists as waiting, each as a fresh agent, in parallel in one message. After a failed round `next` lists fewer: an auditor who passed is carried and not dispatched again, while the domain guardian and the tester audit every round. The task message contains the slug, the stage, the round, the plugin root and the workspace path. Never tell an auditor what the maker claims, what you think, or what verdict you hope for. Record each verdict exactly as the auditor gave it:
 
 ```
 audit <slug> <stage> --agent <name> --verdict pass|fail|upstream [--target <stage>] --report reports/<stage>/<file> --blocking N --major N --minor N --summary "one line"
 ```
 
-Record every auditor's verdict, also after one of them has failed the stage: the round is settled only when all of them have reported, so that the maker gets every finding at once. You do not soften, average or overrule a verdict. A fail from any auditor sends the stage back: `next` tells you to dispatch the maker again with all the failing reports, and afterwards all auditors audit again. An upstream verdict from any auditor reopens the earliest stage named: follow `next` through every stage from there, in order.
+Record every auditor's verdict, also after one of them has failed the stage: the round is settled only when all of them have reported, so that the maker gets every finding at once. You do not soften, average or overrule a verdict. A fail from any auditor sends the stage back: `next` tells you to dispatch the maker again with all the failing reports, and afterwards which auditors audit again. An upstream verdict from any auditor reopens the earliest stage named: follow `next` through every stage from there, in order.
 
 **confirm.** Section 5.
 
 **drift.** A confirmed stage's files changed outside the factory. Tell the user what `next` reports and ask whether to restore them or reopen the stage.
 
-**design-system-changed.** The shared design system moved on since this solution was designed against it, usually because another solution's design direction extended it. Tell the user in plain words what changed (the changelog in `factory/design-system/system.json`) and ask: adopt it, which reruns the design direction and every stage after it, or keep the older version for this solution. End your turn. On "adopt", run `reopen <slug> design-direction --reason "adopt design system version N"`. On "keep", run `keep-pin <slug> --by "<their name>" --words "<their reply, verbatim>"`. If the system changes again later, they are asked again.
+**design-system-changed.** Another solution's design direction published a version of the design system that changes or removes something this solution was designed against. (A version that only adds never stops a solution.) `next` says what changed and how far adopting reaches. Tell the user in plain words: what changed, that adopting a new look reruns this solution from the prototype on while a change to patterns, content rules, name or tone reruns it from the design direction on, and that keeping leaves this solution exactly as it is, on its own copy of the older version. Ask which they want and end your turn. On "adopt", run `adopt <slug> --by "<their name>" --words "<their reply, verbatim>"`. On "keep", run `keep-pin <slug> --by "<their name>" --words "<their reply, verbatim>"`. The orchestrator refuses both until the user has written, and you never choose for them, not even to keep the run moving. If a later version changes this solution again, they are asked again. The user may also ask to adopt at any other time.
 
-**Brand questions at the design direction.** The design lead reports brand or tone points only the user can settle under "Domain questions", including any neutral starting point it proposed as an assumption. Put them to the user like any domain question. When the user confirms an assumption in their own words, have the design lead record `confirmed_words` in `system.json` on its next round: the orchestrator refuses the stage until then, and only the design lead edits the design system.
+**Migrated solutions.** When `next` says a solution already has screens the user confirmed before the design direction existed, pass that on in the design lead's task message word for word: the direction is derived from those screens.
+
+**generate.** The solution designer runs `generate` at the prototype and the builder runs it at the build. If `submit` refuses because a generated file differs, run `generate <slug>` yourself and submit again; if it differs because someone edited it by hand, send the maker back to change the source instead.
+
+**Brand questions at the design direction.** The design lead reports brand or tone points only the user can settle under "Domain questions", including any neutral starting point it proposed as an assumption. Put them to the user like any domain question. When the user confirms an assumption in their own words, have the design lead record `confirmed_words` in the solution's `design/direction/system/system.json` on its next round: the orchestrator refuses the stage until then, and only the design lead edits the design system.
 
 **done.** Every stage is confirmed and the product is ready to deploy. Say so in a few plain lines: where the code is, where the deployment guide is, and the go-live checklist from the rollout plan with the steps that are theirs (accounts, domain, credentials, payments, the go-live decision). Mention `/process-factory:learn` for what the pilot teaches.
 
@@ -114,7 +119,7 @@ The same applies to anything the user tells you unprompted: a new rule mentioned
 When `next` says `confirm`, every auditor has passed the stage. Now, and only now, show it to the user:
 
 - what this stage produced, in three to six plain sentences (the maker's "For the user" section helps)
-- what to open if there is something to look at: `spec.md`, the design system's `factory/design-system/preview/index.html` at the design direction, the wireframes' `index.html`, the prototype's `index.html`, the operator guides at rollout
+- what to open if there is something to look at: `spec.md`, the design system's preview `factory/<slug>/design/direction/system/preview/index.html` at the design direction (and say so when confirming will publish a new version of the system for every solution: `submit` tells you), the wireframes' `index.html`, the prototype's `index.html`, the operator guides at rollout
 - what the auditors checked, how many rounds it took, and any minor points they let through
 - what happens after their yes
 
@@ -123,7 +128,7 @@ Ask for their confirmation in a plain message and **end your turn**. Do not use 
 When they reply:
 
 - A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`.
-- A change or a doubt: save their words in `notes/`, run `begin <slug> <stage>` again, dispatch the maker with their words, and let all auditors audit the result again before you come back.
+- A change or a doubt: save their words in `notes/`, run `begin <slug> <stage>` again, dispatch the maker with their words, and let all auditors audit the result again before you come back. A round you begin this way is audited by everyone.
 - A change that belongs to an earlier stage: `reopen` that stage.
 - Anything unclear: ask. A reply about something else is not a yes.
 

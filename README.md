@@ -28,7 +28,7 @@ Every stage runs the same cycle: **work, submit, audit, your confirmation**.
 | # | Stage | Steps of the model | Who does the work | Who checks it before you |
 | --- | --- | --- | --- | --- |
 | 1 | spec | 1 Process research, 2 User research | spec-writer | spec-auditor, domain-guardian |
-| 2 | design direction | The interaction, content and visual rules for steps 3 to 8 | design-lead | usability-auditor, domain-guardian |
+| 2 | design direction | The interaction, content and visual rules for steps 3 to 8 | design-lead | design-auditor, usability-auditor, domain-guardian |
 | 3 | tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, design-lead, domain-guardian |
 | 4 | wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
 | 5 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
@@ -36,11 +36,12 @@ Every stage runs the same cycle: **work, submit, audit, your confirmation**.
 | 7 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
 | 8 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
 
-Four things are enforced by a script and hooks, not left to the model's good will:
+Five things are enforced by a script and hooks, not left to the model's good will:
 
 - **Stage order.** Only the first stage that is not yet confirmed can be worked on. Files of later stages cannot be written, and files of confirmed stages are locked.
-- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. Every auditor of a round reports before anything moves, so the maker gets all findings at once. A failed audit sends the work back, and afterwards every auditor audits again.
-- **Upstream changes rerun everything after them.** When an auditor finds that an earlier stage must change, that stage is reopened and every stage from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped.
+- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. Every auditor of a round reports before anything moves, so the maker gets all findings at once. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the domain guardian and the tester every time; an auditor who passed is not dispatched again in that rework.
+- **Upstream changes rerun everything after them.** When an auditor finds that an earlier stage must change, that stage is reopened and every stage from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped. The one exception is a new look of the design system, described below.
+- **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a stage whose copy differs.
 - **You confirm last, and only you.** A stage is shown to you only after its audits pass. The orchestrator refuses a confirmation unless you have written a message since then.
 
 ### A run goes all the way
@@ -66,12 +67,13 @@ The product goal and the domain knowledge make or break a solution, so the facto
 
 ### Design system and design lead
 
-Every solution in a workspace shares one design system, kept in `factory/design-system/` beside `profile.md`: brand facts, design tokens, components, interaction patterns, a content guide, and a preview page that renders all of it. The **design lead** owns it, separately from the solution designer who draws the screens.
+Every solution in a workspace shares one design system: brand facts, design tokens, components, interaction patterns, a content guide, and a preview page that renders all of it. The **design lead** owns it, separately from the solution designer who draws the screens. It is kept as published versions in `factory/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
 
-- In the **design direction** stage, right after the spec, the design lead sets the rules every screen will follow: interaction principles for each role and device, the content guide, and a message for every rule that can refuse an action and every exception. In the first solution of a workspace it also builds version 1 of the design system.
-- The solution designer then draws tasks, wireframes and prototype inside those rules, and the design lead audits each of them, then the code, then the operator guides.
+- In the **design direction** stage, right after the spec, the design lead sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. In the first solution of a workspace the design lead also builds version 1 of the design system.
+- The solution designer then draws tasks, wireframes and prototype inside those rules, and the design lead audits each of them, then the code, then the operator guides. A component or pattern the direction did not foresee is declared in an additions list at the stage that needs it, and the design lead approves it there.
+- A design lead changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the design direction, the orchestrator publishes the changed copy as the next version.
 - **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked for them once, with the technology question. If you have none, the design lead proposes a neutral start and you confirm it in your own words.
-- Each solution pins the design system version it was designed against. When the system changes later (another solution extended it, or `/process-factory:learn` promoted a proven component into it), each solution on an older version asks you once: adopt the new version, which reruns its design direction and the stages after it, or keep the older one.
+- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: adopt it or keep the older version, which the solution still holds in full. Adopting a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its tasks and wireframes stand. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
 
 ### Technology
 
@@ -162,11 +164,12 @@ In your project, the factory keeps its work in one folder:
 ```
 factory/
   profile.md                   your standing technology defaults, your brand facts and the reusable catalog
-  design-system/               the shared design system, versioned; changed only in an audited design direction
+  design-system/versions/      the published versions of the shared design system; written only by the orchestrator
   <solution>/
     notes/                     your words, verbatim
     spec.json, spec.md         the process spec and its readable version
-    design/direction/          interaction principles, visual direction, content guide, message catalog, design system pin
+    design/direction/          interaction principles, visual direction, content guide, message catalog, and this
+                               solution's own copy of the design system (system/) with its pin
     design/                    tasks, information architecture, wireframes, prototype, usability test script
     architecture/              architecture, data model, build plan
     rollout/                   rollout plan, operator guides, hypercare, full deployment
@@ -176,6 +179,17 @@ factory/
 ```
 
 The code itself is written in your project, outside `factory/`, in the folders the build plan names.
+
+## Updating the plugin
+
+**If a solution is nearly finished, finish it before you update.** An update that adds a stage makes every later stage of a running solution run again, and its code stays locked until the rerun reaches the build.
+
+A running session keeps the version it loaded; the update applies in the next session or after `/reload-plugins`. The orchestrator then brings the workspace up to date the first time it reads it:
+
+- A solution started on an older pipeline gains the new stages. The confirmed spec stays confirmed, the design direction runs next, and every later stage runs again with its audits and your confirmation. A stage that was being worked on, in audit or waiting for you goes back to "must run again"; its files stay and are updated, not redone from nothing.
+- A solution that already had screens you confirmed gets a design direction derived from those screens, so that what you approved stands wherever the rules allow.
+- An older `profile.md` gains the Brand section, and you are asked for your brand facts once.
+- A design system kept as one live folder (version 0.2.0) becomes a published version, and each solution designed against it gets its own copy and keeps every stage it had confirmed.
 
 ## Models and cost
 
@@ -194,7 +208,7 @@ The lead conversation runs on whatever model your session uses. It coordinates m
 
 When a stage keeps failing, the lead conversation raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A full run dispatches a maker and two to four auditors per stage, about 31 dispatches for a clean run, more when work is sent back. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
+A full run dispatches a maker and two to four auditors per stage, about 33 dispatches for a clean run, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
@@ -211,5 +225,5 @@ A full run dispatches a maker and two to four auditors per stage, about 31 dispa
 - The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already; anything else is listed under `ignore_paths` in the build plan.
 - The orchestrator can be run by hand: `node scripts/factory.mjs` prints its commands, and `node scripts/factory.mjs status` shows every solution in the current project.
-- **Updating the plugin.** A running session keeps the version it loaded; the update applies in the next session or after `/reload-plugins`. A solution started on an older pipeline gains the new stages the next time the orchestrator reads it: the confirmed spec stays confirmed, the design direction runs next, and every later stage runs again with its audits and your confirmation. A stage that was being worked on, in audit or waiting for you goes back to "must run again"; its files stay and are updated, not redone from nothing. If a solution is nearly finished, you can finish it before updating.
+- `node scripts/factory.mjs system` lists the published design system versions and which solution is on which.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.
