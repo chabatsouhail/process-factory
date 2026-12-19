@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Hook guard for process-factory. Two jobs, both silent unless they block:
-//   prompt  count the user's messages, so a stage can only be confirmed
-//           after the user has actually written since its audits passed
+//   prompt  count the user's messages and keep their words, so a stage can
+//           only be confirmed with words the user actually wrote since its
+//           audits passed
 //   edit    keep the file tools out of locked stages, out of stages whose
 //           turn has not come, and out of the orchestrator's own state
 // It fails open: any error here lets the action through.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ROOT_MARKER, TURN_FILE, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
+  ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, readMessages, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, outsideBuildLock, DESIGN_SYSTEM_DIRNAME, SYSTEM_DRAFT,
 } from './lib.mjs';
 
@@ -27,6 +28,11 @@ function onPrompt(input) {
   let n = 0;
   try { n = parseInt(fs.readFileSync(file, 'utf8'), 10) || 0; } catch { /* first message */ }
   fs.writeFileSync(file, String(n + 1));
+  // Keep what the user wrote. A confirmation is accepted only when it quotes
+  // one of these messages, so nobody can confirm in the user's name.
+  const text = typeof input.prompt === 'string' ? input.prompt.slice(0, MESSAGE_MAX_CHARS) : '';
+  const kept = (readMessages(root) || []).concat({ turn: n + 1, at: new Date().toISOString(), text }).slice(-MESSAGES_KEPT);
+  fs.writeFileSync(path.join(root, MESSAGES_FILE), JSON.stringify(kept, null, 2));
 }
 
 function onEdit(input) {
@@ -46,7 +52,7 @@ function onEdit(input) {
 
   if (isInside(root, target)) {
     const base = path.basename(target);
-    if (base === 'state.json' || base === TURN_FILE || base === ROOT_MARKER) {
+    if (base === 'state.json' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER) {
       deny('This file belongs to the process-factory orchestrator. Change stages only through scripts/factory.mjs (begin, submit, audit, confirm, reopen).');
       return;
     }

@@ -58,13 +58,15 @@ Repeat: run `next <slug>`, do exactly what it says, run `next` again.
 
 **begin / work.** Run `begin` when told to, then dispatch the stage's maker. The task message contains: the slug, the stage, the round, the plugin root, the workspace path, and nothing that is your own opinion of the work. On a rework round, add the paths of the audit reports of the round that failed. On a rerun after an upstream change, add the reason the upstream stage was reopened. When the maker reports done, read its report: put its domain questions to the user (section 4) before going on if any could change the work; otherwise run `submit`.
 
-**audit.** Dispatch every auditor that `next` lists as waiting, each as a fresh agent, in parallel in one message. After a failed round `next` lists fewer: an auditor who passed is carried and not dispatched again, while the domain guardian and the tester audit every round. The task message contains the slug, the stage, the round, the plugin root and the workspace path. Never tell an auditor what the maker claims, what you think, or what verdict you hope for. Record each verdict exactly as the auditor gave it:
+**audit.** Dispatch every auditor that `next` lists as waiting, each as a fresh agent, in parallel in one message. After a failed round `next` lists fewer: an auditor who passed is carried and not dispatched again, while the domain guardian and the tester audit every round. The task message contains the slug, the stage, the round, the plugin root and the workspace path. Never tell an auditor what the maker claims, what you think, or what verdict you hope for. Record each audit by naming the auditor and its report. The orchestrator reads the verdict, the target and the counts from the report itself:
 
 ```
-audit <slug> <stage> --agent <name> --verdict pass|fail|upstream [--target <stage>] --report reports/<stage>/<file> --blocking N --major N --minor N --summary "one line"
+audit <slug> <stage> --agent <name> --report reports/<stage>/<file>
 ```
 
-Record every auditor's verdict, also after one of them has failed the stage: the round is settled only when all of them have reported, so that the maker gets every finding at once. You do not soften, average or overrule a verdict. A fail from any auditor sends the stage back: `next` tells you to dispatch the maker again with all the failing reports, and afterwards which auditors audit again. An upstream verdict from any auditor reopens the earliest stage named: follow `next` through every stage from there, in order.
+You do not state a verdict or a number: a command that says something else than the report is refused. If the orchestrator cannot read a report (no verdict line, counts that do not match the findings it lists, another auditor's name), dispatch that auditor again to correct its own report. Never edit an audit report yourself.
+
+Record every auditor's audit, also after one of them has failed the stage: the round is settled only when all of them have reported, so that the maker gets every finding at once. You do not soften, average or overrule a verdict. A fail from any auditor sends the stage back: `next` tells you to dispatch the maker again with all the failing reports, and afterwards which auditors audit again. An upstream verdict from any auditor reopens the earliest stage named: follow `next` through every stage from there, in order.
 
 **confirm.** Section 5.
 
@@ -127,7 +129,7 @@ Ask for their confirmation in a plain message and **end your turn**. Do not use 
 
 When they reply:
 
-- A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`.
+- A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. The orchestrator keeps what the user wrote and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word. Never paraphrase it, tidy it or write it for them. The same holds for `adopt` and `keep-pin`.
 - A change or a doubt: save their words in `notes/`, run `begin <slug> <stage>` again, dispatch the maker with their words, and let all auditors audit the result again before you come back. A round you begin this way is audited by everyone.
 - A change that belongs to an earlier stage: `reopen` that stage.
 - Anything unclear: ask. A reply about something else is not a yes.
@@ -139,7 +141,8 @@ At the **prototype** stage, also tell them that the test with real operators is 
 ## Never
 
 - Never write or edit a stage's deliverables yourself in place of its maker, and never audit in place of an auditor. The one exception is recording the user's own confirmations in `spec.json`, as section 4 says.
-- Never run `audit` without a report file the auditor wrote this round.
+- Never run `audit` without a report file the auditor wrote this round, and never write or change an audit report yourself.
+- Never record words the user did not write. A yes that is not in their message is not a yes.
 - Never edit `state.json`, and never retry a refused command with different wording. Do what the refusal says.
 - Never skip a stage for a "small" solution or a "small" change.
 - Never present unaudited work for confirmation.

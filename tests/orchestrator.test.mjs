@@ -39,20 +39,23 @@ function workspace() {
   return { dir, root, run, must, guard, write, read };
 }
 
-const REPORT = (stage, agent) => `# ${stage} audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${'Every criterion of the checklist was checked against the files with evidence. '.repeat(4)}\n`;
+const FILLER = 'Every criterion of the checklist was checked against the files with evidence. '.repeat(4);
+const REPORT = (stage, agent, verdict = 'pass') => (verdict === 'pass'
+  ? `# ${stage} audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n`
+  : `# ${stage} audit by ${agent}, round 1\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n`);
 
-// Passes every auditor of the current round and records the user's yes.
+// Records one auditor's audit. The verdict and counts are in the report.
 function record(ws, slug, stage, agent, verdict = 'pass') {
-  ws.write(`${slug}/reports/${stage}/${agent}-r1.md`, REPORT(stage, agent));
-  const counts = verdict === 'pass' ? ['--blocking', '0', '--major', '0'] : ['--blocking', '1', '--major', '0'];
-  return ws.must('audit', slug, stage, '--agent', agent, '--verdict', verdict, '--report', `reports/${stage}/${agent}-r1.md`, ...counts, '--minor', '0', '--summary', verdict === 'pass' ? 'ok' : 'not ok');
+  ws.write(`${slug}/reports/${stage}/${agent}-r1.md`, REPORT(stage, agent, verdict));
+  return ws.must('audit', slug, stage, '--agent', agent, '--report', `reports/${stage}/${agent}-r1.md`);
 }
 
+// Passes every auditor of the current round and records the user's yes.
 function passAndConfirm(ws, slug, stage) {
   const next = JSON.parse(ws.must('next', slug, '--json'));
   assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`);
   for (const agent of next.waiting) record(ws, slug, stage, agent);
-  ws.guard('prompt', {}); // the user writes
+  ws.guard('prompt', { prompt: 'I looked at it. Yes, confirmed.' }); // the user writes
   return ws.must('confirm', slug, stage, '--by', 'Tester', '--words', 'Yes, confirmed.');
 }
 
@@ -253,13 +256,15 @@ test('a version that changes the look asks the user, and adopting it reruns from
   assert.match(ws.run('adopt', 'one', '--by', 'T', '--words', 'adopt').out, /has not written since/);
 
   // Keeping: One goes on, on its own copy of version 1.
-  ws.guard('prompt', {});
+  ws.guard('prompt', { prompt: 'No change for now. Stay on version 1.' });
   ws.must('keep-pin', 'one', '--by', 'Tester', '--words', 'Stay on version 1.');
   assert.equal(nextOf(ws, 'one').stage, 'prototype');
   assert.equal(ws.read(`${SYS('one')}/tokens.json`).color.primary, '#1d4ed8');
   assert.match(ws.must('system'), /one: version 1 \(older, kept by the user\)/);
 
   // Adopting later: direction, tasks and wireframes stand, the prototype runs again.
+  assert.match(ws.run('adopt', 'one', '--by', 'Tester', '--words', 'Take version 2.').out, /must quote the user's own message/, 'words the user did not write are refused');
+  ws.guard('prompt', { prompt: 'OK, take version 2.' });
   assert.match(ws.must('adopt', 'one', '--by', 'Tester', '--words', 'Take version 2.'), /from the prototype on/);
   assert.equal(ws.read(`${SYS('one')}/tokens.json`).color.primary, '#b91c1c');
   assert.equal(ws.read('one/design/direction/system-lock.json').version, 2);
@@ -284,7 +289,7 @@ test('a version that changes patterns reopens the design direction on adopting',
   ws.must('submit', 'two', 'design-direction');
   passAndConfirm(ws, 'two', 'design-direction');
   assert.match(nextOf(ws, 'one').instruction, /from the design direction on/);
-  ws.guard('prompt', {});
+  ws.guard('prompt', { prompt: 'Take it.' });
   assert.match(ws.must('adopt', 'one', '--by', 'Tester', '--words', 'Take it.'), /design-direction > tasks/);
   const next = nextOf(ws, 'one');
   assert.equal(next.stage, 'design-direction');
@@ -307,7 +312,7 @@ test('two drafts at once: the second is brought onto the first before it can be 
   }
   passAndConfirm(ws, 'two', 'design-direction');
   const next = nextOf(ws, 'three');
-  ws.write('three/reports/design-direction/a-r1.md', REPORT('design-direction', 'a'));
+  ws.write('three/reports/design-direction/a-r1.md', REPORT('design-direction', next.waiting[0]));
   let r = ws.run('audit', 'three', 'design-direction', '--agent', next.waiting[0], '--verdict', 'pass', '--report', 'reports/design-direction/a-r1.md', '--blocking', '0', '--major', '0', '--minor', '0');
   assert.ok(!r.ok);
   assert.match(r.out, /version 2 was published while/);
@@ -481,4 +486,76 @@ test('the rollout needs a guide for every human actor', () => {
   ws.write('demo/rollout/guides/front-desk.md', '# Guide for A-01\n');
   const trace = JSON.parse(ws.must('trace', 'demo', '--json'));
   assert.deepEqual(trace.gaps.rollout.actors_without_guide, ['A-02', 'A-03']);
+});
+
+test('an audit is read from the auditor\'s report, not from the command', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  ws.must('begin', 'demo', 'design-direction');
+  writeDesignSystem(ws, 'demo', 1);
+  writeDirection(ws, 'demo');
+  ws.must('submit', 'demo', 'design-direction');
+  const auditors = nextOf(ws, 'demo').waiting;
+  const [first, second] = auditors;
+  const file = `reports/design-direction/${first}-r1.md`;
+  const audit = (...extra) => ws.run('audit', 'demo', 'design-direction', '--agent', first, '--report', file, ...extra);
+
+  // The report fails the stage. Saying "pass" on the command changes nothing.
+  ws.write(`demo/${file}`, REPORT('design-direction', first, 'fail'));
+  let r = audit('--verdict', 'pass', '--blocking', '0', '--major', '0', '--minor', '0');
+  assert.ok(!r.ok);
+  assert.match(r.out, /--verdict pass \(the report says fail\)/);
+  assert.match(r.out, /--blocking 0 \(the report says 1\)/);
+
+  // A report whose numbers hide a finding it lists is refused.
+  ws.write(`demo/${file}`, REPORT('design-direction', first, 'fail').replace('Verdict: fail\nFindings: 1 blocking', 'Verdict: pass\nFindings: 0 blocking'));
+  r = audit();
+  assert.ok(!r.ok);
+  assert.match(r.out, /states 0 blocking finding\(s\) but lists 1/);
+
+  // A report without the two lines, or written by somebody else, is refused.
+  ws.write(`demo/${file}`, `# design-direction audit by ${first}, round 1\n\nAll good.\n${FILLER}\n`);
+  assert.match(audit().out, /has no line "Verdict:/);
+  ws.write(`demo/${file}`, REPORT('design-direction', second));
+  assert.match(audit().out, new RegExp(`written by "${second}", not by "${first}"`));
+
+  // With nothing but the agent and the report, the report's verdict is recorded.
+  ws.write(`demo/${file}`, REPORT('design-direction', first, 'fail'));
+  assert.match(audit().out, new RegExp(`${first} says fail`));
+  const entry = ws.read('demo/state.json').stages['design-direction'].audits.find((a) => a.agent === first);
+  assert.equal(entry.verdict, 'fail');
+  assert.equal(entry.blocking, 1);
+  assert.equal(entry.summary, 'The refusal has no way out');
+});
+
+test('a confirmation must quote what the user wrote after the audits passed', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
+  ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'spec.json') } }); // hooks are running
+  ws.guard('prompt', { prompt: 'Yes, go ahead and start.' }); // written before anything was audited
+  ws.must('begin', 'demo', 'spec');
+  ws.must('submit', 'demo', 'spec');
+  for (const agent of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', agent);
+  const confirm = (words) => ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', words);
+
+  // An earlier yes does not count, and neither do the lead's own words.
+  assert.match(confirm('Yes, go ahead').out, /has not written since/);
+  ws.guard('prompt', { prompt: 'What does the second rule mean for\nthe night shift?' });
+  let r = confirm('Yes, go ahead');
+  assert.ok(!r.ok);
+  assert.match(r.out, /must quote the user's own message/);
+  assert.match(r.out, /Their latest message reads: "What does the second rule mean for the night shift\?"/);
+  assert.ok(!confirm('Yes').ok);
+
+  // Their real answer is accepted, quoted in part, whatever the punctuation.
+  ws.guard('prompt', { prompt: 'Thanks. “Yes — I confirm the spec.” Carry on.' });
+  assert.ok(!confirm('Yes, I confirm everything').ok);
+  r = confirm('yes, I confirm the spec');
+  assert.ok(r.ok, r.out);
+  assert.equal(ws.read('demo/state.json').stages.spec.confirmed.message_turn, 3);
+
+  // The record of what the user wrote belongs to the orchestrator.
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, '.messages.json') } })));
 });

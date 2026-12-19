@@ -39,10 +39,10 @@ Every stage runs the same cycle: **work, submit, audit, your confirmation**.
 Five things are enforced by a script and hooks, not left to the model's good will:
 
 - **Stage order.** Only the first stage that is not yet confirmed can be worked on. Files of later stages cannot be written, and files of confirmed stages are locked.
-- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. Every auditor of a round reports before anything moves, so the maker gets all findings at once. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the domain guardian and the tester every time; an auditor who passed is not dispatched again in that rework.
+- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the lead says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the domain guardian and the tester every time; an auditor who passed is not dispatched again in that rework.
 - **Upstream changes rerun everything after them.** When an auditor finds that an earlier stage must change, that stage is reopened and every stage from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped. The one exception is a new look of the design system, described below.
 - **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a stage whose copy differs.
-- **You confirm last, and only you.** A stage is shown to you only after its audits pass. The orchestrator refuses a confirmation unless you have written a message since then.
+- **You confirm last, and only you.** A stage is shown to you only after its audits pass. The orchestrator keeps what you write (the last 20 messages, in `factory/.messages.json` on your machine) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you adopt a new design system version or keep the older one.
 
 ### A run goes all the way
 
@@ -221,6 +221,8 @@ A full run dispatches a maker and two to four auditors per stage, about 33 dispa
 ## Good to know
 
 - The hooks stop Claude Code's file tools from editing locked or not-yet-open stages. A shell command could still change a file; the orchestrator notices that through its file digests, reports it as drift and refuses to go on until it is settled.
+- The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the lead conversation, and the quoted words stay in the record for anyone to read.
+- An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A lead that rewrote an auditor's report would not be caught by the script.
 - If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and says so when it cannot verify that you wrote the confirmation yourself.
 - The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already; anything else is listed under `ignore_paths` in the build plan.

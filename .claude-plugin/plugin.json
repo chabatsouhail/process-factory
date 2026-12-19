@@ -1,6 +1,6 @@
 {
   "name": "process-factory",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A software factory for domain software. Talk freely about what a business needs; specialist agents structure it with the Process Approach Model and carry it through eight enforced stages, with a shared design system and a design lead, each stage audited before you confirm it.",
   "keywords": [
     "process",
