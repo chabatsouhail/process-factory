@@ -1,8 +1,8 @@
 # Process factory
 
-A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through seven stages that always run in order. Auditor agents check every stage, weak work goes back until it passes, and you confirm each stage last. A run carries on until the finished product is ready to deploy.
+A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through eight stages that always run in order. Auditor agents check every stage, weak work goes back until it passes, and you confirm each stage last. A run carries on until the finished product is ready to deploy.
 
-It is a Claude Code plugin: five skills, thirteen agents, two hooks and one orchestrator script, packaged together.
+It is a Claude Code plugin: six skills, fourteen agents, two hooks and one orchestrator script, packaged together.
 
 ## How it works
 
@@ -28,12 +28,13 @@ Every stage runs the same cycle: **work, submit, audit, your confirmation**.
 | # | Stage | Steps of the model | Who does the work | Who checks it before you |
 | --- | --- | --- | --- | --- |
 | 1 | spec | 1 Process research, 2 User research | spec-writer | spec-auditor, domain-guardian |
-| 2 | tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, domain-guardian |
-| 3 | wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, domain-guardian |
-| 4 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, domain-guardian |
-| 5 | architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
-| 6 | build | 10 Building | builder | tester, code-reviewer, domain-guardian |
-| 7 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, domain-guardian |
+| 2 | design direction | The interaction, content and visual rules for steps 3 to 8 | design-lead | usability-auditor, domain-guardian |
+| 3 | tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, design-lead, domain-guardian |
+| 4 | wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
+| 5 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
+| 6 | architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
+| 7 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
+| 8 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
 
 Four things are enforced by a script and hooks, not left to the model's good will:
 
@@ -46,10 +47,11 @@ Four things are enforced by a script and hooks, not left to the model's good wil
 
 The lead conversation does not stop between stages. It pauses only for your confirmation of a stage, for a question about your business, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every stage stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
 
-The run ends when all seven stages are confirmed and the product is **ready to deploy**:
+The run ends when all eight stages are confirmed and the product is **ready to deploy**:
 
 - The build is not accepted without a deployment guide, documented settings with no secret in the code, a database created from migrations, a command for reference data and the first administrator, and a setup that works from a clean copy. The tester proves that setup in a clean copy, and the release auditor follows the guide once more at the end.
 - The rollout plan opens with a go-live checklist: every step from the confirmed build to a running system, each marked ready or yours to do.
+- Every person who works with the solution gets an operator guide in their language, naming screens, buttons and messages exactly as the build shows them.
 - The factory never deploys to real hosting, opens accounts or spends money. Going live is your step.
 
 ### The goal and the domain come first
@@ -61,6 +63,15 @@ The product goal and the domain knowledge make or break a solution, so the facto
 - The spec opens with the goal: the problem, what the solution must achieve and how success is measured. It needs your confirmation in your own words.
 - The **domain guardian** audits every stage for three things: the work serves the goal, no domain fact was guessed, and nothing you said was ignored.
 - No agent may decide a business fact. At any stage, makers and auditors report domain questions and the lead conversation puts them to you in plain words, a few at a time. An answer that changes how the business works reopens the spec.
+
+### Design system and design lead
+
+Every solution in a workspace shares one design system, kept in `factory/design-system/` beside `profile.md`: brand facts, design tokens, components, interaction patterns, a content guide, and a preview page that renders all of it. The **design lead** owns it, separately from the solution designer who draws the screens.
+
+- In the **design direction** stage, right after the spec, the design lead sets the rules every screen will follow: interaction principles for each role and device, the content guide, and a message for every rule that can refuse an action and every exception. In the first solution of a workspace it also builds version 1 of the design system.
+- The solution designer then draws tasks, wireframes and prototype inside those rules, and the design lead audits each of them, then the code, then the operator guides.
+- **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked for them once, with the technology question. If you have none, the design lead proposes a neutral start and you confirm it in your own words.
+- Each solution pins the design system version it was designed against. When the system changes later (another solution extended it, or `/process-factory:learn` promoted a proven component into it), each solution on an older version asks you once: adopt the new version, which reruns its design direction and the stages after it, or keep the older one.
 
 ### Technology
 
@@ -105,11 +116,11 @@ and say what you want, in any order. Add more whenever it comes to mind. You nev
 | --- | --- |
 | `/process-factory:start` | Start a new solution or carry on with one. This is the lead conversation. |
 | `/process-factory:status` | Where things stand, what waits on you, what came back and why. |
-| `/process-factory:learn` | Feed back what a pilot or a new client taught: sort it (core, config or extension for a change to the product, or a usability problem, or a defect), reopen the earliest stage it touches, update the reusable catalog. |
+| `/process-factory:learn` | Feed back what a pilot or a new client taught: sort it (core, config or extension for a change to the product, or a usability problem, or a defect), reopen the earliest stage it touches, update the reusable catalog, promote proven components into the design system. |
 
 The first time the lead conversation runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
 
-What you will be asked for: answers to questions about your business, and a yes at the end of each stage. What you get at each confirmation: a short plain summary, the file to open if you want to look (`spec.md`, the wireframes, the clickable prototype), what the auditors checked and how many rounds it took.
+What you will be asked for: answers to questions about your business and your brand, and a yes at the end of each stage. What you get at each confirmation: a short plain summary, the file to open if you want to look (`spec.md`, the design system preview, the wireframes, the clickable prototype, the operator guides), what the auditors checked and how many rounds it took.
 
 ## What each part does
 
@@ -120,20 +131,22 @@ skills/
   status/                      plain status report
   learn/                       the productization loop after rollout
   process-spec/                how to write the process spec: method, format, a worked example
+  design-system/               the shared design system and the design direction: method and file formats
   factory-rules/               rules every agent follows: stages, deliverables, audit standard
 agents/
   spec-writer                  turns your notes into the spec; never invents a fact
+  design-lead                  owns the design system; sets the design direction; audits screens, code and guides against it
   solution-designer            tasks and information architecture, wireframes, interface and prototype
   architect                    stack, data model, state machines, operations, sliced build plan
   builder                      implements slice by slice, with spec ids at every point of enforcement, and leaves it ready to deploy
-  rollout-planner              go-live checklist, pilot plan, hypercare, conditions for full deployment
+  rollout-planner              go-live checklist, pilot plan, operator guides, hypercare, conditions for full deployment
   domain-guardian              audits every stage: goal served, nothing guessed, nothing ignored
   spec-auditor                 challenges the model: lifecycles, rules, exceptions, records
   design-auditor               the design covers the whole spec and nothing beyond it
-  usability-auditor            walks every task as each actor in their real work context
+  usability-auditor            judges the design direction and walks every task as each actor in their real work context
   architecture-auditor         the architecture realizes the whole spec and can be built
   tester                       writes tests from the spec, independently of the builder, runs them, proves the setup from a clean copy
-  code-reviewer                fidelity, server-side enforcement, security, error handling
+  code-reviewer                fidelity, server-side enforcement, security, error handling (the screens are the design lead's)
   release-auditor              the last check of the whole chain: ready to deploy, ready for operators
 scripts/
   factory.mjs                  the orchestrator: order, audit gates, confirmations, reruns, traceability
@@ -141,19 +154,22 @@ scripts/
   guard.mjs                    the hook script: locks and stage order for file edits, counts your messages
   lib.mjs                      shared code
 hooks/hooks.json               wires guard.mjs into Claude Code
+tests/                         tests of the orchestrator and the guard: node --test tests/orchestrator.test.mjs
 ```
 
 In your project, the factory keeps its work in one folder:
 
 ```
 factory/
-  profile.md                   your standing technology defaults and the reusable catalog
+  profile.md                   your standing technology defaults, your brand facts and the reusable catalog
+  design-system/               the shared design system, versioned; changed only in an audited design direction
   <solution>/
     notes/                     your words, verbatim
     spec.json, spec.md         the process spec and its readable version
+    design/direction/          interaction principles, visual direction, content guide, message catalog, design system pin
     design/                    tasks, information architecture, wireframes, prototype, usability test script
     architecture/              architecture, data model, build plan
-    rollout/                   rollout plan, hypercare, full deployment
+    rollout/                   rollout plan, operator guides, hypercare, full deployment
     reports/                   every maker and audit report, by stage and round
     versions/                  earlier confirmed versions of the spec
     state.json                 where every stage stands (owned by the orchestrator)
@@ -167,7 +183,7 @@ Each agent declares its own model tier and effort, chosen by what the work needs
 
 | Agent | Model | Effort | Why |
 | --- | --- | --- | --- |
-| spec-writer, spec-auditor, domain-guardian | opus | high | Ambiguous, long-context judgement where an error is costly |
+| spec-writer, spec-auditor, domain-guardian, design-lead | opus | high | Ambiguous, long-context judgement where an error is costly |
 | architect | fable | medium | Hard design work with many interacting constraints |
 | architecture-auditor, code-reviewer | opus | high | Review where a miss becomes a silent decision in code |
 | solution-designer, builder, usability-auditor, release-auditor | opus | medium | Substantial multi-step work |
@@ -178,11 +194,12 @@ The lead conversation runs on whatever model your session uses. It coordinates m
 
 When a stage keeps failing, the lead conversation raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A full run dispatches a maker and two or three auditors per stage, more when work is sent back. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
+A full run dispatches a maker and two to four auditors per stage, about 31 dispatches for a clean run, more when work is sent back. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
 - The domain knowledge. The factory asks; it does not know your business.
+- The brand facts: name, logo, colours, typefaces, tone.
 - The confirmations. One per stage.
 - The usability test with real operators. The prototype stage produces the script; the usability auditor's walk-through does not replace real people.
 - Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and `/process-factory:learn` brings back what they teach.
@@ -194,4 +211,5 @@ A full run dispatches a maker and two or three auditors per stage, more when wor
 - The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already; anything else is listed under `ignore_paths` in the build plan.
 - The orchestrator can be run by hand: `node scripts/factory.mjs` prints its commands, and `node scripts/factory.mjs status` shows every solution in the current project.
+- **Updating the plugin.** A running session keeps the version it loaded; the update applies in the next session or after `/reload-plugins`. A solution started on an older pipeline gains the new stages the next time the orchestrator reads it: the confirmed spec stays confirmed, the design direction runs next, and every later stage runs again with its audits and your confirmation. A stage that was being worked on, in audit or waiting for you goes back to "must run again"; its files stay and are updated, not redone from nothing. If a solution is nearly finished, you can finish it before updating.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.

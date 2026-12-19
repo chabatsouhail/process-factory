@@ -37,12 +37,13 @@ Standardize what does not vary, configure what varies, customize only what is tr
 | Learning | Reopen |
 | --- | --- |
 | A fact about the process: actor, step, rule, record, exception, outcome, goal | `spec` |
+| A brand fact, an interaction principle, the wording of a message, a pattern or component of the design system | `design-direction` |
 | Who does what in which order on which screen, navigation, naming | `tasks` |
-| Layout, controls, messages on a screen | `wireframes` |
+| Layout and controls on a screen, where a message shows | `wireframes` |
 | Visual layer, behaviour of the prototype | `prototype` |
 | Data model, stack, performance, integration, hosting | `architecture` |
 | A defect against the confirmed spec and architecture | `build` |
-| The rollout itself: scope, training, support | `rollout` |
+| The rollout itself: scope, training, operator guides, support | `rollout` |
 
 Group the learnings, take the earliest stage any of them touches, and run:
 
@@ -57,6 +58,16 @@ Every stage from there on runs again, in order, with its audits and the user's c
 ## 4. Keep the catalog
 
 When the rerun is confirmed, update the reusable catalog in `factory/profile.md`: what this solution now offers as core, which settings exist with their defaults, which extensions exist and for whom. The next solution, or the next client for this one, starts from there.
+
+## 5. Promote what the design proved
+
+A component, pattern or token that this solution added for itself and that proved itself in use belongs in the shared design system, so the next solution starts with it. With the user's agreement, reopen this solution's design direction:
+
+```
+reopen <slug> design-direction --reason "promote <what> into the design system: <what use showed, in the user's words>"
+```
+
+The design lead moves it into `factory/design-system/`, raises the version and adds a changelog line. The stages after it run again as usual. Every other solution in the workspace is then asked whether to adopt the new version or keep its pin.
 
 ## Reusing a solution for another site or client
 

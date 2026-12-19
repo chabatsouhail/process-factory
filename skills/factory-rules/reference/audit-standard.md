@@ -19,6 +19,8 @@ An audit is the last check before the user sees a stage. The user reads a summar
 | Major | Works but fails the user or the next stage in a way that will cost later. | A frequent task buried three levels deep. An error message that does not say what to do. A slice with no test for its exception. A decision that contradicts the profile without a reason. |
 | Minor | Should be better, harms nothing if it ships. | Inconsistent label. A missing caption. A redundant field. |
 
+Design findings follow the same scale. A brand fact nobody stated, or a refusal with no message, is blocking. A screen built outside the design system (an ad hoc colour, component or message), or an operator guide that names a button the build does not have, is major.
+
 ## Verdict
 
 - **pass**: zero blocking and zero major findings. Minor findings are listed and travel with the stage.

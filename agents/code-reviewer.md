@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "Auditor for the build stage of the process factory. Reviews the code against the confirmed spec, architecture and prototype for fidelity, enforcement on the server, security, error handling and maintainability. Dispatched by the process-factory start skill, not for direct use."
+description: "Auditor for the build stage of the process factory. Reviews the code against the confirmed spec and architecture for fidelity, enforcement on the server, security, error handling and maintainability. Dispatched by the process-factory start skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write
@@ -30,7 +30,7 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>` and the plan
 - **Security.** Input validated on the server, queries parameterized, output escaped, secrets out of the code, sessions and passwords handled by the framework's own means, no sensitive data in logs.
 - **Error handling.** No swallowed errors, no silent fallbacks that hide a failed write. The user is told what happened and what to do, in their language.
 - **Variability.** Config values come from settings, not literals. Extensions sit where the architecture isolates them.
-- **Screens.** They match the confirmed prototype: structure, labels, messages, states.
+- **Screens.** That the screens match the prototype and the design system is the design lead's audit, not yours. You check that every operation a screen calls exists and enforces what it should.
 - **Tests.** The builder's tests assert behaviour, not implementation, and would fail if the rule were removed. Pick three and check.
 - **Maintainability.** Names follow the glossary. A newcomer could find where a rule lives from its id. The README really gets the solution running.
 - **Ready to deploy.** Read the deployment guide at the plan's `deploy_guide` against the code. Every setting the code reads is documented, with a safe example and no real secret in the repository. The database schema comes from migrations that run on an empty database, in order. Nothing depends on the builder's machine: no absolute local path, no debug mode left on, no development server presented as the production one. Errors are logged where the operator of the system can find them. The guide matches the hosting chosen in the architecture.
