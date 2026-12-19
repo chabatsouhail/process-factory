@@ -30,7 +30,7 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>` first. Each 
 - **Events and jobs.** Every time event has a job with its schedule, and what happens when the job fails or runs twice.
 - **Exceptions.** Each is realized as a real path, with its data, operation and resulting state.
 - **Variability.** Core, config and extension are separated so that an extension can be left out.
-- **Fit with the design.** Every screen of the prototype can get its data and perform its actions through the operations defined.
+- **Fit with the design.** Every screen of the prototype can get its data and perform its actions through the operations defined. The build plan names `tokens_path` and `messages_path`, and the architecture says how screens read the tokens and how a message is looked up by id and language everywhere a person can see one, including messages the server sends back.
 - **Build plan.** Slices are vertical and ordered so each can be built and tested alone. Take three slices and check that their `covers` lists are really everything they need. Every entry in `not_in_code` has a reason that would satisfy the user. `test_command` and the paths are concrete.
 - **Operational soundness.** Backups, retention from the records, and what happens to data in flight on failure are addressed in proportion to the solution.
 

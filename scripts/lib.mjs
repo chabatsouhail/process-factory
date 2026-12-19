@@ -10,6 +10,18 @@ export const TURN_FILE = '.turn';
 export const DESIGN_SYSTEM_DIRNAME = 'design-system';
 export const DIRECTION_STAGE = 'design-direction';
 export const SYSTEM_LOCK = 'design/direction/system-lock.json';
+// Each solution carries its own copy of the design system it is designed
+// against. The design lead changes the system there, as a draft. The
+// orchestrator publishes a changed draft as a new, immutable version when the
+// user confirms the design direction.
+export const SYSTEM_DRAFT = 'design/direction/system';
+export const VERSIONS_DIRNAME = 'versions';
+export const SYSTEM_INDEX = 'index.json';
+export const SYSTEM_FILES = ['system.json', 'tokens.json', 'components.md', 'patterns.md', 'content-guide.md', 'preview/index.html'];
+export const BRAND_FACTS = ['name', 'logo', 'colours', 'typefaces', 'tone'];
+// The message wording of a solution, written at the wireframes stage.
+export const MESSAGE_TEXTS = 'design/wireframes/messages.json';
+export const PROTOTYPE_TOKENS = 'design/prototype/tokens.css';
 
 // The pipeline. Order is fixed and enforced. `steps` maps each stage to the
 // numbered steps of the Process Approach Model.
@@ -28,11 +40,11 @@ export const STAGES = [
     title: 'Design direction',
     steps: 'the interaction, content and visual rules for steps 3 to 8',
     maker: 'design-lead',
-    auditors: ['usability-auditor', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/direction'],
     required: [
       'design/direction/interaction.md', 'design/direction/visual.md', 'design/direction/content-guide.md',
-      'design/direction/messages.json', 'design/direction/system-lock.json',
+      'design/direction/messages.json', 'design/direction/system/system.json',
     ],
   },
   {
@@ -51,7 +63,7 @@ export const STAGES = [
     maker: 'solution-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/wireframes'],
-    required: ['design/wireframes/index.html'],
+    required: ['design/wireframes/index.html', 'design/wireframes/messages.json'],
   },
   {
     id: 'prototype',
@@ -60,7 +72,7 @@ export const STAGES = [
     maker: 'solution-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/prototype', 'design/usability-test.md'],
-    required: ['design/prototype/index.html', 'design/usability-test.md'],
+    required: ['design/prototype/index.html', 'design/prototype/tokens.css', 'design/usability-test.md'],
   },
   {
     id: 'architecture',
@@ -246,34 +258,143 @@ export function designSystemDir(rootDir) {
   return path.join(rootDir, DESIGN_SYSTEM_DIRNAME);
 }
 
-// One digest over every file of the shared design system. Null when empty.
-export function designSystemDigest(rootDir) {
-  return digestPaths(rootDir, [DESIGN_SYSTEM_DIRNAME]);
+export function versionDir(rootDir, n) {
+  return path.join(designSystemDir(rootDir), VERSIONS_DIRNAME, `v${n}`);
 }
 
-export function readDesignSystem(rootDir) {
-  try { return readJson(path.join(designSystemDir(rootDir), 'system.json')); } catch { return null; }
+export function draftDir(solutionDir) {
+  return path.join(solutionDir, SYSTEM_DRAFT);
+}
+
+// One digest over every file of a design system folder, by the files' paths
+// inside it, so a solution's copy and a published version compare equal when
+// their contents are equal. Null when the folder is empty or missing.
+export function systemDigest(dir) {
+  return digestPaths(dir, ['.']);
+}
+
+// The published version numbers, in order.
+export function publishedVersions(rootDir) {
+  const dir = path.join(designSystemDir(rootDir), VERSIONS_DIRNAME);
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  return names.map((n) => /^v(\d+)$/.exec(n)).filter(Boolean).map((m) => parseInt(m[1], 10)).filter((n) => exists(path.join(dir, `v${n}`, 'system.json'))).sort((a, b) => a - b);
+}
+
+export function latestVersion(rootDir) {
+  const all = publishedVersions(rootDir);
+  return all.length ? all[all.length - 1] : 0;
+}
+
+export function readSystemIndex(rootDir) {
+  try {
+    const data = readJson(path.join(designSystemDir(rootDir), SYSTEM_INDEX));
+    return { versions: Array.isArray(data.versions) ? data.versions : [] };
+  } catch { return { versions: [] }; }
+}
+
+// system.json of a design system folder: a solution's copy or a published version.
+export function readDesignSystem(dir) {
+  try { return readJson(path.join(dir, 'system.json')); } catch { return null; }
 }
 
 export function readSystemLock(solutionDir) {
   try { return readJson(path.join(solutionDir, SYSTEM_LOCK)); } catch { return null; }
 }
 
-// Is a confirmed design direction still on the design system that stands
-// today? It is when its lock names the current digest, or when the user chose
-// to keep the older pin against exactly this version of the system.
+function tokenLeaves(obj, prefix = '', out = new Map()) {
+  if (obj && typeof obj === 'object' && !Array.isArray(obj)) for (const [k, v] of Object.entries(obj)) tokenLeaves(v, prefix ? `${prefix}.${k}` : k, out);
+  else if (prefix) out.set(prefix, JSON.stringify(obj));
+  return out;
+}
+
+function sections(file) {
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { /* missing file: no sections */ }
+  const out = new Map();
+  const parts = text.split(/^## +/m);
+  for (const part of parts.slice(1)) {
+    const nl = part.indexOf('\n');
+    const heading = (nl < 0 ? part : part.slice(0, nl)).trim();
+    out.set(heading, (nl < 0 ? '' : part.slice(nl + 1)).trim());
+  }
+  return out;
+}
+
+// What changed from one design system to another, and what it means for a
+// solution designed against the older one.
+//   kind   same | additive | breaking. Additive: everything the older system
+//          holds is still there, unchanged, and something was added.
+//   scope  for a breaking change: "visual" when only the look changed (tokens,
+//          components, logo, colours, typefaces, assets), which touches a
+//          solution from its prototype on; "full" when interaction patterns,
+//          the content guide, the name, the tone or the languages changed,
+//          which touches it from its design direction on.
+const VISUAL_BRAND = new Set(['logo', 'colours', 'typefaces']);
+export function compareSystems(oldDir, newDir) {
+  const changes = [];
+  const add = (what, breaking, scope) => changes.push({ what, breaking, scope });
+  const json = (dir, f) => { try { return readJson(path.join(dir, f)); } catch { return null; } };
+  const oldTokens = tokenLeaves(json(oldDir, 'tokens.json') || {});
+  const newTokens = tokenLeaves(json(newDir, 'tokens.json') || {});
+  for (const [k, v] of oldTokens) {
+    if (!newTokens.has(k)) add(`token ${k} removed`, true, 'visual');
+    else if (newTokens.get(k) !== v) add(`token ${k} changed`, true, 'visual');
+  }
+  for (const k of newTokens.keys()) if (!oldTokens.has(k)) add(`token ${k} added`, false, 'visual');
+  const oldSys = json(oldDir, 'system.json') || {};
+  const newSys = json(newDir, 'system.json') || {};
+  for (const key of BRAND_FACTS) {
+    const a = JSON.stringify((oldSys.brand || {})[key]?.value ?? null);
+    const b = JSON.stringify((newSys.brand || {})[key]?.value ?? null);
+    if (a !== b) add(`brand ${key} changed`, a !== 'null', VISUAL_BRAND.has(key) ? 'visual' : 'full');
+  }
+  const oldLangs = Array.isArray(oldSys.interface_languages) ? oldSys.interface_languages : [];
+  const newLangs = Array.isArray(newSys.interface_languages) ? newSys.interface_languages : [];
+  for (const l of oldLangs) if (!newLangs.includes(l)) add(`interface language ${l} removed`, true, 'full');
+  for (const l of newLangs) if (!oldLangs.includes(l)) add(`interface language ${l} added`, false, 'full');
+  for (const [file, scope, noun] of [['components.md', 'visual', 'component'], ['patterns.md', 'full', 'pattern'], ['content-guide.md', 'full', 'content guide section']]) {
+    const a = sections(path.join(oldDir, file));
+    const b = sections(path.join(newDir, file));
+    for (const [h, body] of a) {
+      if (!b.has(h)) add(`${noun} "${h}" removed`, true, scope);
+      else if (b.get(h) !== body) add(`${noun} "${h}" changed`, true, scope);
+    }
+    for (const h of b.keys()) if (!a.has(h)) add(`${noun} "${h}" added`, false, scope);
+  }
+  const assets = (dir) => new Map(listFiles(path.join(dir, 'assets')).map((f) => [path.relative(dir, f).split(path.sep).join('/'), sha256(fs.readFileSync(f))]));
+  const oldAssets = assets(oldDir);
+  const newAssets = assets(newDir);
+  for (const [f, d] of oldAssets) {
+    if (!newAssets.has(f)) add(`${f} removed`, true, 'visual');
+    else if (newAssets.get(f) !== d) add(`${f} changed`, true, 'visual');
+  }
+  for (const f of newAssets.keys()) if (!oldAssets.has(f)) add(`${f} added`, false, 'visual');
+  const breaking = changes.filter((c) => c.breaking);
+  const kind = !changes.length ? 'same' : breaking.length ? 'breaking' : 'additive';
+  const scope = breaking.some((c) => c.scope === 'full') ? 'full' : 'visual';
+  return { kind, scope, changes };
+}
+
+// Is a confirmed design direction still good against the published design
+// system? It is when no newer version exists, when the newer version only
+// adds to what this solution was designed against, or when the user chose to
+// keep the older version against exactly the latest one.
 export function systemPinHolds(rootDir, solutionDir, state) {
   const lock = readSystemLock(solutionDir);
-  const current = designSystemDigest(rootDir);
-  if (lock && lock.digest === current) return true;
+  if (!lock) return true;
+  const latest = latestVersion(rootDir);
+  if (!Number.isInteger(lock.version) || latest <= lock.version) return true;
+  if (compareSystems(draftDir(solutionDir), versionDir(rootDir, latest)).kind !== 'breaking') return true;
   const kept = state.design_system_kept;
-  return Boolean(lock && kept && kept.system_digest === current && kept.lock_digest === lock.digest);
+  return Boolean(kept && kept.version === latest);
 }
 
 // A stage is valid when the user confirmed it, nothing in it changed since,
 // and it was built on the upstream that stands today. The design direction
-// is also invalid when the shared design system moved on from its pin and
-// the user has not chosen to keep the pin.
+// is also invalid when a newer published design system changes or removes
+// something this solution was designed against, and the user has not yet
+// chosen between adopting it and keeping the older version.
 export function stageValidity(rootDir, solutionDir, state, idx) {
   const id = STAGE_IDS[idx];
   const st = state.stages[id];

@@ -28,7 +28,7 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>` and the plan
 - **Records.** Written in the same transaction as the action, never updated or deleted afterwards.
 - **Exceptions.** Each is a real path, not a caught error with a generic message.
 - **Security.** Input validated on the server, queries parameterized, output escaped, secrets out of the code, sessions and passwords handled by the framework's own means, no sensitive data in logs.
-- **Error handling.** No swallowed errors, no silent fallbacks that hide a failed write. The user is told what happened and what to do, in their language.
+- **Error handling.** No swallowed errors, no silent fallbacks that hide a failed write. The user is told what happened and what to do, in their language. Each refusal returns the message of its rule or exception, looked up by id from the generated messages file: the right id at the right place.
 - **Variability.** Config values come from settings, not literals. Extensions sit where the architecture isolates them.
 - **Screens.** That the screens match the prototype and the design system is the design lead's audit, not yours. You check that every operation a screen calls exists and enforces what it should.
 - **Tests.** The builder's tests assert behaviour, not implementation, and would fail if the rule were removed. Pick three and check.

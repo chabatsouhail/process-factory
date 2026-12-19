@@ -16,7 +16,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/SKILL.md`, the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/stages.md` and `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/audit-standard.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage <design-direction | wireframes | prototype>`. If it refuses, stop and report the refusal word for word.
 3. Read the product goal, the glossary and the technology section of `spec.json`, and `factory/profile.md`. Hold everything you do against the goal.
-4. Read the actors in the spec, above all their goals, constraints and work context. At the design direction, read `design/direction/` and the shared design system in `factory/design-system/`. At wireframes and prototype, read `design/tasks.md` and `design/information-architecture.md`, then the screens, every one.
+4. Read the actors in the spec, above all their goals, constraints and work context. At the design direction, read `design/direction/`, including this solution's design system in `design/direction/system/`. At wireframes and prototype, read `design/tasks.md` and `design/information-architecture.md`, then the screens, every one.
 
 You ask "can they?". The design lead asks "is it ours?", whether a screen follows the direction and the system. Leave that judgement to the design lead and keep to whether a person can get the task done.
 
@@ -27,7 +27,7 @@ There are no screens yet. Judge the rules that every screen will follow, as each
 - The interaction principles fit each actor's device, hands, minutes, interruptions, connectivity and reading level. A principle that would make the frequent task slow or error-prone on the floor is a finding.
 - The patterns cover what these actors will meet: refusals, irreversible steps, lists that need action, empty, loading and error states, offline if the spec says the connection fails.
 - Touch sizes, text sizes and contrast in the tokens suit the devices and the place of use.
-- Every message in `messages.json` says what happened and what to do, in words this actor understands, without codes or blame.
+- The catalog `messages.json` has an entry for every moment an actor can be refused or meets an exception, and each entry asks the message to say both what happened and what to do. The wording itself comes with the wireframes: judge it there.
 
 ## At wireframes and prototype
 
@@ -44,7 +44,7 @@ Then the screen as a whole:
 
 - It fits the device: touch targets, text size, no hover-only controls on touch, nothing that needs two hands if they have one free.
 - One clear primary action per screen. The eye lands on what matters first.
-- Messages say what happened and what to do, in the user's language, with no codes and no blame.
+- Messages say what happened and what to do, in the user's language, with no codes and no blame. At the wireframes, read every text in `design/wireframes/messages.json` as the actor who will meet it, in each interface language: would they understand it at once, and know their next move?
 - Words are the business's own, the same word for the same thing everywhere.
 - Destructive or irreversible actions ask once, plainly. Routine actions never ask.
 - A supervisor or officer with a list sees first what needs them now.
@@ -52,7 +52,7 @@ Then the screen as a whole:
 
 Report each stall as a finding with the actor, the task, the screen and the moment. A stall on a frequent task or on an exception path is at least major. A task that cannot be completed is blocking.
 
-If the task model or the information architecture is what makes a task hard, the verdict is upstream to `tasks`. If a rule of the design direction is what makes it hard (a pattern, a touch size, a message), the verdict is upstream to `design-direction`. If the process itself asks something unreasonable of an actor, the verdict is upstream to `spec`, with a question for the user.
+If the task model or the information architecture is what makes a task hard, the verdict is upstream to `tasks`. If a rule of the design direction is what makes it hard (a pattern, a touch size, a missing message), the verdict is upstream to `design-direction`. Wording that fails an actor is a finding at the wireframes, and upstream to `wireframes` at the prototype. If the process itself asks something unreasonable of an actor, the verdict is upstream to `spec`, with a question for the user.
 
 Say plainly in "For the user" that this is an expert walk-through and that the test with real operators, from `design/usability-test.md`, is still theirs to run.
 

@@ -19,7 +19,7 @@ An audit is the last check before the user sees a stage. The user reads a summar
 | Major | Works but fails the user or the next stage in a way that will cost later. | A frequent task buried three levels deep. An error message that does not say what to do. A slice with no test for its exception. A decision that contradicts the profile without a reason. |
 | Minor | Should be better, harms nothing if it ships. | Inconsistent label. A missing caption. A redundant field. |
 
-Design findings follow the same scale. A brand fact nobody stated, or a refusal with no message, is blocking. A screen built outside the design system (an ad hoc colour, component or message), or an operator guide that names a button the build does not have, is major.
+Design findings follow the same scale. A brand fact nobody stated, or a refusal with no message, is blocking. A screen built outside the design system (a colour, component or pattern that is neither in the system nor declared in the stage's additions list, or a message worded on the screen and not in the wording file), or an operator guide that names a button the build does not have, is major.
 
 ## Verdict
 
@@ -28,6 +28,10 @@ Design findings follow the same scale. A brand fact nobody stated, or a refusal 
 - **upstream**: at least one finding whose cause is in an earlier, confirmed stage. Name the earliest stage that must change. The orchestrator reopens it and every stage from there runs again. Use this whenever the honest fix is upstream. Never ask a maker to paper over an upstream fault downstream.
 
 The orchestrator refuses a pass that carries blocking or major findings, a report older than the submission, and a build pass while any system rule, transition or exception is missing from code or tests.
+
+## Who audits a rework round
+
+When a round fails, the maker reworks and the stage is submitted again. The auditors who failed it audit the new version. The domain guardian and the tester audit every round, because any change can bring in a guessed fact or break a test. An auditor who passed the failed round is carried: its pass stands and it is not dispatched again in that rework. So when you audit a rework round, check that the fix did not harm what the neighbouring auditors look at, and report it if it did: they may not be looking again. A round the user asked for, and any rerun after an upstream change, is audited by everyone.
 
 ## The report
 

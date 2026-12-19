@@ -1,5 +1,5 @@
 {
-  "description": "Keeps the factory honest: counts the user's messages so stages cannot be confirmed on their behalf, keeps edits out of locked or not-yet-open stages, and keeps the shared design system closed outside a design direction in progress.",
+  "description": "Keeps the factory honest: counts the user's messages so stages cannot be confirmed on their behalf, keeps edits out of locked or not-yet-open stages, and keeps the published design system versions closed to everyone but the orchestrator.",
   "hooks": {
     "UserPromptSubmit": [
       {
