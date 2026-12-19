@@ -8,8 +8,9 @@ import {
   ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
   chainOf, stageValidity, firstOpenStage, readTurn, isInside, SKIP_DIRS,
-  DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, SYSTEM_LOCK, designSystemDir, designSystemDigest, readDesignSystem,
-  readSystemLock, systemPinHolds,
+  DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, SYSTEM_LOCK, SYSTEM_DRAFT, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_FILES,
+  BRAND_FACTS, MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, draftDir, systemDigest,
+  publishedVersions, latestVersion, readSystemIndex, readDesignSystem, readSystemLock, compareSystems, systemPinHolds,
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds } from './spec.mjs';
 
@@ -42,6 +43,7 @@ function context(opt, slug, { mustExist = true } = {}) {
     if (mustExist) refuse(`No factory workspace found from ${process.cwd()}. Run "init <slug> --name <name>" in the project folder first.`);
     return { rootDir: rootDir || path.join(process.cwd(), ROOT_DIRNAME) };
   }
+  migrateWorkspace(rootDir);
   if (!slug) return { rootDir };
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse(`"${slug}" is not a valid solution name. Use lowercase letters, digits and hyphens.`);
   const solutionDir = path.join(rootDir, slug);
@@ -74,6 +76,7 @@ function requireStage(id) {
 function requireCurrent(ctx, stageId, verb) {
   const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
   if (!open) refuse(`Every stage is confirmed. To change something, reopen the earliest stage it touches.`);
+  if (open.reason === 'system-changed' && stageIndex(stageId) >= open.index) refuse(systemChangedMessage(ctx));
   if (open.id !== stageId) {
     const where = stageIndex(stageId) < open.index
       ? `Stage "${stageId}" is confirmed and locked. To change it, run: reopen ${ctx.slug} ${stageId} --reason "..."`
@@ -81,14 +84,19 @@ function requireCurrent(ctx, stageId, verb) {
     refuse(where);
   }
   if (open.reason === 'drift') refuse(driftMessage(ctx, stageId));
-  if (open.reason === 'system-changed') refuse(systemChangedMessage(ctx));
   return open;
 }
 
 function systemChangedMessage(ctx) {
   const lock = readSystemLock(ctx.solutionDir) || {};
-  const sys = readDesignSystem(ctx.rootDir) || {};
-  return `The shared design system changed since ${ctx.slug} was designed against it (pinned version ${lock.version ?? '?'}, now version ${sys.version ?? '?'}). The user decides: adopt it with "reopen ${ctx.slug} ${DIRECTION_STAGE} --reason \"adopt design system version ${sys.version ?? '?'}\"" (every later stage then runs again), or keep the older pin with "keep-pin ${ctx.slug} --by <name> --words \"<their reply>\"".`;
+  const latest = latestVersion(ctx.rootDir);
+  const cmp = compareSystems(draftDir(ctx.solutionDir), versionDir(ctx.rootDir, latest));
+  const what = cmp.changes.filter((c) => c.breaking).map((c) => c.what);
+  const listed = `${what.slice(0, 8).join('; ')}${what.length > 8 ? `; and ${what.length - 8} more` : ''}`;
+  const reach = cmp.scope === 'visual'
+    ? 'Only the look changed, so adopting it reruns this solution from the prototype stage on. Its design direction, tasks and wireframes stand.'
+    : 'Interaction patterns, content rules, the name, the tone or the languages changed, so adopting it reruns this solution from the design direction on.';
+  return `Design system version ${latest} is published. It changes or removes things that ${ctx.slug} was designed against (version ${lock.version ?? '?'}): ${listed}. ${reach} The user decides: "adopt ${ctx.slug} --by <name> --words \"<their reply>\"", or "keep-pin ${ctx.slug} --by <name> --words \"<their reply>\"" to stay on version ${lock.version ?? '?'}. ${ctx.slug} waits until they do.`;
 }
 
 function driftMessage(ctx, stageId) {
@@ -122,6 +130,7 @@ function reopenFrom(ctx, targetId, reason, by) {
     if (st.status !== 'pending') rerun.push(STAGE_IDS[i]);
     st.confirmed = null;
     st.audits = [];
+    st.carry = null;
     st.ready_turn = null;
   }
   log(state, 'reopened', targetId, `${by}: ${reason}`);
@@ -135,9 +144,14 @@ function traceReport(ctx) {
   const plan = loadBuildPlan(solutionDir) || {};
   const projectDir = path.dirname(rootDir);
   const idPattern = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQ])-\d{2,}\b/g;
+  // Files the orchestrator generates hold every id by construction, so they
+  // prove nothing about where an id is used and are left out of the scan.
+  const generated = new Set([path.join(solutionDir, MESSAGE_TEXTS), path.join(solutionDir, PROTOTYPE_TOKENS)]);
+  for (const key of ['tokens_path', 'messages_path']) if (typeof plan[key] === 'string' && plan[key].trim()) generated.add(path.resolve(projectDir, plan[key]));
   const scan = (base, rels) => {
     const found = new Set();
     for (const rel of rels) for (const file of listFiles(path.resolve(base, rel))) {
+      if (generated.has(file)) continue;
       let content;
       try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
       for (const m of content.match(idPattern) || []) found.add(m);
@@ -211,49 +225,190 @@ function refusingRules(spec) {
   return (spec.rules || []).filter((r) => r && (r.enforced_by === 'system' || r.enforced_by === 'both') && REFUSING_KINDS.has(r.kind)).map((r) => r.id);
 }
 
-// The solution's message catalog, design/direction/messages.json.
+// The solution's message catalog, design/direction/messages.json: which
+// messages exist, what each must tell the person, and in which languages.
+// The wording itself is written at the wireframes stage (MESSAGE_TEXTS).
 function loadMessages(solutionDir) {
   const file = path.join(solutionDir, 'design', 'direction', 'messages.json');
-  if (!exists(file)) return { ok: false, problems: ['design/direction/messages.json is missing.'], messages: [] };
+  if (!exists(file)) return { ok: false, problems: ['design/direction/messages.json is missing.'], messages: [], languages: [] };
   let data;
-  try { data = readJson(file); } catch (e) { return { ok: false, problems: [`design/direction/messages.json is not valid JSON: ${e.message}`], messages: [] }; }
+  try { data = readJson(file); } catch (e) { return { ok: false, problems: [`design/direction/messages.json is not valid JSON: ${e.message}`], messages: [], languages: [] }; }
   const problems = [];
   const list = data && Array.isArray(data.messages) ? data.messages : null;
-  if (!list) return { ok: false, problems: ['design/direction/messages.json must hold a "messages" list.'], messages: [] };
+  if (!list) return { ok: false, problems: ['design/direction/messages.json must hold a "messages" list.'], messages: [], languages: [] };
+  const languages = Array.isArray(data.languages) ? data.languages.filter((l) => typeof l === 'string' && l.trim()) : [];
+  if (!languages.length) problems.push('design/direction/messages.json needs "languages": the interface languages of this solution as short codes, for example ["fr", "ar"]. They come from the interface language in the spec.');
   const messages = [];
   const seen = new Set();
   for (const m of list) {
-    if (!m || typeof m !== 'object') { problems.push('Every message is an object with an id, a covers list and a text.'); continue; }
+    if (!m || typeof m !== 'object') { problems.push('Every message is an object with an id, a covers list and what it says.'); continue; }
     const id = String(m.id || '');
     if (!/^MSG-\d{2,}$/.test(id)) problems.push(`Message id "${m.id}" should look like MSG-01.`);
     if (seen.has(id)) problems.push(`Message id ${id} is used twice.`);
     seen.add(id);
     const covers = Array.isArray(m.covers) ? m.covers.filter((x) => typeof x === 'string') : [];
     if (!Array.isArray(m.covers)) problems.push(`Message ${id} has no "covers" list of the spec ids it speaks for.`);
-    const texts = typeof m.text === 'string' ? [m.text] : m.text && typeof m.text === 'object' ? Object.values(m.text) : [];
-    if (!texts.length || texts.some((t) => typeof t !== 'string' || !t.trim())) problems.push(`Message ${id} has no text, or an empty text in one of its languages.`);
-    messages.push({ id, covers });
+    // A catalog written before the wording moved to the wireframes carries "text".
+    const legacy = typeof m.text === 'string' ? m.text : m.text && typeof m.text === 'object' ? Object.values(m.text).find((t) => typeof t === 'string' && t.trim()) : '';
+    const says = String(m.says || legacy || '').trim();
+    if (!says) problems.push(`Message ${id} has no "says": one plain sentence on what it must tell the person (what happened, what to do). The wording itself is written with the wireframes.`);
+    messages.push({ id, covers, says });
   }
-  return { ok: !problems.length, problems, messages };
+  return { ok: !problems.length, problems, messages, languages };
 }
 
-const BRAND_FACTS = ['name', 'logo', 'colours', 'typefaces', 'tone'];
-const SYSTEM_FILES = ['system.json', 'tokens.json', 'components.md', 'patterns.md', 'content-guide.md', 'preview/index.html'];
+// The wording of every message, design/wireframes/messages.json: one text per
+// message of the catalog and per interface language.
+function loadTexts(solutionDir) {
+  const catalog = loadMessages(solutionDir);
+  const file = path.join(solutionDir, MESSAGE_TEXTS);
+  if (!exists(file)) return { ok: false, problems: [`${MESSAGE_TEXTS} is missing. It holds the wording of every message of the catalog.`], texts: {}, languages: catalog.languages };
+  let data;
+  try { data = readJson(file); } catch (e) { return { ok: false, problems: [`${MESSAGE_TEXTS} is not valid JSON: ${e.message}`], texts: {}, languages: catalog.languages }; }
+  const given = data && data.messages && typeof data.messages === 'object' && !Array.isArray(data.messages) ? data.messages : null;
+  if (!given) return { ok: false, problems: [`${MESSAGE_TEXTS} must hold "messages": an object with one entry per message id, each with one text per language.`], texts: {}, languages: catalog.languages };
+  const problems = [...catalog.problems];
+  const texts = {};
+  const ids = catalog.messages.map((m) => m.id);
+  for (const id of ids) {
+    const entry = given[id] && typeof given[id] === 'object' ? given[id] : {};
+    texts[id] = {};
+    for (const lang of catalog.languages) {
+      const t = entry[lang];
+      if (typeof t !== 'string' || !t.trim()) problems.push(`Message ${id} has no wording in "${lang}".`);
+      else texts[id][lang] = t;
+    }
+    const extra = Object.keys(entry).filter((l) => !catalog.languages.includes(l));
+    if (extra.length) problems.push(`Message ${id} has wording in ${extra.join(', ')}, which the catalog does not list as an interface language.`);
+  }
+  for (const id of Object.keys(given)) if (!ids.includes(id)) problems.push(`${MESSAGE_TEXTS} words ${id}, which the catalog in design/direction/messages.json does not hold. A new message is added to the catalog first, in the design direction.`);
+  return { ok: !problems.length, problems, texts, languages: catalog.languages };
+}
 
-// The gates of the design direction: a real shared design system whose brand
-// facts come from the user, a pin on exactly that system, and a message for
-// every rule that can refuse and every exception.
+// ---------- generated files ----------
+// The tokens and the message wording are data. The orchestrator writes them
+// into the prototype and the code, and refuses a stage whose copy differs,
+// so nobody retypes a colour or a sentence.
+
+function deepMerge(target, source) {
+  for (const [k, v] of Object.entries(source || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) target[k] = deepMerge(target[k] && typeof target[k] === 'object' && !Array.isArray(target[k]) ? target[k] : {}, v);
+    else target[k] = v;
+  }
+  return target;
+}
+
+// The tokens of a solution: the design system it pins, then the solution-only
+// tokens of the direction, then those the prototype stage added.
+function mergedTokens(solutionDir) {
+  const out = {};
+  for (const rel of [`${SYSTEM_DRAFT}/tokens.json`, 'design/direction/tokens.json', 'design/prototype/tokens.json']) {
+    const file = path.join(solutionDir, rel);
+    if (!exists(file)) continue;
+    try { deepMerge(out, readJson(file)); } catch (e) { refuse(`${rel} is not valid JSON: ${e.message}`); }
+  }
+  return out;
+}
+
+const GENERATED_NOTE = 'Generated by process-factory from the design system. Do not edit: change the design, then run "generate".';
+
+function tokensCss(tokens) {
+  const lines = [];
+  const walk = (obj, prefix) => {
+    for (const [k, v] of Object.entries(obj)) {
+      const name = `${prefix}-${String(k).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, name);
+      else lines.push(`  -${name}: ${v};`);
+    }
+  };
+  walk(tokens, '');
+  return `/* ${GENERATED_NOTE} */\n:root {\n${lines.join('\n')}\n}\n`;
+}
+
+function tokensFile(solutionDir, file) {
+  const tokens = mergedTokens(solutionDir);
+  return file.endsWith('.json') ? JSON.stringify({ _note: GENERATED_NOTE, ...tokens }, null, 2) + '\n' : tokensCss(tokens);
+}
+
+// What the orchestrator generates for a stage: [{ file, label, content }].
+function generatedFiles(ctx, stageId) {
+  const { rootDir, solutionDir } = ctx;
+  if (stageId === 'prototype') return [{ file: path.join(solutionDir, PROTOTYPE_TOKENS), label: PROTOTYPE_TOKENS, content: tokensFile(solutionDir, PROTOTYPE_TOKENS) }];
+  if (stageId !== 'build') return [];
+  const plan = loadBuildPlan(solutionDir) || {};
+  const projectDir = path.dirname(rootDir);
+  const out = [];
+  if (typeof plan.tokens_path === 'string' && plan.tokens_path.trim()) out.push({ file: path.resolve(projectDir, plan.tokens_path), label: plan.tokens_path, content: tokensFile(solutionDir, plan.tokens_path) });
+  if (typeof plan.messages_path === 'string' && plan.messages_path.trim()) {
+    const loaded = loadTexts(solutionDir);
+    if (!loaded.ok) refuse(`The message wording is not complete:\n- ${loaded.problems.join('\n- ')}`);
+    const messages = Object.fromEntries(Object.keys(loaded.texts).sort().map((id) => [id, loaded.texts[id]]));
+    out.push({ file: path.resolve(projectDir, plan.messages_path), label: plan.messages_path, content: JSON.stringify({ _note: GENERATED_NOTE, languages: loaded.languages, messages }, null, 2) + '\n' });
+  }
+  return out;
+}
+
+function generatedProblems(ctx, stageId) {
+  const same = (a, b) => a.replace(/\r\n/g, '\n') === b;
+  return generatedFiles(ctx, stageId).filter((g) => !exists(g.file) || fs.statSync(g.file).isDirectory() || !same(fs.readFileSync(g.file, 'utf8'), g.content)).map((g) => g.label);
+}
+
+// ---------- the design system: drafts, versions, pins ----------
+
+function copySystem(from, to) {
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.cpSync(from, to, { recursive: true });
+}
+
+// Every solution works on its own copy of the design system. A new design
+// direction starts from the latest published version, or from an empty
+// template when nothing is published yet. A copy that is still exactly the
+// version the solution pinned moves up by itself to a newer version that
+// only adds to it.
+function seedDraft(ctx) {
+  const { rootDir, solutionDir } = ctx;
+  const draft = draftDir(solutionDir);
+  const latest = latestVersion(rootDir);
+  if (!exists(path.join(draft, 'system.json'))) {
+    if (latest) {
+      copySystem(versionDir(rootDir, latest), draft);
+      return `The design system of ${ctx.slug} starts from published version ${latest}, copied to ${SYSTEM_DRAFT}/.`;
+    }
+    for (const [rel, content] of Object.entries(DESIGN_SYSTEM_TEMPLATE)) {
+      fs.mkdirSync(path.dirname(path.join(draft, rel)), { recursive: true });
+      fs.writeFileSync(path.join(draft, rel), content);
+    }
+    return `No design system is published in this workspace yet. An empty one is in ${SYSTEM_DRAFT}/: this design direction builds version 1.`;
+  }
+  const lock = readSystemLock(solutionDir);
+  if (lock && latest > lock.version && systemDigest(draft) === lock.digest) {
+    const cmp = compareSystems(draft, versionDir(rootDir, latest));
+    if (cmp.kind !== 'breaking') {
+      copySystem(versionDir(rootDir, latest), draft);
+      return `The design system of ${ctx.slug} moved from version ${lock.version} to version ${latest}, which only adds to it.`;
+    }
+    const kept = ctx.state.design_system_kept;
+    if (!(kept && kept.version === latest)) return `Note: design system version ${latest} is published and changes things ${ctx.slug} was designed against. The user decides between "adopt" and "keep-pin" before this design direction can be submitted.`;
+  }
+  return '';
+}
+
+// The gates of the design direction: a complete design system whose brand
+// facts come from the user, a version number that is honest about what
+// changed, and a catalog entry for every rule that can refuse and every
+// exception. Returns the pin and whether the system will be published.
 function validateDirection(ctx) {
   const { rootDir, solutionDir } = ctx;
   const problems = [];
-  const sysDir = designSystemDir(rootDir);
-  for (const f of SYSTEM_FILES) if (!exists(path.join(sysDir, f))) problems.push(`${DESIGN_SYSTEM_DIRNAME}/${f} is missing.`);
+  const draft = draftDir(solutionDir);
+  for (const f of SYSTEM_FILES) if (!exists(path.join(draft, f))) problems.push(`${SYSTEM_DRAFT}/${f} is missing.`);
   for (const f of ['system.json', 'tokens.json']) {
-    if (exists(path.join(sysDir, f))) { try { readJson(path.join(sysDir, f)); } catch (e) { problems.push(`${DESIGN_SYSTEM_DIRNAME}/${f} is not valid JSON: ${e.message}`); } }
+    if (exists(path.join(draft, f))) { try { readJson(path.join(draft, f)); } catch (e) { problems.push(`${SYSTEM_DRAFT}/${f} is not valid JSON: ${e.message}`); } }
   }
-  const sys = readDesignSystem(rootDir);
+  const sys = readDesignSystem(draft);
   if (sys) {
-    if (!Number.isInteger(sys.version) || sys.version < 1) problems.push(`${DESIGN_SYSTEM_DIRNAME}/system.json needs a whole "version" of 1 or more. The first design direction in a workspace builds version 1.`);
+    if (!Number.isInteger(sys.version) || sys.version < 1) problems.push(`${SYSTEM_DRAFT}/system.json needs a whole "version" of 1 or more. The first design direction in a workspace builds version 1.`);
     const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
     for (const key of BRAND_FACTS) {
       const fact = brand[key];
@@ -266,45 +421,115 @@ function validateDirection(ctx) {
       }
     }
   }
-  const lock = readSystemLock(solutionDir);
-  const digest = designSystemDigest(rootDir);
-  if (!lock) problems.push(`${SYSTEM_LOCK} is missing or not valid JSON.`);
-  else {
-    if (sys && lock.version !== sys.version) problems.push(`${SYSTEM_LOCK} pins version ${lock.version}, but the design system is version ${sys.version}.`);
-    if (lock.digest !== digest) problems.push(`${SYSTEM_LOCK} does not match the design system as it stands. Run "system" for the current version and digest, and pin those.`);
-  }
-  // A changed system carries a new version number, so that every solution
-  // pinned to the old one can tell what it is being asked to adopt.
-  if (sys && Number.isInteger(sys.version)) {
-    for (const other of solutions(rootDir)) {
-      const dir = path.join(rootDir, other);
-      if (dir === solutionDir) continue;
-      const theirs = readSystemLock(dir);
-      const st = loadState(dir);
-      if (theirs && st && st.stages[DIRECTION_STAGE] && st.stages[DIRECTION_STAGE].confirmed && theirs.version === sys.version && theirs.digest !== digest) {
-        problems.push(`The design system changed but is still version ${sys.version}, which "${other}" confirmed with different contents. Raise the version in system.json and add a line to its changelog.`);
-        break;
-      }
+  const latest = latestVersion(rootDir);
+  const digest = systemDigest(draft);
+  const match = publishedVersions(rootDir).find((n) => systemDigest(versionDir(rootDir, n)) === digest);
+  let pin = null;
+  let publish = false;
+  if (match !== undefined) {
+    pin = { version: match, digest };
+    if (match < latest) {
+      const cmp = compareSystems(draft, versionDir(rootDir, latest));
+      const kept = ctx.state.design_system_kept;
+      if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) problems.push(`ASK USER design system: ${ctx.slug} is on version ${match}, and version ${latest} changes things it was designed against. The user decides: "adopt ${ctx.slug}" or "keep-pin ${ctx.slug}", each with --by and --words.`);
     }
+  } else if (sys) {
+    const next = latest + 1;
+    const index = readSystemIndex(rootDir).versions.find((v) => v.version === latest);
+    if (sys.version !== next) problems.push(`The design system in ${SYSTEM_DRAFT}/ differs from every published version, so it is published as version ${next} when the user confirms this stage. Set "version" to ${next} in its system.json.${latest && sys.version <= latest && index && index.solution && index.solution !== ctx.slug ? ` Version ${latest} was published by "${index.solution}" meanwhile: bring your changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ first.` : ''}`);
+    const line = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === next);
+    if (!line || !String(line.summary || '').trim()) problems.push(`system.json needs a changelog line for version ${next}: { "version": ${next}, "solution": "${ctx.slug}", "summary": "what changed" }.`);
+    pin = { version: next, digest };
+    publish = true;
   }
   const tokens = path.join(solutionDir, 'design', 'direction', 'tokens.json');
   if (exists(tokens)) { try { readJson(tokens); } catch (e) { problems.push(`design/direction/tokens.json is not valid JSON: ${e.message}`); } }
   const catalog = loadMessages(solutionDir);
   problems.push(...catalog.problems);
   const spec = loadSpec(solutionDir);
+  if (!String((spec.technology || {}).ui_language || '').trim()) problems.push('ASK USER interface language: the spec names no interface language, so the languages of the message catalog have no source.');
   const known = new Set(Object.values(specIds(spec)).flat());
   for (const m of catalog.messages) for (const id of m.covers) if (!known.has(id)) problems.push(`Message ${m.id} covers unknown id "${id}".`);
   const group = traceReport(ctx).gaps[DIRECTION_STAGE];
   if (countGaps(group)) problems.push(`Every system rule that can refuse an action, and every exception, needs its message in messages.json:\n${formatGaps(group)}`);
   if (problems.length) refuse(`The design direction is not ready:\n- ${problems.join('\n- ')}`);
+  return { pin, publish, latest };
 }
 
-// While a design direction is in audit or waits for the user, the shared
-// system it pinned must stay exactly as submitted.
-function requireSystemUnchanged(ctx, stageId) {
+// A design direction that will publish a new version was drafted on top of
+// the version that was the latest when it was submitted. If another solution
+// published in between, the draft must be brought onto that version first.
+function requireSystemBase(ctx, stageId) {
   if (stageId !== DIRECTION_STAGE) return;
-  const lock = readSystemLock(ctx.solutionDir);
-  if (!lock || lock.digest !== designSystemDigest(ctx.rootDir)) refuse(`The shared design system changed after the design direction of ${ctx.slug} was submitted. Run begin, pin the system as it now stands, and submit again so every auditor sees it.`);
+  const pending = ctx.state.stages[stageId].system;
+  if (!pending || !pending.publish) return;
+  const latest = latestVersion(ctx.rootDir);
+  if (latest !== pending.base) refuse(`Design system version ${latest} was published while the design direction of ${ctx.slug} was in audit. Run begin, have the design lead bring its changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ as version ${latest + 1}, and submit again so every auditor sees it.`);
+}
+
+// Publishes a solution's changed design system as the next version. Only the
+// orchestrator writes to the published versions, and only here: when the
+// user confirms the design direction that changed the system.
+function publishSystem(ctx, by) {
+  const { rootDir, solutionDir } = ctx;
+  const latest = latestVersion(rootDir);
+  const version = latest + 1;
+  const dest = versionDir(rootDir, version);
+  copySystem(draftDir(solutionDir), dest);
+  const cmp = latest ? compareSystems(versionDir(rootDir, latest), dest) : { kind: 'first', scope: null, changes: [] };
+  const sys = readDesignSystem(dest) || {};
+  const line = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === version);
+  const index = readSystemIndex(rootDir);
+  index.versions.push({ version, digest: systemDigest(dest), solution: ctx.slug, confirmed_by: by, at: now(), turn: readTurn(rootDir), kind: cmp.kind, scope: cmp.kind === 'breaking' ? cmp.scope : null, summary: line ? String(line.summary || '') : '', changes: cmp.changes.map((c) => c.what) });
+  writeJson(path.join(designSystemDir(rootDir), SYSTEM_INDEX), index);
+  const asked = solutions(rootDir).filter((slug) => {
+    if (slug === ctx.slug) return false;
+    const dir = path.join(rootDir, slug);
+    const st = loadState(dir);
+    return st && st.stages[DIRECTION_STAGE].confirmed && !systemPinHolds(rootDir, dir, st);
+  });
+  return { version, kind: cmp.kind, asked };
+}
+
+// The design direction's files were changed by the orchestrator itself (a
+// newer design system copied in). Bind the confirmed direction to its files
+// again, and carry the confirmed stages after it, up to `lastIdx`, onto the
+// new chain: their own files did not change and do not depend on what did.
+function reseal(rootDir, solutionDir, state, lastIdx) {
+  const dirIdx = stageIndex(DIRECTION_STAGE);
+  const d = state.stages[DIRECTION_STAGE];
+  if (!d.confirmed) return;
+  let oldChain = chainOf(state, dirIdx);
+  const digest = currentDigest(rootDir, solutionDir, DIRECTION_STAGE);
+  d.digest = digest;
+  d.confirmed.digest = digest;
+  for (let i = dirIdx + 1; i < STAGES.length; i++) {
+    const st = state.stages[STAGE_IDS[i]];
+    const carried = i <= lastIdx && st.status === 'confirmed' && st.confirmed && st.confirmed.base === oldChain;
+    if (carried) {
+      const next = chainOf(state, i);
+      st.confirmed.base = chainOf(state, i - 1);
+      st.base = st.confirmed.base;
+      oldChain = next;
+      continue;
+    }
+    // The first stage that is not carried: work in audit or waiting for the
+    // user stays valid if it sits right after a carried stage.
+    if (i <= lastIdx && (st.status === 'submitted' || st.status === 'ready') && st.base === oldChain) { st.base = chainOf(state, i - 1); lastIdx = i; }
+    for (let k = Math.max(i, lastIdx + 1); k < STAGES.length; k++) {
+      const later = state.stages[STAGE_IDS[k]];
+      if (['in_progress', 'submitted', 'ready'].includes(later.status)) { later.status = 'stale'; later.audits = []; later.carry = null; later.ready_turn = null; }
+    }
+    break;
+  }
+}
+
+// Adopting or keeping a design system version is the user's decision. They
+// must have written since that version was published.
+function requireUserWrote(ctx, latest, verb) {
+  const entry = readSystemIndex(ctx.rootDir).versions.find((v) => v.version === latest);
+  const turn = readTurn(ctx.rootDir);
+  if (entry && Number.isFinite(entry.turn) && turn !== null && turn <= entry.turn) refuse(`The user has not written since design system version ${latest} was published. Tell them in plain words what changed, end your turn, and ${verb} only with their own reply. Never decide it on their behalf.`);
 }
 
 function validateBuildPlan(ctx) {
@@ -340,6 +565,11 @@ function validateBuildPlan(ctx) {
   const tokensPath = typeof plan.tokens_path === 'string' ? plan.tokens_path.trim() : '';
   if (!tokensPath) problems.push('"tokens_path" must name the file in the code that holds the design tokens of the pinned design system, for example "app/styles/tokens.css". Screens take colours, type and spacing from it, never as literals.');
   else if (!codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, tokensPath)) && path.resolve(projectDir, tokensPath) !== dir)) problems.push(`"tokens_path" ("${tokensPath}") must be a file inside one of the code_paths.`);
+  else if (!/\.(css|json)$/.test(tokensPath)) problems.push(`"tokens_path" ("${tokensPath}") must end in .css or .json: the orchestrator generates this file from the design system, as CSS custom properties or as JSON.`);
+  const messagesPath = typeof plan.messages_path === 'string' ? plan.messages_path.trim() : '';
+  if (!messagesPath) problems.push('"messages_path" must name the JSON file in the code that holds the wording of every message, for example "app/messages.json". The orchestrator generates it, and the code reads every message from it by id.');
+  else if (!codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, messagesPath)) && path.resolve(projectDir, messagesPath) !== dir)) problems.push(`"messages_path" ("${messagesPath}") must be a file inside one of the code_paths.`);
+  else if (!/\.json$/.test(messagesPath)) problems.push(`"messages_path" ("${messagesPath}") must end in .json.`);
   const spec = loadSpec(solutionDir);
   const ids = specIds(spec);
   const known = new Set(Object.values(ids).flat());
@@ -363,18 +593,47 @@ function validateBuildPlan(ctx) {
   return plan;
 }
 
-// The shared design system folder, created from the template when missing:
-// by init in a new workspace, by begin of a design direction in a workspace
-// made before the design system existed.
-function ensureDesignSystem(rootDir) {
-  const sysDir = designSystemDir(rootDir);
-  if (!exists(sysDir)) {
-    for (const [rel, content] of Object.entries(DESIGN_SYSTEM_TEMPLATE)) {
-      fs.mkdirSync(path.dirname(path.join(sysDir, rel)), { recursive: true });
-      fs.writeFileSync(path.join(sysDir, rel), content);
-    }
+// A workspace made by an earlier version of the plugin is brought to the
+// current layout the first time the orchestrator reads it.
+//   - A profile without a Brand section gains one.
+//   - A design system kept as one live folder becomes published version N,
+//     and every solution pinned to it gets its own copy, bound to the stages
+//     it had already confirmed.
+function migrateWorkspace(rootDir) {
+  const profile = path.join(rootDir, 'profile.md');
+  if (exists(profile)) {
+    const text = fs.readFileSync(profile, 'utf8');
+    if (!/^## Brand\b/m.test(text)) fs.writeFileSync(profile, `${text.trimEnd()}\n\n${BRAND_SECTION}`);
   }
-  return sysDir;
+  const sysDir = designSystemDir(rootDir);
+  if (!exists(path.join(sysDir, 'system.json'))) return;
+  const sys = readDesignSystem(sysDir) || {};
+  const version = Number.isInteger(sys.version) ? sys.version : 0;
+  const names = ['system.json', 'tokens.json', 'components.md', 'patterns.md', 'content-guide.md', 'preview', 'assets'];
+  if (version < 1 || exists(versionDir(rootDir, version))) {
+    for (const n of names) fs.rmSync(path.join(sysDir, n), { recursive: true, force: true });
+    return;
+  }
+  const dest = versionDir(rootDir, version);
+  fs.mkdirSync(dest, { recursive: true });
+  for (const n of names) if (exists(path.join(sysDir, n))) fs.renameSync(path.join(sysDir, n), path.join(dest, n));
+  const index = readSystemIndex(rootDir);
+  const last = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === version) || {};
+  index.versions.push({ version, digest: systemDigest(dest), solution: String(last.solution || ''), confirmed_by: '', at: now(), turn: null, kind: 'first', scope: null, summary: String(last.summary || 'Carried over from the earlier layout of the design system.'), changes: [] });
+  writeJson(path.join(sysDir, SYSTEM_INDEX), index);
+  for (const slug of solutions(rootDir)) {
+    const solutionDir = path.join(rootDir, slug);
+    const lock = readSystemLock(solutionDir);
+    if (!lock || lock.version !== version || exists(path.join(draftDir(solutionDir), 'system.json'))) continue;
+    const state = loadState(solutionDir);
+    copySystem(dest, draftDir(solutionDir));
+    writeJson(path.join(solutionDir, SYSTEM_LOCK), { version, digest: systemDigest(draftDir(solutionDir)) });
+    const st = state.stages[DIRECTION_STAGE];
+    if (st.confirmed) reseal(rootDir, solutionDir, state, STAGES.length - 1);
+    else if (st.status === 'submitted' || st.status === 'ready') { st.status = 'in_progress'; st.audits = []; st.ready_turn = null; }
+    log(state, 'pipeline-updated', DIRECTION_STAGE, `The design system moved to published versions. ${slug} keeps its own copy of version ${version}.`);
+    saveState(solutionDir, state);
+  }
 }
 
 // ---------- commands ----------
@@ -390,7 +649,9 @@ const commands = {
     if (!exists(marker)) fs.writeFileSync(marker, 'process-factory workspace. Do not delete.\n');
     const profile = path.join(rootDir, 'profile.md');
     if (!exists(profile)) fs.writeFileSync(profile, PROFILE_TEMPLATE);
-    const sysDir = ensureDesignSystem(rootDir);
+    const sysDir = designSystemDir(rootDir);
+    fs.mkdirSync(path.join(sysDir, VERSIONS_DIRNAME), { recursive: true });
+    if (!exists(path.join(sysDir, SYSTEM_INDEX))) writeJson(path.join(sysDir, SYSTEM_INDEX), { versions: [] });
     const solutionDir = path.join(rootDir, slug);
     if (exists(path.join(solutionDir, 'state.json'))) refuse(`Solution "${slug}" already exists. Use "next ${slug}" to continue it.`);
     const name = typeof opt.name === 'string' ? opt.name : slug;
@@ -401,7 +662,7 @@ const commands = {
     saveState(solutionDir, state);
     console.log(`Created ${path.relative(process.cwd(), solutionDir) || solutionDir}`);
     console.log(`Profile: ${path.relative(process.cwd(), profile)} (technology and brand facts every solution inherits)`);
-    console.log(`Design system: ${path.relative(process.cwd(), sysDir)} (shared by every solution, built by the design lead)`);
+    console.log(`Design system: ${path.relative(process.cwd(), sysDir)} (published versions, shared by every solution; ${latestVersion(rootDir) ? `latest is version ${latestVersion(rootDir)}` : 'none published yet'})`);
     console.log(`Next: begin ${slug} spec`);
   },
 
@@ -420,15 +681,17 @@ const commands = {
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') st.round += 1;
     else if (st.status === 'submitted' || st.status === 'ready') st.round += 1;
-    if (stage.id === DIRECTION_STAGE) ensureDesignSystem(ctx.rootDir);
+    const seeded = stage.id === DIRECTION_STAGE ? seedDraft(ctx) : '';
     const was = st.status;
     st.status = 'in_progress';
     st.audits = [];
+    st.carry = null;
     st.ready_turn = null;
     st.confirmed = null;
     log(ctx.state, 'began', stage.id, `round ${st.round}${was === 'stale' ? ', rerun after an upstream change' : ''}${typeof opt.reason === 'string' ? ': ' + opt.reason : ''}`);
     saveState(ctx.solutionDir, ctx.state);
     console.log(`Stage "${stage.id}" is in progress (round ${st.round}). Maker: ${stage.maker}. When the work is done: submit ${ctx.slug} ${stage.id}`);
+    if (seeded) console.log(seeded);
     if (st.round > MAX_ROUNDS_BEFORE_ESCALATION) console.log(`Note: this is round ${st.round}. Tell the user plainly why this stage keeps coming back before going on.`);
   },
 
@@ -447,7 +710,23 @@ const commands = {
       fs.writeFileSync(path.join(ctx.solutionDir, 'spec.md'), renderSpec(loadSpec(ctx.solutionDir), 'Draft. In audit, not yet confirmed.'));
       if (result.warnings.length) notes.push(`${result.warnings.length} warning(s) for the auditor to judge. Run: check ${ctx.slug}`);
     }
-    if (stage.id === DIRECTION_STAGE) validateDirection(ctx);
+    st.system = null;
+    if (stage.id === DIRECTION_STAGE) {
+      const result = validateDirection(ctx);
+      // The orchestrator writes the pin: the version and digest of the design
+      // system this solution is designed against.
+      writeJson(path.join(ctx.solutionDir, SYSTEM_LOCK), result.pin);
+      st.system = { publish: result.publish, base: result.latest, version: result.pin.version };
+      notes.push(result.publish ? `The design system of ${ctx.slug} differs from what is published. It becomes version ${result.pin.version} for every solution when the user confirms this stage.` : `${ctx.slug} is pinned to published design system version ${result.pin.version}.`);
+    }
+    if (stage.id === 'wireframes') {
+      const loaded = loadTexts(ctx.solutionDir);
+      if (!loaded.ok) refuse(`The wireframes are not ready. Every message of the catalog needs its wording in ${MESSAGE_TEXTS}, in every interface language:\n- ${loaded.problems.join('\n- ')}`);
+    }
+    if (stage.id === 'prototype') {
+      const off = generatedProblems(ctx, 'prototype');
+      if (off.length) refuse(`${off.join(', ')} is not what the design system and the solution's tokens produce. Run: generate ${ctx.slug}. The prototype takes every colour, type size and spacing from that file.`);
+    }
     if (stage.id === 'architecture') validateBuildPlan(ctx);
     if (stage.id === 'build') {
       const plan = loadBuildPlan(ctx.solutionDir) || {};
@@ -455,8 +734,9 @@ const commands = {
       for (const key of ['code_paths', 'test_paths']) for (const p of plan[key] || []) if (!listFiles(path.resolve(projectDir, p)).length) refuse(`"${p}" from the build plan holds no files yet.`);
       const guide = path.resolve(projectDir, String(plan.deploy_guide || ''));
       if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to deploy: the deployment guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can put it on its hosting from the guide.`);
-      const tokens = path.resolve(projectDir, String(plan.tokens_path || ''));
-      if (!plan.tokens_path || !exists(tokens) || fs.statSync(tokens).isDirectory() || !fs.readFileSync(tokens, 'utf8').trim()) refuse(`The design tokens file "${plan.tokens_path || ''}" named in the build plan is missing or empty. Screens take their colours, type and spacing from it.`);
+      if (!plan.tokens_path || !plan.messages_path) refuse(`The confirmed build plan names no ${!plan.tokens_path ? 'tokens_path' : 'messages_path'}. The orchestrator generates the design tokens and the message wording into the code from those two paths. Reopen the architecture to add it: reopen ${ctx.slug} architecture --reason "name tokens_path and messages_path in the build plan"`);
+      const off = generatedProblems(ctx, 'build');
+      if (off.length) refuse(`These files are not what the design system and the message wording produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand: screens take colours, type and spacing from the tokens file, and every message from the messages file by its id.`);
     }
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
@@ -470,11 +750,17 @@ const commands = {
     st.base = chainOf(ctx.state, stageIndex(stage.id) - 1);
     st.status = 'submitted';
     st.submitted_at = now();
-    st.audits = [];
+    // After a failed round, the auditors who passed do not audit again, except
+    // those whose check must be repeated on every change (ALWAYS_REAUDIT).
+    const carried = st.carry && st.carry.round === st.round - 1 ? st.carry.audits : [];
+    st.audits = carried.map((a) => ({ ...a, digest: st.digest, round: st.round, carried_from: a.carried_from || a.round }));
+    st.carry = null;
     st.ready_turn = null;
     log(ctx.state, 'submitted', stage.id, `round ${st.round}`);
     saveState(ctx.solutionDir, ctx.state);
-    console.log(`Stage "${stage.id}" submitted (round ${st.round}). Required audits, each by a fresh agent: ${stage.auditors.join(', ')}.`);
+    const due = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name));
+    console.log(`Stage "${stage.id}" submitted (round ${st.round}). Required audits, each by a fresh agent: ${due.join(', ')}.`);
+    if (st.audits.length) console.log(`Passed last round and carried, not audited again: ${st.audits.map((a) => a.agent).join(', ')}.`);
     for (const n of notes) console.log(n);
   },
 
@@ -500,7 +786,7 @@ const commands = {
     }
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after it was submitted. Run begin, then submit again, and every auditor audits again.`);
-    requireSystemUnchanged(ctx, stage.id);
+    requireSystemBase(ctx, stage.id);
     let target = null;
     let effective = verdict;
     if (verdict === 'upstream') {
@@ -553,11 +839,13 @@ const commands = {
     }
     if (fails.length) {
       st.last_failure = { round: st.round, reports: fails.map((a) => a.report), summary: fails.map((a) => `${a.agent}: ${a.summary}`).join(' | ') };
+      st.carry = { round: st.round, audits: st.audits.filter((a) => a.verdict === 'pass' && !ALWAYS_REAUDIT.has(a.agent)) };
       st.status = 'in_progress';
       st.round += 1;
       st.ready_turn = null;
       saveState(ctx.solutionDir, ctx.state);
-      console.log(`Stage "${stage.id}" failed its audit and is back in progress (round ${st.round}). The maker (${stage.maker}) fixes the findings in ${st.last_failure.reports.join(', ')}, then: submit ${ctx.slug} ${stage.id}. Every auditor audits again.`);
+      const again = stage.auditors.filter((name) => !st.carry.audits.some((a) => a.agent === name));
+      console.log(`Stage "${stage.id}" failed its audit and is back in progress (round ${st.round}). The maker (${stage.maker}) fixes the findings in ${st.last_failure.reports.join(', ')}, then: submit ${ctx.slug} ${stage.id}. These audit again: ${again.join(', ')}.`);
       if (st.round > MAX_ROUNDS_BEFORE_ESCALATION) console.log(`This stage has now failed ${st.round - 1} time(s). Tell the user plainly what keeps failing, then carry on unless they decide otherwise.`);
       return;
     }
@@ -576,16 +864,26 @@ const commands = {
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('A confirmation records who gave it and their own words: --by <name> --words "<their reply>".');
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after the audits. Run begin and submit again so the auditors see what the user will confirm.`);
-    requireSystemUnchanged(ctx, stage.id);
+    requireSystemBase(ctx, stage.id);
     const turn = readTurn(ctx.rootDir);
     if (st.ready_turn !== null && turn !== null && turn <= st.ready_turn) {
       refuse(`The user has not written since the audits of "${stage.id}" passed. Present the stage to them, end your turn, and wait for their reply. Never confirm on their behalf.`);
     }
     st.confirmed = { by: opt.by, words: opt.words.trim(), at: now(), digest, base: st.base, round: st.round };
-    if (stage.id === DIRECTION_STAGE) delete ctx.state.design_system_kept;
+    let published = null;
+    if (stage.id === DIRECTION_STAGE) {
+      if (st.system && st.system.publish) published = publishSystem(ctx, opt.by);
+      const kept = ctx.state.design_system_kept;
+      if (kept && kept.version !== latestVersion(ctx.rootDir)) delete ctx.state.design_system_kept;
+    }
     st.status = 'confirmed';
     log(ctx.state, 'confirmed', stage.id, `${opt.by}: "${opt.words.trim()}"`);
+    if (published) log(ctx.state, 'published', stage.id, `design system version ${published.version} (${published.kind})`);
     saveState(ctx.solutionDir, ctx.state);
+    if (published) {
+      console.log(`Design system version ${published.version} is published (${published.kind === 'first' ? 'the first version' : published.kind === 'additive' ? 'it only adds to the version before, so no other solution is interrupted' : 'it changes or removes things of the version before'}).`);
+      if (published.asked.length) console.log(`These solutions were designed against something it changes, and their user decides to adopt it or keep their version: ${published.asked.join(', ')}.`);
+    }
     if (stage.id === 'spec') {
       const spec = loadSpec(ctx.solutionDir);
       fs.writeFileSync(path.join(ctx.solutionDir, 'spec.md'), renderSpec(spec, `Confirmed by ${opt.by} on ${st.confirmed.at.slice(0, 10)}. Locked at ${digest.slice(0, 12)}.`));
@@ -677,34 +975,105 @@ const commands = {
 
   system({ opt }) {
     const ctx = context(opt, null);
-    const sys = readDesignSystem(ctx.rootDir);
-    const digest = designSystemDigest(ctx.rootDir);
+    const latest = latestVersion(ctx.rootDir);
+    const index = readSystemIndex(ctx.rootDir);
+    const versions = publishedVersions(ctx.rootDir).map((n) => {
+      const e = index.versions.find((v) => v.version === n) || {};
+      return { version: n, kind: e.kind || '', solution: e.solution || '', summary: e.summary || '', changes: e.changes || [] };
+    });
     const pins = solutions(ctx.rootDir).map((slug) => {
       const dir = path.join(ctx.rootDir, slug);
       const lock = readSystemLock(dir);
       const state = loadState(dir);
-      return { slug, version: lock ? lock.version : null, current: Boolean(lock && lock.digest === digest), kept: Boolean(lock && lock.digest !== digest && state && systemPinHolds(ctx.rootDir, dir, state)) };
+      if (!lock) return { slug, version: null, status: 'not pinned yet' };
+      if (lock.version >= latest) return { slug, version: lock.version, status: lock.version > latest ? 'a draft, published when its design direction is confirmed' : 'current' };
+      const cmp = compareSystems(draftDir(dir), versionDir(ctx.rootDir, latest));
+      const kept = state && state.design_system_kept && state.design_system_kept.version === latest;
+      return { slug, version: lock.version, status: cmp.kind !== 'breaking' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to adopt or keep` };
     });
-    const result = { folder: `${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}`, version: sys ? sys.version : null, digest, pins };
+    const result = { folder: `${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}`, latest, versions, pins };
     if (opt.json) { console.log(JSON.stringify(result, null, 2)); return; }
-    console.log(`Design system ${result.folder}: version ${result.version ?? 'unknown'}, digest ${digest || 'none (empty)'}`);
-    console.log(`To pin it, ${SYSTEM_LOCK} holds: ${JSON.stringify({ version: result.version, digest })}`);
-    for (const p of pins) console.log(`  ${p.slug}: ${p.version === null ? 'not pinned yet' : `pinned to version ${p.version}${p.current ? ' (current)' : p.kept ? ' (older, kept by the user)' : ' (older: the user decides to adopt or keep)'}`}`);
+    console.log(latest ? `Design system: latest published version is ${latest}, in ${result.folder}/v${latest}/.` : 'Design system: nothing published yet. The first design direction builds version 1.');
+    for (const v of versions) console.log(`  version ${v.version}${v.kind ? ` (${v.kind})` : ''}${v.solution ? `, from ${v.solution}` : ''}${v.summary ? `: ${v.summary}` : ''}`);
+    for (const p of pins) console.log(`  ${p.slug}: ${p.version === null ? p.status : `version ${p.version} (${p.status})`}`);
+    console.log(`Each solution works on its own copy in <slug>/${SYSTEM_DRAFT}/. The orchestrator writes the pin and publishes a changed copy when the user confirms the design direction.`);
   },
 
   'keep-pin'({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Keeping the pin is the user\'s decision: --by <name> --words "<their reply>".');
-    const st = ctx.state.stages[DIRECTION_STAGE];
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Keeping the older version is the user\'s decision: --by <name> --words "<their reply>".');
     const lock = readSystemLock(ctx.solutionDir);
-    if (!st.confirmed || !lock) refuse(`The design direction of ${ctx.slug} is not confirmed, so there is no pin to keep.`);
-    const current = designSystemDigest(ctx.rootDir);
-    if (lock.digest === current) refuse(`${ctx.slug} is already on the design system as it stands. Nothing to keep.`);
-    const sys = readDesignSystem(ctx.rootDir) || {};
-    ctx.state.design_system_kept = { system_digest: current, system_version: sys.version ?? null, lock_digest: lock.digest, lock_version: lock.version ?? null, by: opt.by, words: opt.words.trim(), at: now() };
-    log(ctx.state, 'kept-pin', DIRECTION_STAGE, `${opt.by}: "${opt.words.trim()}" (stays on version ${lock.version}, system is at ${sys.version})`);
+    if (!lock) refuse(`${ctx.slug} has no design direction yet, so there is no version to keep.`);
+    const latest = latestVersion(ctx.rootDir);
+    if (systemPinHolds(ctx.rootDir, ctx.solutionDir, ctx.state)) refuse(`${ctx.slug} has nothing to decide: no published version changes what it was designed against.`);
+    requireUserWrote(ctx, latest, 'keep the older version');
+    ctx.state.design_system_kept = { version: latest, lock_version: lock.version ?? null, by: opt.by, words: opt.words.trim(), at: now() };
+    log(ctx.state, 'kept-pin', DIRECTION_STAGE, `${opt.by}: "${opt.words.trim()}" (stays on version ${lock.version}, latest is ${latest})`);
     saveState(ctx.solutionDir, ctx.state);
-    console.log(`${ctx.slug} stays on design system version ${lock.version}. If the system changes again, the user is asked again.`);
+    console.log(`${ctx.slug} stays on design system version ${lock.version}, which it keeps in ${SYSTEM_DRAFT}/. If a later version changes it again, the user is asked again.`);
+  },
+
+  adopt({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Adopting a design system version is the user\'s decision: --by <name> --words "<their reply>".');
+    const { rootDir, solutionDir, state } = ctx;
+    const latest = latestVersion(rootDir);
+    const lock = readSystemLock(solutionDir);
+    const draft = draftDir(solutionDir);
+    if (!lock || !exists(path.join(draft, 'system.json'))) refuse(`${ctx.slug} has no design direction yet. It starts from the latest published version by itself.`);
+    if (lock.version >= latest) refuse(`${ctx.slug} is already on the latest design system (version ${lock.version}).`);
+    if (systemDigest(draft) !== lock.digest) refuse(`The design system copy of ${ctx.slug} has changes of its own that are not published. The design lead brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ by hand, in the design direction.`);
+    const st = state.stages[DIRECTION_STAGE];
+    if (st.status === 'submitted' || st.status === 'ready') refuse(`The design direction of ${ctx.slug} is in audit or waiting for the user. Run begin first, then adopt.`);
+    requireUserWrote(ctx, latest, 'adopt it');
+    const cmp = compareSystems(draft, versionDir(rootDir, latest));
+    const words = `${opt.by}: "${opt.words.trim()}"`;
+    copySystem(versionDir(rootDir, latest), draft);
+    delete state.design_system_kept;
+    if (!st.confirmed) {
+      log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${lock.version} to ${latest})`);
+      saveState(solutionDir, state);
+      console.log(`${ctx.slug} now works on design system version ${latest}. Its design direction is not confirmed yet, so the design lead carries on against it.`);
+      return;
+    }
+    writeJson(path.join(solutionDir, SYSTEM_LOCK), { version: latest, digest: systemDigest(draft) });
+    if (cmp.kind === 'breaking' && cmp.scope === 'full') {
+      // Patterns, content rules or the brand voice changed: the direction
+      // itself must be redone against the new system.
+      const digest = currentDigest(rootDir, solutionDir, DIRECTION_STAGE);
+      st.digest = digest;
+      const rerun = reopenFrom(ctx, DIRECTION_STAGE, `adopt design system version ${latest}: ${cmp.changes.filter((c) => c.breaking).map((c) => c.what).join('; ')}`, opt.by);
+      log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${lock.version} to ${latest})`);
+      saveState(solutionDir, state);
+      console.log(`${ctx.slug} adopts design system version ${latest}. Its patterns, content rules or brand voice changed, so these stages run again, in order: ${rerun.join(' > ')}.`);
+      return;
+    }
+    // Only the look changed, or the version only adds: the design direction,
+    // tasks and wireframes stand. A change to the look reruns the solution
+    // from the prototype; an addition reruns nothing.
+    const visual = cmp.kind === 'breaking';
+    reseal(rootDir, solutionDir, state, visual ? stageIndex('wireframes') : STAGES.length - 1);
+    const proto = state.stages.prototype;
+    if (visual && proto.status !== 'pending') proto.reopened = { at: now(), reason: `adopt design system version ${latest}: ${cmp.changes.filter((c) => c.breaking).map((c) => c.what).join('; ')}`, by: opt.by };
+    log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${lock.version} to ${latest}, ${visual ? 'reruns from the prototype' : 'nothing reruns'})`);
+    saveState(solutionDir, state);
+    console.log(visual
+      ? `${ctx.slug} adopts design system version ${latest}. Only the look changed: its design direction, tasks and wireframes stand, and every stage from the prototype on runs again, in order.`
+      : `${ctx.slug} adopts design system version ${latest}, which only adds to the version it had. Nothing runs again.`);
+  },
+
+  generate({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+    const st = open ? ctx.state.stages[open.id] : null;
+    if (!open || !['prototype', 'build'].includes(open.id) || st.status !== 'in_progress') refuse('"generate" writes the design tokens into the prototype, and the tokens and the message wording into the code. It runs while the prototype stage or the build stage is in progress.');
+    const files = generatedFiles(ctx, open.id);
+    if (!files.length) refuse('The build plan names no tokens_path or messages_path, so there is nothing to generate.');
+    for (const g of files) {
+      fs.mkdirSync(path.dirname(g.file), { recursive: true });
+      fs.writeFileSync(g.file, g.content);
+      console.log(`Wrote ${g.label}`);
+    }
   },
 
   stages() {
@@ -719,7 +1088,7 @@ function stageRows(ctx) {
     let mark = ' ';
     let label = st.status.replace('_', ' ');
     if (v.valid) { mark = 'x'; label = `confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}`; }
-    else if (st.status === 'confirmed') { mark = '!'; label = v.reason === 'drift' ? 'changed after confirmation' : v.reason === 'system-changed' ? 'the shared design system changed: adopt or keep the pin' : 'must run again: upstream changed'; }
+    else if (st.status === 'confirmed') { mark = '!'; label = v.reason === 'drift' ? 'changed after confirmation' : v.reason === 'system-changed' ? 'a newer design system changes what this was designed against: adopt it or keep this version' : 'must run again: upstream changed'; }
     else if (st.status === 'stale') { mark = '~'; label = 'must run again: upstream changed'; }
     else if (st.status === 'ready') { mark = '?'; label = 'audits passed, waiting for the user'; }
     else if (st.status === 'submitted') { mark = '>'; label = `in audit (${st.audits.filter((a) => a.digest === st.digest).length}/${stage.auditors.length} auditors have reported)`; }
@@ -735,22 +1104,36 @@ function nextAction(ctx) {
   const st = ctx.state.stages[stage.id];
   const base = { stage: stage.id, title: stage.title, framework_steps: stage.steps, maker: stage.maker, auditors: stage.auditors, round: st.round };
   if (open.reason === 'drift') return { ...base, action: 'drift', instruction: driftMessage(ctx, stage.id) };
-  if (open.reason === 'system-changed') return { ...base, action: 'design-system-changed', instruction: `${systemChangedMessage(ctx)}\nTell the user in plain words what changed in the system (its changelog in ${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}/system.json), ask which they want, and end your turn.` };
+  if (open.reason === 'system-changed') return { ...base, action: 'design-system-changed', instruction: `${systemChangedMessage(ctx)}\nTell the user in plain words what changed and what each choice costs, ask which they want, and end your turn.` };
   if (open.reason === 'upstream-changed' || st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') {
     const rerun = st.status !== 'pending';
-    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\nThen dispatch the maker agent "${stage.maker}".${rerun ? ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.' : ''}` };
+    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\nThen dispatch the maker agent "${stage.maker}".${rerun ? ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.' : ''}${earlierScreensNote(ctx, stage.id)}` };
   }
   if (st.status === 'in_progress') {
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
-    return { ...base, action: 'work', instruction: `Dispatch the maker agent "${stage.maker}" for stage "${stage.id}".${failure}${reopened}\nWhen it reports done, run: submit ${ctx.slug} ${stage.id}` };
+    return { ...base, action: 'work', instruction: `Dispatch the maker agent "${stage.maker}" for stage "${stage.id}".${failure}${reopened}${earlierScreensNote(ctx, stage.id)}\nWhen it reports done, run: submit ${ctx.slug} ${stage.id}` };
   }
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
-    return { ...base, action: 'audit', waiting, instruction: `Dispatch a fresh auditor for each of: ${waiting.join(', ')}. Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --verdict pass|fail|upstream [--target <stage>] --report reports/<file> --blocking N --major N --minor N --summary "..."` };
+    const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
+    return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${waiting.join(', ')}.${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --verdict pass|fail|upstream [--target <stage>] --report reports/<file> --blocking N --major N --minor N --summary "..."` };
   }
   return { ...base, action: 'confirm', audits: st.audits, instruction: `Audits passed. Present stage "${stage.id}" to the user in plain words and end your turn. After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>". If they ask for a change instead, run begin again and rework.` };
 }
+
+// A solution that was designed before the design direction existed already
+// has screens the user confirmed. Its first design direction starts from them.
+function earlierScreensNote(ctx, stageId) {
+  if (stageId !== DIRECTION_STAGE || readSystemLock(ctx.solutionDir)) return '';
+  const had = ['design/prototype/index.html', 'design/wireframes/index.html'].filter((rel) => exists(path.join(ctx.solutionDir, rel)));
+  if (!had.length) return '';
+  return ` This solution already has screens the user confirmed before the design direction existed (${had.join(', ')}). Tell the design lead to derive the direction from them, so that what the user approved stands wherever the rules allow.`;
+}
+
+// Auditors whose check is a run, not a read: they audit every round, also
+// after they passed, because any change to the work can change the result.
+const ALWAYS_REAUDIT = new Set(['domain-guardian', 'tester']);
 
 function printNext(r) {
   if (r.stage) console.log(`Stage: ${r.stage} (${r.title}; model steps ${r.framework_steps})`);
@@ -769,6 +1152,17 @@ function formatCheck(result) {
   return lines.join('\n');
 }
 
+const BRAND_SECTION = `## Brand
+
+Brand facts are the user's, like business facts. Write them in their words. The design lead builds the design system from them and never invents one.
+
+- Name as shown to users: open
+- Logo (file path): open
+- Colours: open
+- Typefaces: open
+- Tone of voice: open
+`;
+
 const PROFILE_TEMPLATE = `# Factory profile
 
 Standing technology defaults. Every solution in this workspace starts from them, and every agent reads this file.
@@ -781,16 +1175,7 @@ Write what is fixed. Leave a line as "open" to let the factory recommend from th
 - Code conventions: open
 - Constraints that always apply (client hosting, offline use, devices on the floor): none stated
 
-## Brand
-
-Brand facts are the user's, like business facts. Write them in their words. The design lead builds the design system from them and never invents one.
-
-- Name as shown to users: open
-- Logo (file path): open
-- Colours: open
-- Typefaces: open
-- Tone of voice: open
-
+${BRAND_SECTION}
 ## Reusable catalog
 
 Patterns proven in one solution and reusable in the next go here, sorted as core, config or extension.
@@ -826,9 +1211,12 @@ const HELP = `process-factory orchestrator
   render <slug>                      write spec.md from spec.json
   trace <slug> [--json]              where each spec id shows up in design, code and tests
   status [slug] [--json]             where each solution stands
-  system [--json]                    the shared design system: version, digest, which solution pins what
+  system [--json]                    the design system: published versions, and which solution is on which
+  adopt <slug> --by NAME --words "their reply"
+                                     the user takes the latest design system version for a solution
   keep-pin <slug> --by NAME --words "their reply"
-                                     the user keeps an older design system pin
+                                     the user keeps the older version for a solution
+  generate <slug>                    write the tokens (prototype, code) and the message wording (code)
   stages                             the pipeline
 
 Stages in order: ${STAGE_IDS.join(' > ')}

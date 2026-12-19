@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ROOT_MARKER, TURN_FILE, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
-  stageValidity, firstOpenStage, isInside, outsideBuildLock, DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE,
+  stageValidity, firstOpenStage, isInside, outsideBuildLock, DESIGN_SYSTEM_DIRNAME, SYSTEM_DRAFT,
 } from './lib.mjs';
 
 function readInput() {
@@ -54,19 +54,12 @@ function onEdit(input) {
 
   const slugs = fs.readdirSync(root).filter((d) => exists(path.join(root, d, 'state.json')));
 
-  // The shared design system changes only through an audited stage: while
-  // some solution's design direction is open and in progress.
+  // The published design system is written by the orchestrator alone, when
+  // the user confirms a design direction that changed it. A solution's own
+  // copy, in its design direction, follows the rules of that stage below.
   if (isInside(path.join(root, DESIGN_SYSTEM_DIRNAME), target)) {
-    const inDirection = slugs.some((slug) => {
-      const state = loadState(path.join(root, slug));
-      if (!state) return false;
-      const open = firstOpenStage(root, path.join(root, slug), state);
-      return open && open.id === DIRECTION_STAGE && state.stages[DIRECTION_STAGE].status === 'in_progress';
-    });
-    if (!inDirection) {
-      deny(`The shared design system in ${path.basename(root)}/${DESIGN_SYSTEM_DIRNAME}/ changes only during a design direction stage that is in progress, so that every change is audited and confirmed. To change it, reopen the design direction of a solution: node scripts/factory.mjs reopen <slug> ${DIRECTION_STAGE} --reason "..."`);
-      return;
-    }
+    deny(`${path.basename(root)}/${DESIGN_SYSTEM_DIRNAME}/ holds the published versions of the design system. Nobody edits them. To change the system, the design lead edits the solution's own copy in <slug>/${SYSTEM_DRAFT}/ during its design direction, and the orchestrator publishes it as the next version when the user confirms that stage.`);
+    return;
   }
   for (const slug of slugs) {
     const solutionDir = path.join(root, slug);
