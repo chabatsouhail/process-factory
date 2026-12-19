@@ -27,7 +27,7 @@ Design findings follow the same scale. A brand fact nobody stated, or a refusal 
 - **fail**: at least one blocking or major finding that the maker of this stage can fix inside this stage.
 - **upstream**: at least one finding whose cause is in an earlier, confirmed stage. Name the earliest stage that must change. The orchestrator reopens it and every stage from there runs again. Use this whenever the honest fix is upstream. Never ask a maker to paper over an upstream fault downstream.
 
-The orchestrator refuses a pass that carries blocking or major findings, a report older than the submission, and a build pass while any system rule, transition or exception is missing from code or tests.
+The orchestrator reads your verdict, its target and your counts from your report, not from whoever records the audit. It refuses a report without the "Verdict:" and "Findings:" lines below, a report whose counts differ from the findings it lists, a report that does not name you in its first heading, a pass that carries blocking or major findings, a report older than the submission, and a build pass while any system rule, transition or exception is missing from code or tests.
 
 ## Who audits a rework round
 
@@ -59,5 +59,7 @@ Business facts that are missing, vague or contradictory and that only the user c
 ## For the user
 Two or three plain sentences: what was checked and what the verdict means.
 ```
+
+Keep the first heading, the "Verdict:" line and the "Findings:" line exactly in this form, once each, and give every finding a heading of the form `### F-<n> (blocking|major|minor) <short title>`. The three counts equal the number of findings listed under each severity. The orchestrator checks all of this before it records your audit.
 
 On a second or later round, check every finding of the previous round first and say for each whether it is closed. Then run your whole checklist again, because a fix can break something else.

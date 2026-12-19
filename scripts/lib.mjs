@@ -6,6 +6,11 @@ import crypto from 'node:crypto';
 export const ROOT_DIRNAME = 'factory';
 export const ROOT_MARKER = '.factory-root';
 export const TURN_FILE = '.turn';
+// What the user wrote, message by message, kept by the prompt hook. A
+// confirmation must quote one of these.
+export const MESSAGES_FILE = '.messages.json';
+export const MESSAGES_KEPT = 20;
+export const MESSAGE_MAX_CHARS = 4000;
 // The shared design system lives beside profile.md and serves every solution.
 export const DESIGN_SYSTEM_DIRNAME = 'design-system';
 export const DIRECTION_STAGE = 'design-direction';
@@ -421,6 +426,60 @@ export function readTurn(rootDir) {
     const n = parseInt(fs.readFileSync(path.join(rootDir, TURN_FILE), 'utf8').trim(), 10);
     return Number.isFinite(n) ? n : null;
   } catch { return null; }
+}
+
+export function readMessages(rootDir) {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(rootDir, MESSAGES_FILE), 'utf8'));
+    return Array.isArray(list) ? list.filter((m) => m && Number.isFinite(m.turn) && typeof m.text === 'string') : null;
+  } catch { return null; }
+}
+
+// Words are compared without case, punctuation or spacing, so that a quote
+// holds whether or not the quotation marks and line breaks were kept.
+export function plainWords(text) {
+  return String(text).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+// The user's message that contains the quoted words, among those written
+// after the given turn. Null when no message holds them.
+export function findQuoted(messages, words, afterTurn) {
+  const wanted = plainWords(words);
+  if (!wanted) return null;
+  const recent = messages.filter((m) => afterTurn === null || afterTurn === undefined || m.turn > afterTurn);
+  for (let i = recent.length - 1; i >= 0; i--) {
+    if (` ${plainWords(recent[i].text)} `.includes(` ${wanted} `)) return recent[i];
+  }
+  return null;
+}
+
+// Reads what an auditor wrote. The verdict and the counts of an audit come
+// from here, never from the command that records it.
+export function readAuditReport(text) {
+  const problems = [];
+  const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
+  const by = heading.match(/\bby\s+(?:process-factory:)?([a-z][a-z-]*)/i);
+  const verdicts = [...text.matchAll(/^[ \t]*(?:\*\*)?Verdict:(?:\*\*)?[ \t]*(pass|fail|upstream)\b([^\n]*)$/gmi)];
+  const findings = [...text.matchAll(/^[ \t]*(?:\*\*)?Findings:(?:\*\*)?[ \t]*(\d+)[ \t]*blocking,[ \t]*(\d+)[ \t]*major,[ \t]*(\d+)[ \t]*minor/gmi)];
+  if (!by) problems.push('its first heading does not name the auditor ("# <Stage> audit by <auditor>, round <n>")');
+  if (verdicts.length !== 1) problems.push(verdicts.length ? 'it has more than one "Verdict:" line' : 'it has no line "Verdict: pass | fail | upstream (target: <stage>)"');
+  if (findings.length !== 1) problems.push(findings.length ? 'it has more than one "Findings:" line' : 'it has no line "Findings: <b> blocking, <m> major, <n> minor"');
+  const listed = { blocking: 0, major: 0, minor: 0 };
+  const titles = [];
+  for (const m of text.matchAll(/^#{2,4}[ \t]*F-\d+[ \t]*\((blocking|major|minor)\)[ \t]*(.*)$/gmi)) {
+    listed[m[1].toLowerCase()] += 1;
+    if (m[2].trim()) titles.push(m[2].trim());
+  }
+  const target = verdicts[0] ? (verdicts[0][2].match(/target:\s*([a-z-]+)/i) || [])[1] || null : null;
+  return {
+    problems,
+    agent: by ? by[1].toLowerCase() : null,
+    verdict: verdicts[0] ? verdicts[0][1].toLowerCase() : null,
+    target: target ? target.toLowerCase() : null,
+    counts: findings[0] ? { blocking: Number(findings[0][1]), major: Number(findings[0][2]), minor: Number(findings[0][3]) } : null,
+    listed,
+    titles,
+  };
 }
 
 export function isInside(parent, child) {

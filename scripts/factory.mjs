@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
-  chainOf, stageValidity, firstOpenStage, readTurn, isInside, SKIP_DIRS,
+  chainOf, stageValidity, firstOpenStage, readTurn, readMessages, findQuoted, readAuditReport, isInside, SKIP_DIRS,
   DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, SYSTEM_LOCK, SYSTEM_DRAFT, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_FILES,
   BRAND_FACTS, MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, draftDir, systemDigest,
   publishedVersions, latestVersion, readSystemIndex, readDesignSystem, readSystemLock, compareSystems, systemPinHolds,
@@ -530,10 +530,27 @@ function reseal(rootDir, solutionDir, state, lastIdx) {
 
 // Adopting or keeping a design system version is the user's decision. They
 // must have written since that version was published.
-function requireUserWrote(ctx, latest, verb) {
+// The words recorded for a decision must be words the user wrote, in a
+// message of theirs that came after the thing they decide on. This proves
+// the words are theirs and recent. It cannot prove what they mean: that
+// stays with the lead, and the words are kept so anyone can read them.
+function requireUserWords(ctx, words, afterTurn, verb) {
+  const turn = readTurn(ctx.rootDir);
+  const messages = readMessages(ctx.rootDir);
+  if (turn === null || messages === null) return null; // hooks not active: nothing to check against
+  const found = findQuoted(messages, words, afterTurn);
+  if (found) return found;
+  const recent = messages.filter((m) => afterTurn === null || afterTurn === undefined || m.turn > afterTurn);
+  const last = recent[recent.length - 1];
+  const shown = last && last.text.trim() ? ` Their latest message reads: "${last.text.trim().replace(/\s+/g, ' ').slice(0, 300)}".` : ' No message of theirs with words is on record since then.';
+  refuse(`--words must quote the user's own message, word for word, and "${String(words).trim().slice(0, 120)}" is not in anything they wrote since they could ${verb}.${shown} Quote the part of their reply that gives the decision. If their reply does not give it, ask them and end your turn.`);
+}
+
+function requireUserWrote(ctx, latest, verb, words) {
   const entry = readSystemIndex(ctx.rootDir).versions.find((v) => v.version === latest);
   const turn = readTurn(ctx.rootDir);
   if (entry && Number.isFinite(entry.turn) && turn !== null && turn <= entry.turn) refuse(`The user has not written since design system version ${latest} was published. Tell them in plain words what changed, end your turn, and ${verb} only with their own reply. Never decide it on their behalf.`);
+  if (words !== undefined) requireUserWords(ctx, words, entry && Number.isFinite(entry.turn) ? entry.turn : null, verb);
 }
 
 function validateBuildPlan(ctx) {
@@ -776,32 +793,42 @@ const commands = {
     if (st.status !== 'submitted' && st.status !== 'ready') refuse(`Stage "${stage.id}" is ${st.status}, so there is nothing to audit. Work is submitted first.`);
     const agent = String(opt.agent || '').replace(/^process-factory:/, '');
     if (!stage.auditors.includes(agent)) refuse(`"${agent}" does not audit stage "${stage.id}". Its auditors: ${stage.auditors.join(', ')}.`);
-    const verdict = opt.verdict;
-    if (!['pass', 'fail', 'upstream'].includes(verdict)) refuse('The verdict is pass, fail or upstream.');
     if (typeof opt.report !== 'string') refuse('An audit needs --report <file>: the auditor\'s written report.');
     const reportPath = path.resolve(ctx.solutionDir, opt.report);
     if (!isInside(path.join(ctx.solutionDir, 'reports'), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < 200) refuse(`Report ${opt.report} must be a real report saved under reports/ in the solution folder.`);
     if (st.submitted_at && fs.statSync(reportPath).mtimeMs < Date.parse(st.submitted_at) - 2000) refuse(`Report ${opt.report} is older than this submission. Each round is audited afresh and gets its own report.`);
-    const counts = {};
+    // The verdict and the counts are read from the report itself. What the
+    // command says about them is only checked against it.
+    const read = readAuditReport(fs.readFileSync(reportPath, 'utf8'));
+    if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The auditor (${agent}) corrects its report. Nobody else edits it.`);
+    if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}". Each auditor's audit is recorded from its own report.`);
+    const verdict = read.verdict;
+    const counts = read.counts;
     for (const key of ['blocking', 'major', 'minor']) {
-      const n = Number(opt[key]);
-      if (!Number.isInteger(n) || n < 0) refuse(`An audit states its findings: --blocking N --major N --minor N.`);
-      counts[key] = n;
+      if (read.listed[key] !== counts[key]) refuse(`Report ${opt.report} states ${counts[key]} ${key} finding(s) but lists ${read.listed[key]} under headings like "### F-1 (${key}) title". The auditor (${agent}) makes the two agree.`);
     }
+    const said = [];
+    if (opt.verdict !== undefined && opt.verdict !== verdict) said.push(`--verdict ${opt.verdict} (the report says ${verdict})`);
+    if (opt.target !== undefined && verdict === 'upstream' && opt.target !== read.target) said.push(`--target ${opt.target} (the report says ${read.target})`);
+    for (const key of ['blocking', 'major', 'minor']) {
+      if (opt[key] !== undefined && Number(opt[key]) !== counts[key]) said.push(`--${key} ${opt[key]} (the report says ${counts[key]})`);
+    }
+    if (said.length) refuse(`The command does not match report ${opt.report}: ${said.join(', ')}. The report decides. Record the audit with --agent and --report only.`);
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after it was submitted. Run begin, then submit again, and every auditor audits again.`);
     requireSystemBase(ctx, stage.id);
     let target = null;
     let effective = verdict;
     if (verdict === 'upstream') {
-      target = requireStage(String(opt.target || ''));
+      if (!read.target) refuse(`Report ${opt.report} gives an upstream verdict without naming the stage: "Verdict: upstream (target: <stage>)".`);
+      target = requireStage(read.target);
       if (stageIndex(target.id) > stageIndex(stage.id)) refuse(`An upstream verdict names an earlier stage than "${stage.id}".`);
       // "Upstream" to the stage under audit simply means this stage must change.
       if (target.id === stage.id) { effective = 'fail'; target = null; }
     }
     const reportRel = path.relative(ctx.solutionDir, reportPath).split(path.sep).join('/');
     if (st.audits.some((a) => a.digest === digest && a.agent !== agent && a.report === reportRel)) refuse(`Report ${reportRel} already belongs to another auditor of this round. Each auditor writes its own report.`);
-    const entry = { agent, verdict: effective, ...counts, report: reportRel, summary: typeof opt.summary === 'string' ? opt.summary : '', at: now(), round: st.round, digest };
+    const entry = { agent, verdict: effective, ...counts, report: reportRel, summary: typeof opt.summary === 'string' && opt.summary.trim() ? opt.summary.trim() : (read.titles.slice(0, 3).join('; ') || (verdict === 'pass' ? 'no blocking or major finding' : 'see the report')), at: now(), round: st.round, digest };
     if (target) entry.target = target.id;
 
     if (effective === 'pass') {
@@ -873,7 +900,9 @@ const commands = {
     if (st.ready_turn !== null && turn !== null && turn <= st.ready_turn) {
       refuse(`The user has not written since the audits of "${stage.id}" passed. Present the stage to them, end your turn, and wait for their reply. Never confirm on their behalf.`);
     }
+    const quoted = requireUserWords(ctx, opt.words, st.ready_turn, `confirm "${stage.id}"`);
     st.confirmed = { by: opt.by, words: opt.words.trim(), at: now(), digest, base: st.base, round: st.round };
+    if (quoted) st.confirmed.message_turn = quoted.turn;
     let published = null;
     if (stage.id === DIRECTION_STAGE) {
       if (st.system && st.system.publish) published = publishSystem(ctx, opt.by);
@@ -1010,7 +1039,7 @@ const commands = {
     if (!lock) refuse(`${ctx.slug} has no design direction yet, so there is no version to keep.`);
     const latest = latestVersion(ctx.rootDir);
     if (systemPinHolds(ctx.rootDir, ctx.solutionDir, ctx.state)) refuse(`${ctx.slug} has nothing to decide: no published version changes what it was designed against.`);
-    requireUserWrote(ctx, latest, 'keep the older version');
+    requireUserWrote(ctx, latest, 'keep the older version', opt.words);
     ctx.state.design_system_kept = { version: latest, lock_version: lock.version ?? null, by: opt.by, words: opt.words.trim(), at: now() };
     log(ctx.state, 'kept-pin', DIRECTION_STAGE, `${opt.by}: "${opt.words.trim()}" (stays on version ${lock.version}, latest is ${latest})`);
     saveState(ctx.solutionDir, ctx.state);
@@ -1029,7 +1058,7 @@ const commands = {
     if (systemDigest(draft) !== lock.digest) refuse(`The design system copy of ${ctx.slug} has changes of its own that are not published. The design lead brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/ by hand, in the design direction.`);
     const st = state.stages[DIRECTION_STAGE];
     if (st.status === 'submitted' || st.status === 'ready') refuse(`The design direction of ${ctx.slug} is in audit or waiting for the user. Run begin first, then adopt.`);
-    requireUserWrote(ctx, latest, 'adopt it');
+    requireUserWrote(ctx, latest, 'adopt it', opt.words);
     const cmp = compareSystems(draft, versionDir(rootDir, latest));
     const words = `${opt.by}: "${opt.words.trim()}"`;
     copySystem(versionDir(rootDir, latest), draft);
@@ -1123,7 +1152,7 @@ function nextAction(ctx) {
     const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
     return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${waiting.join(', ')}.${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --verdict pass|fail|upstream [--target <stage>] --report reports/<file> --blocking N --major N --minor N --summary "..."` };
   }
-  return { ...base, action: 'confirm', audits: st.audits, instruction: `Audits passed. Present stage "${stage.id}" to the user in plain words and end your turn. After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>". If they ask for a change instead, run begin again and rework.` };
+  return { ...base, action: 'confirm', audits: st.audits, instruction: `Audits passed. Present stage "${stage.id}" to the user in plain words and end your turn. After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they ask for a change instead, run begin again and rework.` };
 }
 
 // A solution that was designed before the design direction existed already
@@ -1206,9 +1235,9 @@ const HELP = `process-factory orchestrator
   next <slug> [--json]               the one action allowed now
   begin <slug> <stage>               start or rework the current stage
   submit <slug> <stage>              hand the stage to its auditors
-  audit <slug> <stage> --agent A --verdict pass|fail|upstream [--target S]
-        --report reports/F --blocking N --major N --minor N --summary "..."
-  confirm <slug> <stage> --by NAME --words "their reply"
+  audit <slug> <stage> --agent A --report reports/F
+        (verdict, target and counts are read from the report)
+  confirm <slug> <stage> --by NAME --words "their reply, quoted word for word"
   reopen <slug> <stage> --reason "..."   change a confirmed stage; later stages run again
   verify <slug> [--stage S]          are the stages before S confirmed and unchanged?
   check <slug> [--json]              spec gap checker
