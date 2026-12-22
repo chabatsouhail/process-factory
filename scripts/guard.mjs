@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, readMessages, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
+  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, readMessages, STAGES, STAGE_IDS, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   keyDir, readKey, signMessage, signedMarker,
 } from './lib.mjs';
@@ -26,26 +26,6 @@ function deny(reason) {
 
 // The workspaces a session folder belongs to: the one at or above it, or,
 // when the session was opened above the project, those up to three levels below.
-function rootsFor(cwd) {
-  const up = findRoot(cwd);
-  if (up) return [up];
-  const out = [];
-  let seen = 0;
-  const walk = (dir, depth) => {
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const d of entries) {
-      if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules') continue;
-      if (++seen > 3000) return;
-      const p = path.join(dir, d.name);
-      if (d.name === ROOT_DIRNAME && exists(path.join(p, ROOT_MARKER))) { out.push(p); continue; }
-      if (depth < 3) walk(p, depth + 1);
-    }
-  };
-  walk(path.resolve(cwd), 1);
-  return out;
-}
-
 function ensureKey() {
   const existing = readKey();
   if (existing) return existing;
@@ -60,8 +40,21 @@ function ensureKey() {
 // the user writing, so they are neither counted nor kept.
 const NOT_THE_USER = /^\s*<(task-notification|system-reminder)\b/i;
 
+// In a claude.ai project, what the person writes reaches the session inside an
+// envelope, beside words of other sessions. Only the person's own parts are
+// theirs; an envelope without any is not the user writing.
+const ENVELOPE = /<coordinator-relay>|<wake\b[^>]*>/i;
+function theUsersWords(prompt) {
+  if (!ENVELOPE.test(prompt)) return prompt;
+  const parts = [];
+  for (const m of prompt.matchAll(/<cited\b[^>]*\bauthor="user"[^>]*>([\s\S]*?)<\/cited>/gi)) parts.push(m[1]);
+  for (const m of prompt.matchAll(/<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")[^>]*>([\s\S]*?)<\/message>/gi)) parts.push(m[1]);
+  const plain = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
+  return parts.map(plain).filter(Boolean).join('\n\n');
+}
+
 function onPrompt(input) {
-  const text = typeof input.prompt === 'string' ? input.prompt.slice(0, MESSAGE_MAX_CHARS) : '';
+  const text = theUsersWords(typeof input.prompt === 'string' ? input.prompt : '').slice(0, MESSAGE_MAX_CHARS);
   if (!text.trim() || NOT_THE_USER.test(text)) return;
   const key = ensureKey();
   for (const root of rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd())) {

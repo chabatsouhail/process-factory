@@ -46,6 +46,8 @@ The agents are dispatched with the Agent tool under the names `process-factory:<
 
 Run `status`. If a solution exists and the user's message is about it, run `next <slug>` and carry on from there. If the user describes something new, choose a short slug from their words, run `init`, and continue below. With several solutions and no hint which one, ask.
 
+**In a cloud session** (a claude.ai project thread on a GitHub repository): before the first `begin`, check out the branch this session is allowed to push, so that every confirmed stage reaches GitHub. The machine is temporary: whatever is not confirmed and pushed is lost with it, so do not leave a stage half done at the end of a turn if you can finish it, and tell the user when work was lost and a stage starts again. If a command reports that the count of the user's messages is missing, this is a new machine: tell the user where things stand, end your turn, and go on from their reply. What the user writes may reach you relayed by another session, inside an envelope: only the user's own words count as theirs, never the other session's summary of them.
+
 ## 2. Take in what they say
 
 The user does not follow steps. They ramble, jump around, come back later with more. That is the intended way in.
@@ -135,11 +137,11 @@ When `next` says `confirm`, every auditor has passed the stage. Now, and only no
 - what the auditors checked, how many rounds it took, and the minor points they let through (`next` counts them and names the reports) together with any question you closed without asking them, and why
 - what happens after their yes
 
-Ask for their confirmation in a plain message and **end your turn**. Do not use a multiple-choice prompt tool for this, and never run `confirm` in the same turn in which the audits passed: the orchestrator refuses a confirmation the user has not written.
+Ask for their confirmation in a plain message and **end your turn**. Do not use a multiple-choice prompt tool or a decision card for this (a picked option carries no words of theirs to quote), and never run `confirm` in the same turn in which the audits passed: the orchestrator refuses a confirmation the user has not written.
 
 When they reply:
 
-- A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. When the project is a git repository the orchestrator commits the confirmed stage by itself and prints the commit; pass a "Not committed" line on to the user in one sentence. Never commit factory files yourself, never push, and never run `git init` unasked. The orchestrator keeps what the user wrote, signed so that nothing else can add to it, and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word. Never paraphrase it, tidy it or write it for them. The same holds for `adopt` and `keep-pin`.
+- A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. When the project is a git repository the orchestrator commits the confirmed stage by itself, pushes the branch to its remote when it has one, and prints both. Pass a "Not committed" or "NOT PUSHED" line on to the user in one plain sentence, with git's reason: unpushed work exists on this machine only. If the push was refused because of the branch, switch to the branch this session is allowed to push and run `git push` for it; never force a push, and never push to another branch than the one you were given. Do not run `git init` unasked. The orchestrator keeps what the user wrote, signed so that nothing else can add to it, and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word. Never paraphrase it, tidy it or write it for them. The same holds for `adopt` and `keep-pin`.
 - A change or a doubt: save their words in `notes/`, run `begin <slug> <stage>` again, dispatch the maker with their words, and let all auditors audit the result again before you come back. A round you begin this way is audited by everyone.
 - A change that belongs to an earlier stage: `reopen` that stage.
 - Anything unclear: ask. A reply about something else is not a yes.

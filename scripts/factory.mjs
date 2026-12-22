@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, stageIndex, sha256, readJson, writeJson, exists,
-  findRoot, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
+  findRoot, rootsFor, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
   chainOf, stageValidity, firstOpenStage, readTurn, readMessages, findQuoted, readAuditReport, isInside, SKIP_DIRS,
   DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, VISUAL_STAGE, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_PARTS, PART_NAMES, partOfStage,
   MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, partDir, partDigest, digestPaths,
@@ -41,8 +41,17 @@ function parseArgs(argv) {
 
 const now = () => new Date().toISOString();
 
+// The workspace a command works on: named with --root, at or above the current
+// folder, or the only one below it (a session opened above the project).
+function workspaceRoot(opt) {
+  if (opt.root) return path.resolve(opt.root);
+  const found = rootsFor(process.cwd());
+  if (found.length > 1) refuse(`Several factory workspaces lie below ${process.cwd()}: ${found.join(', ')}. Run the command from inside the project you mean.`);
+  return found[0] || null;
+}
+
 function context(opt, slug, { mustExist = true } = {}) {
-  const rootDir = opt.root ? path.resolve(opt.root) : findRoot(process.cwd());
+  const rootDir = workspaceRoot(opt);
   if (!rootDir || !exists(path.join(rootDir, ROOT_MARKER))) {
     if (mustExist) refuse(`No factory workspace found from ${process.cwd()}. Run "init <slug> --name <name>" in the project folder first.`);
     return { rootDir: rootDir || path.join(process.cwd(), ROOT_DIRNAME) };
@@ -183,10 +192,42 @@ function lockedFiles(rootDir, solutionDir, stageId) {
   return { base: art.base, files: out };
 }
 
+// Where a new workspace goes: the current folder, unless that folder is not in a
+// git repository and holds exactly one (a cloud session starts one folder above
+// the repository it works on).
+function projectFolder(cwd) {
+  if (spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, encoding: 'utf8' }).status === 0) return cwd;
+  let repos = [];
+  try { repos = fs.readdirSync(cwd, { withFileTypes: true }).filter((d) => d.isDirectory() && exists(path.join(cwd, d.name, '.git'))).map((d) => path.join(cwd, d.name)); } catch { /* unreadable: stay here */ }
+  return repos.length === 1 ? repos[0] : cwd;
+}
+
+// After the commit, the branch is pushed to its remote, when it has one, so that
+// the confirmed work is on the server and another machine can go on from it.
+// Never forced. A push that fails changes nothing about the confirmation.
+function pushConfirmed(git) {
+  if (/^(off|0|false|no)$/i.test(process.env.PROCESS_FACTORY_PUSH || '')) return '';
+  const branch = String(git(['symbolic-ref', '--short', '-q', 'HEAD']).stdout || '').trim();
+  const remotes = String(git(['remote']).stdout || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  if (!remotes.length) return ' Not pushed: this repository has no remote.';
+  if (!branch) return ' Not pushed: no branch is checked out. Push it yourself.';
+  const set = String(git(['config', '--get', `branch.${branch}.remote`]).stdout || '').trim();
+  const remote = remotes.includes(set) ? set : remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : null;
+  if (!remote) return ' Not pushed: the repository has several remotes and none is set for this branch. Push it yourself.';
+  let r;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    r = git(['push', '-q', '-u', remote, `HEAD:refs/heads/${branch}`]);
+    if (r.status === 0) return ` Pushed to ${remote}, branch ${branch}.`;
+    if (!/timed? ?out|could not resolve|connection|network|503|502|504/i.test(String(r.stderr || ''))) break;
+  }
+  const why = String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n').filter((l) => !/^(To |hint:|remote:\s*$)/.test(l))[0] || 'no reason given';
+  return ` NOT PUSHED to ${remote}, branch ${branch}: ${why.slice(0, 240)}. The commit is in this copy only, and is lost if this machine is. Tell the user, and push it once the cause is settled: the next confirmation tries again.`;
+}
+
 // A confirmed stage is committed to the project's git repository, when there is
 // one: the files of the solution, the shared design system, and at the build the
 // files the build lock covers (never a local settings file, a log or a database).
-// The commit holds only those paths, is never pushed, and never stops a
+// The commit holds only those paths, is then pushed, and never stops a
 // confirmation: when it cannot be made, the reason is returned as a note.
 function commitConfirmed(ctx, stage, by) {
   if (/^(off|0|false|no)$/i.test(process.env.PROCESS_FACTORY_COMMIT || '')) return null;
@@ -195,7 +236,7 @@ function commitConfirmed(ctx, stage, by) {
   const top = git(['rev-parse', '--show-toplevel']);
   if (top.error || top.status !== 0) return 'Not committed: this project is not a git repository. After "git init", every confirmed stage is committed by itself.';
   const rel = (abs) => path.relative(project, abs).split(path.sep).join('/');
-  const whole = [ctx.solutionDir, path.join(ctx.rootDir, 'design-system'), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore')].filter(exists).map(rel);
+  const whole = [ctx.solutionDir, path.join(ctx.rootDir, 'design-system'), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, ROOT_MARKER)].filter(exists).map(rel);
   const fail = (r) => `Not committed: git refused (${String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n')[0].slice(0, 200)}). The confirmation stands. Commit the project yourself.`;
   let r = git(['add', '-A', '--', ...whole]);
   if (r.status !== 0) return fail(r);
@@ -221,12 +262,12 @@ function commitConfirmed(ctx, stage, by) {
       }
     }
   }
-  if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return null;
+  if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return (pushConfirmed(git).trim() || null);
   const title = `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${by}`.replace(/\s+/g, ' ');
   r = git(['commit', '-q', '-m', title, '-m', `Committed by the process factory when the stage was confirmed (solution "${ctx.slug}", round ${ctx.state.stages[stage.id].round}).`, '--', ...paths]);
   if (r.status !== 0) return fail(r);
   const sha = git(['rev-parse', '--short', 'HEAD']);
-  return `Committed to git as ${String(sha.stdout || '').trim()}: "${title}". Nothing is pushed.`;
+  return `Committed to git as ${String(sha.stdout || '').trim()}: "${title}".${pushConfirmed(git)}`;
 }
 
 const lockDir = (solutionDir, stageId) => path.join(solutionDir, LOCKS_DIRNAME, stageId);
@@ -1034,8 +1075,7 @@ const commands = {
   init({ pos, opt }) {
     const slug = pos[0];
     if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse('Usage: init <slug> --name "Solution name". The slug uses lowercase letters, digits and hyphens.');
-    const found = opt.root ? path.resolve(opt.root) : findRoot(process.cwd());
-    const rootDir = found || path.join(process.cwd(), ROOT_DIRNAME);
+    const rootDir = workspaceRoot(opt) || path.join(projectFolder(process.cwd()), ROOT_DIRNAME);
     fs.mkdirSync(rootDir, { recursive: true });
     const marker = path.join(rootDir, ROOT_MARKER);
     if (!exists(marker)) fs.writeFileSync(marker, 'process-factory workspace. Do not delete.\n');
@@ -1802,7 +1842,7 @@ try {
     const args = parseArgs(rest);
     // One command at a time changes a workspace, so that two commands run at
     // the same moment (four audits recorded together) cannot lose each other's work.
-    const lockRoot = args.opt.root ? path.resolve(args.opt.root) : findRoot(process.cwd());
+    const lockRoot = args.opt.root ? path.resolve(args.opt.root) : (rootsFor(process.cwd()).length === 1 ? rootsFor(process.cwd())[0] : null);
     if (lockRoot && exists(path.join(lockRoot, ROOT_MARKER))) {
       const release = acquireLock(lockRoot);
       if (!release) refuse(`Another orchestrator command has been running in this workspace for a while (${ROOT_DIRNAME}/.lock). Run this command again in a moment.`);
