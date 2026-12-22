@@ -246,6 +246,29 @@ export function findRoot(start) {
   }
 }
 
+// The workspaces a session in this folder works on: the one at or above it, or
+// else those up to three folders below it (a session opened above the project,
+// as a cloud session is).
+export function rootsFor(cwd) {
+  const up = findRoot(cwd);
+  if (up) return [up];
+  const out = [];
+  let seen = 0;
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const d of entries) {
+      if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules') continue;
+      if (++seen > 3000) return;
+      const p = path.join(dir, d.name);
+      if (d.name === ROOT_DIRNAME && exists(path.join(p, ROOT_MARKER))) { out.push(p); continue; }
+      if (depth < 3) walk(p, depth + 1);
+    }
+  };
+  walk(path.resolve(cwd), 1);
+  return out;
+}
+
 export function listFiles(target, { topOnly = false } = {}) {
   // Returns sorted absolute paths of all files under target (file or directory).
   // With topOnly (the code and test paths of a build), a folder named vendor,
