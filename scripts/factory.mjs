@@ -4,6 +4,7 @@
 // what may happen next. No dependencies beyond Node itself.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
@@ -180,6 +181,45 @@ function lockedFiles(rootDir, solutionDir, stageId) {
     }
   }
   return { base: art.base, files: out };
+}
+
+// A confirmed stage is committed to the project's git repository, when there is
+// one: the files of the solution, the shared design system, and at the build the
+// files the build lock covers (never a local settings file, a log or a database).
+// The commit holds only those paths, is never pushed, and never stops a
+// confirmation: when it cannot be made, the reason is returned as a note.
+function commitConfirmed(ctx, stage, by) {
+  if (/^(off|0|false|no)$/i.test(process.env.PROCESS_FACTORY_COMMIT || '')) return null;
+  const project = path.dirname(ctx.rootDir);
+  const git = (args, input) => spawnSync('git', args, { cwd: project, input, encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
+  const top = git(['rev-parse', '--show-toplevel']);
+  if (top.error || top.status !== 0) return 'Not committed: this project is not a git repository. After "git init", every confirmed stage is committed by itself.';
+  const rel = (abs) => path.relative(project, abs).split(path.sep).join('/');
+  const whole = [ctx.solutionDir, path.join(ctx.rootDir, 'design-system'), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore')].filter(exists).map(rel);
+  const fail = (r) => `Not committed: git refused (${String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n')[0].slice(0, 200)}). The confirmation stands. Commit the project yourself.`;
+  let r = git(['add', '-A', '--', ...whole]);
+  if (r.status !== 0) return fail(r);
+  const paths = [...whole];
+  if (stage.id === 'build') {
+    const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
+    const dirs = art.rels.map((x) => rel(path.resolve(art.base, x))).filter((x) => x && !x.startsWith('..') && exists(path.join(project, x)));
+    let files = [...lockedFiles(ctx.rootDir, ctx.solutionDir, 'build').files.values()].map(rel).filter((x) => !x.startsWith('..'));
+    if (dirs.length && files.length) {
+      const ignored = git(['check-ignore', '-z', '--stdin'], files.join('\0'));
+      const skip = new Set(String(ignored.stdout || '').split('\0').filter(Boolean));
+      files = files.filter((f) => !skip.has(f));
+      r = git(['add', '-u', '--', ...dirs]);
+      if (r.status === 0 && files.length) r = git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], files.join('\0'));
+      if (r.status !== 0) return fail(r);
+      paths.push(...dirs);
+    }
+  }
+  if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return null;
+  const title = `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${by}`.replace(/\s+/g, ' ');
+  r = git(['commit', '-q', '-m', title, '-m', `Committed by the process factory when the stage was confirmed (solution "${ctx.slug}", round ${ctx.state.stages[stage.id].round}).`, '--', ...paths]);
+  if (r.status !== 0) return fail(r);
+  const sha = git(['rev-parse', '--short', 'HEAD']);
+  return `Committed to git as ${String(sha.stdout || '').trim()}: "${title}". Nothing is pushed.`;
 }
 
 const lockDir = (solutionDir, stageId) => path.join(solutionDir, LOCKS_DIRNAME, stageId);
@@ -1004,7 +1044,7 @@ const commands = {
     writeJson(path.join(solutionDir, 'spec.json'), emptySpec(name, slug));
     // The record of the user's messages and the counter are this machine's, not the project's.
     const ignore = path.join(rootDir, '.gitignore');
-    if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\n');
+    if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\nstate.json.bak\n');
     const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])), history: [], accepted_words: [], questions: [] };
     log(state, 'created', 'spec', name);
     saveState(solutionDir, state);
@@ -1282,8 +1322,10 @@ const commands = {
       const spec = loadSpec(ctx.solutionDir);
       fs.writeFileSync(path.join(ctx.solutionDir, 'spec.md'), renderSpec(spec, `Confirmed by ${opt.by} on ${st.confirmed.at.slice(0, 10)}. Locked at ${digest.slice(0, 12)}.`));
     }
+    const committed = commitConfirmed(ctx, stage, opt.by);
     const upcoming = STAGES[stageIndex(stage.id) + 1];
     console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' (Turn guard inactive: hooks are not running here.)' : ''}`);
+    if (committed) console.log(committed);
     console.log(upcoming ? `Next: begin ${ctx.slug} ${upcoming.id}` : 'Every stage is confirmed. The product is ready to deploy. Going live, from the go-live checklist in the rollout plan, is the user\'s step.');
   },
 
