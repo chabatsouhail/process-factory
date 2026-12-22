@@ -24,7 +24,7 @@ Then tell the user, in this order and in plain words:
 2. **Where the solution is**: the current stage, its round, and whether a maker is working or auditors are checking.
 3. **What is confirmed**, one line per stage, with the date.
 4. **What came back**, if a stage failed or an upstream stage was reopened: the reason in one or two sentences, taken from the audit reports under `reports/<stage>/`.
-5. **Open domain questions and unconfirmed assumptions**, from `check` and from the latest reports, brand questions from the design lead included.
+5. **Open domain questions and unconfirmed assumptions**, from `questions <slug>` (the register of what agents asked, with what is still open) and from `check`, brand questions from the design lead included.
 6. **The design system**, when it matters: which version this solution is designed against for its rules and for its look, from `system`, whether a newer version only adds to it (nothing to do) or changes it (the user decides to adopt or keep), and whether this solution's own design direction or visual design system stage will publish a new version when confirmed.
 
 Keep it short. Use the user's words for things, not ids. Offer the report files by name if they want detail, and say that `/process-factory:start` carries the work on.

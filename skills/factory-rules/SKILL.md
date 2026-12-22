@@ -35,7 +35,7 @@ What each stage must produce is in [reference/stages.md](reference/stages.md). H
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" <command>
 ```
 
-Only the lead conversation runs `begin`, `submit`, `audit`, `confirm`, `reopen`, `adopt` and `keep-pin`. Agents never run them and never edit `state.json`. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `system`, `stages`. The spec writer may run `render`. The solution designer (at the prototype) and the builder run `generate`, which writes the design tokens and the message wording into their work.
+Only the lead conversation runs `begin`, `submit`, `audit`, `confirm`, `reopen`, `adopt`, `keep-pin`, `answer` and `restore`. Agents never run them and never edit `state.json`. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `system`, `stages`. The spec writer may run `render`. The solution designer (at the prototype) and the builder run `generate`, which writes the design tokens and the message wording into their work.
 
 Every agent starts with:
 
@@ -79,6 +79,7 @@ factory/
     rollout/rollout-plan.md, hypercare.md, full-deployment.md
     rollout/guides/          one operator guide per human actor
     reports/<stage>/         maker notes and audit reports, one file per agent per round
+    locks/                   the orchestrator's copy of every confirmed stage. Hands off.
     state.json               the orchestrator's own record. Hands off.
 ```
 
@@ -92,7 +93,7 @@ Read the product goal in `spec.json` before anything else and hold your work aga
 
 1. Do not decide it yourself, and do not fall back on what is common practice.
 2. Carry on with everything that does not depend on it.
-3. Report it under "Domain questions" in your report, in plain words the user can answer, with what depends on the answer.
+3. Report it under "Domain questions" in your report, in plain words the user can answer, with what depends on the answer. Use exactly that heading (`## Domain questions`), and write "None." under it when you have none: the orchestrator keeps every question in a register and the stage is not confirmed until the user has answered each one.
 
 The lead conversation puts the question to the user. An answer that adds to or changes the domain model reopens the spec.
 

@@ -8,7 +8,8 @@ An audit is the last check before the user sees a stage. The user reads a summar
 - **Evidence or it did not happen.** Every criterion you pass names where you saw it: a file, a screen, a line, an id. A criterion you could not verify is a finding.
 - **Check everything, not a sample.** If the spec has fourteen rules, you check fourteen rules.
 - **Run what can be run.** Open the screens, execute the tests, run the gap checker and the trace. Do not reason about what the result would be.
-- **Read-only.** You never fix what you find. You never edit artifacts, the spec or the state. You write one report. The tester alone also writes tests, in its own `spec-tests/` folder.
+- **Read-only.** You never fix what you find. You never edit artifacts, the spec or the state. You write one report. The tester alone also writes tests, in its own `spec-tests/` folder, and the proof of its run.
+- **One report per round.** Your first report of a round stands. The orchestrator refuses a second one, so finish checking before you write the verdict.
 - **Default to fail.** Doubt is a finding. A pass means you would put your name on this going to real operators.
 
 ## Severity

@@ -1,0 +1,227 @@
+// Helpers shared by the tests of the orchestrator and the hook guard.
+// No dependencies beyond Node itself (18 or later).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FACTORY = path.join(PLUGIN, 'scripts', 'factory.mjs');
+const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
+const EXAMPLE_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-spec.json');
+
+function workspace() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-test-'));
+  // The key that signs the user's messages lives outside the project.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-'));
+  const env = { ...process.env, PROCESS_FACTORY_HOME: home };
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [FACTORY, ...args], { cwd: dir, encoding: 'utf8', env });
+    return { ok: r.status === 0, out: r.stdout + r.stderr };
+  };
+  const must = (...args) => {
+    const r = run(...args);
+    assert.ok(r.ok, `factory ${args.join(' ')} failed:\n${r.out}`);
+    return r.out;
+  };
+  const guard = (mode, input) => {
+    const r = spawnSync(process.execPath, [GUARD, mode], { cwd: dir, input: JSON.stringify({ cwd: dir, ...input }), encoding: 'utf8', env });
+    return r.stdout;
+  };
+  // The user writes a message.
+  const say = (prompt) => guard('prompt', { prompt });
+  const root = path.join(dir, 'factory');
+  const write = (rel, content) => {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+  };
+  const read = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
+  const project = (rel, content) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
+  return { dir, root, home, env, run, must, guard, say, write, read, project };
+}
+
+const FILLER = 'Every criterion of the checklist was checked against the files with evidence. '.repeat(4);
+const REPORT = (stage, agent, verdict = 'pass') => (verdict === 'pass'
+  ? `# ${stage} audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n`
+  : `# ${stage} audit by ${agent}, round 1\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n`);
+
+// Records one auditor's audit. The verdict and counts are in the report.
+function record(ws, slug, stage, agent, verdict = 'pass') {
+  ws.write(`${slug}/reports/${stage}/${agent}-r1.md`, REPORT(stage, agent, verdict));
+  return ws.must('audit', slug, stage, '--agent', agent, '--report', `reports/${stage}/${agent}-r1.md`);
+}
+
+// Passes every auditor of the current round and records the user's yes.
+function passAndConfirm(ws, slug, stage) {
+  const next = JSON.parse(ws.must('next', slug, '--json'));
+  assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`);
+  for (const agent of next.waiting) record(ws, slug, stage, agent);
+  ws.guard('prompt', { prompt: 'I looked at it. Yes, confirmed.' }); // the user writes
+  return ws.must('confirm', slug, stage, '--by', 'Tester', '--words', 'Yes, confirmed.');
+}
+
+function confirmSpec(ws, slug) {
+  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, slug, 'spec.json'));
+  // The confirmations the example spec records are words the user wrote.
+  const spec = JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
+  ws.say(spec.goal.confirmed_words);
+  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
+  ws.must('begin', slug, 'spec');
+  ws.must('submit', slug, 'spec');
+  passAndConfirm(ws, slug, 'spec');
+}
+
+const SYS = (slug) => `${slug}/design/direction/system`;
+const LOOK = (slug) => `${slug}/design/visual/system`;
+const changelog = (slug, version) => [{ version, solution: slug, summary: `version ${version}` }];
+
+// Writes the rules of the design system into the solution's own copy.
+// The brand facts the user gave, in the profile.
+function setProfile(ws) {
+  const file = path.join(ws.root, 'profile.md');
+  const text = fs.readFileSync(file, 'utf8')
+    .replace('Name as shown to users: open', 'Name as shown to users: Demo')
+    .replace('Logo (file path): open', 'Logo (file path): none')
+    .replace('Colours: open', 'Colours: blue and white');
+  fs.writeFileSync(file, text);
+}
+
+function writeRules(ws, slug, version = 1, { patterns } = {}) {
+  setProfile(ws);
+  ws.say('Yes, plain and direct is right.');
+  ws.write(`${SYS(slug)}/system.json`, {
+    version,
+    brand: {
+      name: { value: 'Demo', source: 'profile.md' },
+      tone: { value: 'plain and direct', source: 'assumption', confirmed_words: 'Yes, plain and direct is right.' },
+    },
+    interface_languages: ['en'],
+    changelog: changelog(slug, version),
+  });
+  ws.write(`${SYS(slug)}/patterns.md`, patterns || '# Patterns\n\n## Refused action\nSay what happened, then what to do.\n');
+  ws.write(`${SYS(slug)}/content-guide.md`, '# Content guide\n\n## Voice\nPlain and direct.\n');
+}
+
+// Writes the look of the design system into the solution's own copy.
+function writeLook(ws, slug, version = 2, { tokens, components } = {}) {
+  setProfile(ws);
+  ws.say('Yes, the default typeface is fine.');
+  ws.write(`${LOOK(slug)}/look.json`, {
+    version,
+    brand: {
+      logo: { value: 'none', source: 'profile.md' },
+      colours: { value: 'blue and white', source: 'profile.md' },
+      typefaces: { value: 'system default', source: 'assumption', confirmed_words: 'Yes, the default typeface is fine.' },
+    },
+    changelog: changelog(slug, version),
+  });
+  ws.write(`${LOOK(slug)}/tokens.json`, tokens || { color: { primary: '#1d4ed8' }, space: { 1: '4px' } });
+  ws.write(`${LOOK(slug)}/components.md`, components || '# Components\n\n## Button\nThe one way to act.\n');
+  ws.write(`${LOOK(slug)}/preview/index.html`, '<!doctype html><title>preview</title>');
+}
+
+const ALL_COVERS = [['R-01'], ['R-02'], ['R-03'], ['R-04'], ['R-05'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']];
+const msgId = (i) => `MSG-${String(i + 1).padStart(2, '0')}`;
+
+function writeDirection(ws, slug, { messages } = {}) {
+  for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
+  ws.write(`${slug}/design/direction/messages.json`, {
+    languages: ['en'],
+    messages: (messages || ALL_COVERS).map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })),
+  });
+}
+
+// Takes a solution with a confirmed spec through a confirmed design direction.
+// With a version, it writes rules of its own; without, it keeps what begin put there.
+function confirmDirection(ws, slug, version, extra) {
+  ws.must('begin', slug, 'design-direction');
+  if (version) writeRules(ws, slug, version, extra);
+  writeDirection(ws, slug);
+  ws.must('submit', slug, 'design-direction');
+  return passAndConfirm(ws, slug, 'design-direction');
+}
+
+// Takes a solution with confirmed wireframes through a confirmed visual design system.
+function confirmVisual(ws, slug, version, extra) {
+  ws.must('begin', slug, 'visual-system');
+  if (version) writeLook(ws, slug, version, extra);
+  ws.write(`${slug}/design/visual/visual.md`, '# Visual direction\n\n| Component | Used on |\n| --- | --- |\n| Button | every screen |\n');
+  ws.must('submit', slug, 'visual-system');
+  return passAndConfirm(ws, slug, 'visual-system');
+}
+
+function confirmTasks(ws, slug) {
+  ws.must('begin', slug, 'tasks');
+  ws.write(`${slug}/design/tasks.md`, '# Tasks\n');
+  ws.write(`${slug}/design/information-architecture.md`, '# IA\n');
+  ws.must('submit', slug, 'tasks');
+  passAndConfirm(ws, slug, 'tasks');
+}
+
+function writeTexts(ws, slug, n = ALL_COVERS.length) {
+  ws.write(`${slug}/design/wireframes/messages.json`, { messages: Object.fromEntries(Array.from({ length: n }, (_, i) => [msgId(i), { en: `Wording of ${msgId(i)}.` }])) });
+}
+
+function confirmWireframes(ws, slug) {
+  ws.must('begin', slug, 'wireframes');
+  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');
+  writeTexts(ws, slug);
+  ws.must('submit', slug, 'wireframes');
+  passAndConfirm(ws, slug, 'wireframes');
+}
+
+const nextOf = (ws, slug) => JSON.parse(ws.must('next', slug, '--json'));
+const denied = (out) => /"permissionDecision":"deny"/.test(out);
+
+
+// Takes a new solution to a build in progress, with a build plan that covers the whole spec.
+function toBuild(ws, slug = 'demo', planExtra = {}) {
+  ws.must('init', slug, '--name', 'Demo');
+  confirmSpec(ws, slug);
+  confirmDirection(ws, slug, 1);
+  confirmTasks(ws, slug);
+  confirmWireframes(ws, slug);
+  confirmVisual(ws, slug, 2);
+  ws.must('begin', slug, 'prototype');
+  ws.write(`${slug}/design/prototype/index.html`, '<!doctype html><title>prototype</title>');
+  ws.write(`${slug}/design/usability-test.md`, '# Test\n');
+  ws.must('generate', slug);
+  ws.must('submit', slug, 'prototype');
+  passAndConfirm(ws, slug, 'prototype');
+  ws.must('begin', slug, 'architecture');
+  ws.write(`${slug}/architecture/architecture.md`, '# Architecture\n');
+  ws.write(`${slug}/architecture/data-model.md`, '# Data\n');
+  const spec = ws.read(`${slug}/spec.json`);
+  const ids = [];
+  for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
+  for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
+  for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
+  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...planExtra });
+  ws.must('submit', slug, 'architecture');
+  passAndConfirm(ws, slug, 'architecture');
+  ws.must('begin', slug, 'build');
+  return ids;
+}
+
+// Writes a build that names every id in a source file and in a test, with the tester's proof.
+function writeBuild(ws, slug, ids) {
+  const all = [...ids, ...ALL_COVERS.map((_, i) => msgId(i))];
+  ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
+  ws.project('app/main.js', all.map((id) => `// ${id}`).join('\n') + '\n');
+  ws.project('tests/main.test.js', all.map((id) => `// ${id}`).join('\n') + '\n');
+  ws.must('generate', slug);
+}
+
+function writeProof(ws, slug, ids, extra = {}) {
+  ws.project('tests/spec-tests/spec.test.js', ids.map((id) => `test('${id} holds', () => {});`).join('\n') + '\n');
+  ws.write(`${slug}/reports/build/proof.json`, { command: 'npm test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: 'tests/spec-tests/spec.test.js', test: `${id} holds` })), ...extra });
+}
+
+export {
+  PLUGIN, FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
+  workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
+  confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
+};

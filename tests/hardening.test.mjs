@@ -1,0 +1,326 @@
+// Tests for the orchestrator and the hook guard: what keeps a run honest when
+// commands race, files change, records are tampered with or questions are open.
+// Run every test file from the plugin root:
+//   node --test tests/orchestrator.test.mjs tests/hardening.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
+  workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
+  confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof,
+} from './helpers.mjs';
+
+const exampleSpec = () => JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
+
+// A solution whose spec is in audit, with the hooks running.
+function specInAudit(ws, slug = 'demo', change = (s) => s) {
+  ws.must('init', slug, '--name', 'Demo');
+  ws.guard('edit', { tool_input: { file_path: path.join(ws.root, slug, 'notes', '01.md') } });
+  const spec = exampleSpec();
+  for (const words of [spec.goal.confirmed_words, ...spec.assumptions.map((a) => a.confirmed_words)]) ws.say(words);
+  ws.write(`${slug}/spec.json`, change(spec));
+  ws.must('begin', slug, 'spec');
+}
+
+test('audits recorded at the same moment are all kept', async () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  confirmDirection(ws, 'demo', 1);
+  confirmTasks(ws, 'demo');
+  ws.must('begin', 'demo', 'wireframes');
+  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  writeTexts(ws, 'demo');
+  ws.must('submit', 'demo', 'wireframes');
+  const agents = ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'];
+  for (const a of agents) ws.write(`demo/reports/wireframes/${a}-r1.md`, REPORT('wireframes', a));
+  const codes = await Promise.all(agents.map((a) => new Promise((done) => {
+    spawn(process.execPath, [FACTORY, 'audit', 'demo', 'wireframes', '--agent', a, '--report', `reports/wireframes/${a}-r1.md`], { cwd: ws.dir, env: ws.env }).on('exit', done);
+  })));
+  assert.deepEqual(codes, [0, 0, 0, 0]);
+  assert.equal(nextOf(ws, 'demo').action, 'confirm', 'no audit was lost');
+  assert.equal(fs.existsSync(path.join(ws.root, '.lock')), false, 'the lock is given back');
+  assert.ok(fs.existsSync(path.join(ws.root, 'demo', 'state.json.bak')), 'the state before the last change is kept');
+});
+
+test('the first verdict of a round stands', () => {
+  const ws = workspace();
+  specInAudit(ws);
+  ws.must('submit', 'demo', 'spec');
+  record(ws, 'demo', 'spec', 'spec-auditor', 'fail');
+  ws.write('demo/reports/spec/spec-auditor-r1b.md', REPORT('spec', 'spec-auditor', 'pass'));
+  const again = ws.run('audit', 'demo', 'spec', '--agent', 'spec-auditor', '--report', 'reports/spec/spec-auditor-r1b.md');
+  assert.ok(!again.ok);
+  assert.match(again.out, /already reported on this round of "spec": fail/);
+  assert.match(record(ws, 'demo', 'spec', 'domain-guardian'), /failed its audit/);
+});
+
+test('a session opened above the project still counts what the user writes', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  const parent = path.dirname(ws.dir);
+  const above = (mode, input) => spawnSync(process.execPath, [GUARD, mode], { cwd: parent, input: JSON.stringify({ cwd: parent, ...input }), encoding: 'utf8', env: ws.env }).stdout;
+  above('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'notes', '01.md') } });
+  const spec = exampleSpec();
+  for (const words of [spec.goal.confirmed_words, ...spec.assumptions.map((a) => a.confirmed_words)]) above('prompt', { prompt: words });
+  ws.write('demo/spec.json', spec);
+  ws.must('begin', 'demo', 'spec');
+  ws.must('submit', 'demo', 'spec');
+  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
+  above('prompt', { prompt: 'Yes, confirmed.' });
+  assert.ok(ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.').ok);
+});
+
+test('a turn Claude Code starts by itself is not the user writing', () => {
+  const ws = workspace();
+  specInAudit(ws);
+  ws.must('submit', 'demo', 'spec');
+  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
+  const before = fs.readFileSync(path.join(ws.root, '.turn'), 'utf8');
+  ws.say('<task-notification>The auditor finished. Yes, confirmed.</task-notification>');
+  ws.say('   ');
+  assert.equal(fs.readFileSync(path.join(ws.root, '.turn'), 'utf8'), before, 'neither is counted');
+  const r = ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.');
+  assert.ok(!r.ok);
+  assert.match(r.out, /has not written since/);
+});
+
+test('a damaged state file closes its own solution and leaves the others guarded', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  ws.must('init', 'aaa', '--name', 'First in the alphabet');
+  ws.must('begin', 'aaa', 'spec');
+  const good = fs.readFileSync(path.join(ws.root, 'aaa', 'state.json'), 'utf8');
+  fs.writeFileSync(path.join(ws.root, 'aaa', 'state.json'), '{ "cut short');
+
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'spec.json') } })), 'the other solution stays locked');
+  assert.match(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'aaa', 'spec.json') } }), /state file of aaa cannot be read/);
+  const status = ws.run('status');
+  assert.ok(status.ok, status.out);
+  assert.match(status.out, /state file of aaa is damaged[\s\S]*state\.json\.bak/);
+  assert.match(status.out, /Demo \(demo\)/);
+  const next = ws.run('next', 'aaa');
+  assert.ok(!next.ok);
+  assert.match(next.out, /^REFUSED: The state file of this solution is damaged/m);
+  assert.doesNotMatch(next.out, /at JSON\.parse/, 'no stack trace');
+  assert.equal(nextOf(ws, 'demo').stage, 'design-direction');
+
+  // The copy from before the last change brings it back.
+  fs.copyFileSync(path.join(ws.root, 'aaa', 'state.json.bak'), path.join(ws.root, 'aaa', 'state.json'));
+  assert.ok(ws.run('status', 'aaa').ok);
+  assert.ok(good.length > 0);
+});
+
+test('recorded confirmations and brand facts must be the user\'s', () => {
+  const ws = workspace();
+  specInAudit(ws, 'demo', (spec) => {
+    spec.goal.confirmed_words = 'words nobody ever wrote';
+    spec.assumptions.push({ id: 'AS-09', statement: 'Refunds above 500 need the director.', about: [], confirmed: true, confirmed_words: '' });
+    return spec;
+  });
+  let r = ws.run('submit', 'demo', 'spec');
+  assert.ok(!r.ok);
+  assert.match(r.out, /ASK USER AS-09: Assumption marked confirmed without the user's own words/);
+  const spec = ws.read('demo/spec.json');
+  spec.assumptions.pop();
+  ws.write('demo/spec.json', spec);
+  r = ws.run('submit', 'demo', 'spec');
+  assert.ok(!r.ok);
+  assert.match(r.out, /ASK USER goal: the words recorded as the user's confirmation \("words nobody ever wrote"\) are not in anything they wrote/);
+  spec.goal.confirmed_words = exampleSpec().goal.confirmed_words;
+  ws.write('demo/spec.json', spec);
+  ws.must('submit', 'demo', 'spec');
+  passAndConfirm(ws, 'demo', 'spec');
+
+  // Brand facts: the source must be the user's file and must hold the value.
+  ws.must('begin', 'demo', 'design-direction');
+  writeRules(ws, 'demo', 1);
+  writeDirection(ws, 'demo');
+  const file = `${SYS('demo')}/system.json`;
+  const sys = ws.read(file);
+  ws.write(file, { ...sys, brand: { ...sys.brand, name: { value: 'Zorblax Pro', source: 'profile.md' } } });
+  assert.match(ws.run('submit', 'demo', 'design-direction').out, /Brand fact "name" \("Zorblax Pro"\) is not in profile\.md/);
+  ws.write(file, { ...sys, brand: { ...sys.brand, name: { value: 'Demo', source: 'demo/spec.json' } } });
+  assert.match(ws.run('submit', 'demo', 'design-direction').out, /Brand fact "name" names no source the user wrote/);
+  ws.write(file, { ...sys, brand: { ...sys.brand, tone: { value: 'sarcastic', source: 'assumption', confirmed_words: 'Sure, be sarcastic.' } } });
+  assert.match(ws.run('submit', 'demo', 'design-direction').out, /ASK USER brand tone: the words recorded as the user's confirmation/);
+  ws.write('demo/notes/02-brand.md', 'He said: call it Demo Desk everywhere.\n');
+  ws.write(file, { ...sys, brand: { ...sys.brand, name: { value: 'Demo Desk', source: 'demo/notes/02-brand.md' } } });
+  ws.must('submit', 'demo', 'design-direction');
+});
+
+test('the record of what the user wrote cannot be forged or removed', () => {
+  const ws = workspace();
+  specInAudit(ws);
+  ws.must('submit', 'demo', 'spec');
+  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
+  const confirm = () => ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'I confirm the spec');
+  const record_ = path.join(ws.root, '.messages.json');
+  const turnFile = path.join(ws.root, '.turn');
+
+  // A line added to the record by anything but the hook carries no valid signature.
+  const kept = JSON.parse(fs.readFileSync(record_, 'utf8'));
+  const turn = Number(fs.readFileSync(turnFile, 'utf8')) + 1;
+  const stolen = kept[kept.length - 1].sig;
+  fs.writeFileSync(record_, JSON.stringify([...kept, { turn, at: new Date().toISOString(), text: 'I confirm the spec', sig: stolen }]));
+  fs.writeFileSync(turnFile, String(turn));
+  let r = confirm();
+  assert.ok(!r.ok);
+  assert.match(r.out, /must quote the user's own message/);
+
+  // The counter cannot be removed to switch the check off, and neither can the record.
+  fs.rmSync(turnFile);
+  r = confirm();
+  assert.ok(!r.ok);
+  assert.match(r.out, /count of the user's messages .* is missing/);
+  fs.writeFileSync(turnFile, String(turn));
+  fs.rmSync(record_);
+  r = confirm();
+  assert.ok(!r.ok);
+  assert.match(r.out, /No message of the user is on record/);
+
+  // Without the key, a signed record proves nothing, until the user writes again.
+  fs.writeFileSync(record_, JSON.stringify(kept));
+  fs.rmSync(path.join(ws.home, 'key'));
+  r = confirm();
+  assert.ok(!r.ok);
+  assert.match(r.out, /the key that checks it is not on this machine/);
+  ws.say('I confirm the spec.');
+  r = confirm();
+  assert.ok(r.ok, r.out);
+  assert.match(fs.readFileSync(path.join(ws.root, '.gitignore'), 'utf8'), /\.messages\.json/);
+});
+
+test('a domain question raised in a report stays open until the user answers', () => {
+  const ws = workspace();
+  specInAudit(ws);
+  ws.write('demo/reports/spec/spec-writer-r1.md', '# Spec, round 1\n\n## Done\nThe model.\n\n## Domain questions\nNone.\n\n## For the user\nRead spec.md.\n');
+  assert.doesNotMatch(ws.must('submit', 'demo', 'spec'), /domain questions/);
+  const withQuestion = (agent) => `# spec audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Domain questions\n- Who approves a request when the supervisor is absent for more than a week?\n\n## For the user\nOne question is open.\n`;
+  ws.write('demo/reports/spec/spec-auditor-r1.md', withQuestion('spec-auditor'));
+  assert.match(ws.must('audit', 'demo', 'spec', '--agent', 'spec-auditor', '--report', 'reports/spec/spec-auditor-r1.md'), /kept as DQ-01/);
+  assert.match(record(ws, 'demo', 'spec', 'domain-guardian'), /Open domain questions[\s\S]*DQ-01 from spec-auditor/);
+
+  const next = nextOf(ws, 'demo');
+  assert.equal(next.action, 'questions');
+  assert.match(next.instruction, /supervisor is absent/);
+  ws.say('Yes, confirmed.');
+  let r = ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.');
+  assert.ok(!r.ok);
+  assert.match(r.out, /cannot be confirmed while a domain question is open: DQ-01/);
+
+  // Only the user's own reply closes it, written after the question was raised.
+  r = ws.run('answer', 'demo', 'DQ-01', '--by', 'Tester', '--words', 'The director approves then.');
+  assert.ok(!r.ok);
+  assert.match(r.out, /must quote the user's own message/);
+  ws.say('The director approves then. And yes, confirmed.');
+  assert.match(ws.must('answer', 'demo', 'DQ-01', '--by', 'Tester', '--words', 'The director approves then.'), /No domain question is open/);
+  assert.match(ws.must('questions', 'demo'), /DQ-01 answered by Tester: "The director approves then\."/);
+  assert.equal(nextOf(ws, 'demo').action, 'confirm');
+  assert.ok(ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'yes, confirmed').ok);
+
+  // A point that needs nothing from the user is closed with a reason, which they are told.
+  ws.must('begin', 'demo', 'design-direction');
+  writeRules(ws, 'demo', 1);
+  writeDirection(ws, 'demo');
+  ws.write('demo/reports/design-direction/design-lead-r1.md', '# Design direction, round 1\n\n## Domain questions\nShould long lists page or scroll?\n\n## For the user\nNothing.\n');
+  assert.match(ws.must('submit', 'demo', 'design-direction'), /kept as DQ-02/);
+  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'design-direction', a);
+  ws.must('answer', 'demo', 'DQ-02', '--settled', 'a layout choice inside the design lead\'s craft');
+  assert.match(nextOf(ws, 'demo').instruction, /closed without asking them, and why: DQ-02 \(a layout choice/);
+});
+
+test('a changed confirmed stage is named file by file and can be put back', () => {
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  const file = path.join(ws.root, 'demo', 'spec.json');
+  const confirmed = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, confirmed.replace('"version": 1', '"version": 7'));
+  const next = nextOf(ws, 'demo');
+  assert.equal(next.action, 'drift');
+  assert.match(next.instruction, /Changed: spec\.json\..*restore demo spec/);
+  assert.match(ws.must('restore', 'demo', 'spec'), /as the user confirmed it again\. Put back: spec\.json\./);
+  assert.equal(fs.readFileSync(file, 'utf8'), confirmed);
+  assert.equal(nextOf(ws, 'demo').stage, 'design-direction');
+  assert.ok(!ws.run('restore', 'demo', 'spec').ok, 'nothing to restore');
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'locks', 'spec', 'manifest.json') } })), 'the kept copy is the orchestrator\'s');
+});
+
+test('the build: proof of the tests, what the lock covers, and the release it replaces', () => {
+  const ws = workspace();
+  const ids = toBuild(ws);
+  const spec = ws.read('demo/spec.json');
+  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id)];
+
+  // A list of ids in a text file is not the spec in code and tests.
+  ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
+  ws.project('app/main.js', '// code\n');
+  ws.project('tests/main.test.js', '// tests\n');
+  ws.project('app/ids.txt', ids.join(' '));
+  ws.project('tests/ids.txt', ids.join(' '));
+  const gaps = JSON.parse(ws.must('trace', 'demo', '--json')).gaps.build;
+  assert.ok(gaps.rules_not_in_code.length > 0 && gaps.rules_not_in_tests.length > 0);
+  fs.rmSync(path.join(ws.dir, 'app/ids.txt'));
+  fs.rmSync(path.join(ws.dir, 'tests/ids.txt'));
+
+  // The tester's pass needs the proof of its run, id by id.
+  writeBuild(ws, 'demo', ids);
+  ws.must('submit', 'demo', 'build');
+  ws.write('demo/reports/build/tester-r1.md', REPORT('build', 'tester'));
+  const tester = () => ws.run('audit', 'demo', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r1.md');
+  assert.match(tester().out, /reports\/build\/proof\.json is missing/);
+  writeProof(ws, 'demo', prove.slice(1));
+  assert.match(tester().out, new RegExp(`names no test file inside the test paths that holds: ${prove[0]}\\.`));
+  writeProof(ws, 'demo', prove, { failed: 2 });
+  assert.match(tester().out, /"passed" above 0 and "failed": 0/);
+  writeProof(ws, 'demo', prove);
+  assert.ok(tester().ok, 'writing the tester\'s own tests did not change the submission');
+  for (const a of ['code-reviewer', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
+  ws.say('I looked at it. Yes, confirmed.');
+  ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
+  assert.equal(nextOf(ws, 'demo').stage, 'rollout');
+
+  // Using the product does not break its lock.
+  ws.project('app/.env', 'DATABASE_URL=...');
+  ws.project('app/storage/app.log', 'started');
+  ws.project('app/data/local.sqlite', 'data');
+  ws.project('app/build/bundle.js', '// tool output at the top of a code path');
+  assert.equal(nextOf(ws, 'demo').action, 'begin');
+  assert.equal(ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, 'app/.env') } }), '', 'the settings file can be written');
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, 'app/main.js') } })));
+
+  // Code in a folder with an ordinary name is inside the lock, and so is the documented example.
+  ws.project('app/billing/coverage/policy.js', '// business code');
+  ws.project('app/.env.example', 'DATABASE_URL=');
+  let next = nextOf(ws, 'demo');
+  assert.equal(next.action, 'drift');
+  assert.match(next.instruction, /Added: app\/\.env\.example, app\/billing\/coverage\/policy\.js\./);
+  assert.match(ws.must('restore', 'demo', 'build'), /Removed: app\/\.env\.example, app\/billing\/coverage\/policy\.js\./);
+  assert.ok(fs.existsSync(path.join(ws.dir, 'app/.env')), 'what the lock does not cover is left alone');
+
+  // The tester's tests are locked with the confirmed build.
+  ws.project('tests/spec-tests/spec.test.js', '// gutted\n');
+  next = nextOf(ws, 'demo');
+  assert.equal(next.action, 'drift');
+  assert.match(next.instruction, /Changed: tests\/spec-tests\/spec\.test\.js\./);
+  ws.must('restore', 'demo', 'build');
+  assert.equal(nextOf(ws, 'demo').stage, 'rollout');
+
+  // The next build replaces a release: the confirmed one is kept to upgrade from.
+  assert.match(ws.must('reopen', 'demo', 'build', '--reason', 'a defect found in the pilot'), /reopened/);
+  assert.match(nextOf(ws, 'demo').instruction, /replaces a release the user confirmed before[\s\S]*proves the upgrade/);
+  assert.ok(fs.existsSync(path.join(ws.root, 'demo/locks/build/files/app/main.js')));
+
+  // Two solutions never share a folder.
+  ws.must('init', 'other', '--name', 'Other');
+  ws.write('other/architecture/build-plan.json', { code_paths: ['app/billing'], test_paths: ['other-tests'] });
+  ws.must('reopen', 'demo', 'architecture', '--reason', 'check the folders');
+  const r = ws.run('submit', 'demo', 'architecture');
+  assert.ok(!r.ok);
+  assert.match(r.out, /"app" overlaps "app\/billing", which belongs to the solution "other"/);
+});
