@@ -12,8 +12,8 @@ const FACTORY = path.join(PLUGIN, 'scripts', 'factory.mjs');
 const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
 const EXAMPLE_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-spec.json');
 
-function workspace() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-test-'));
+function workspace(under = os.tmpdir()) {
+  const dir = fs.mkdtempSync(path.join(under, 'pf-test-'));
   // The key that signs the user's messages lives outside the project.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-'));
   const env = { ...process.env, PROCESS_FACTORY_HOME: home };

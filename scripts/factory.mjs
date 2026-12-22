@@ -208,10 +208,17 @@ function commitConfirmed(ctx, stage, by) {
       const ignored = git(['check-ignore', '-z', '--stdin'], files.join('\0'));
       const skip = new Set(String(ignored.stdout || '').split('\0').filter(Boolean));
       files = files.filter((f) => !skip.has(f));
-      r = git(['add', '-u', '--', ...dirs]);
-      if (r.status === 0 && files.length) r = git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], files.join('\0'));
-      if (r.status !== 0) return fail(r);
-      paths.push(...dirs);
+      if (files.length) {
+        r = git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], files.join('\0'));
+        if (r.status !== 0) return fail(r);
+      }
+      // A folder git knows nothing of cannot be named to it.
+      const known = dirs.filter((d) => String(git(['ls-files', '--', d]).stdout || '').trim());
+      if (known.length) {
+        r = git(['add', '-u', '--', ...known]);
+        if (r.status !== 0) return fail(r);
+        paths.push(...known);
+      }
     }
   }
   if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return null;

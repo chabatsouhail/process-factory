@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
@@ -59,7 +60,8 @@ test('the first verdict of a round stands', () => {
 });
 
 test('a session opened above the project still counts what the user writes', () => {
-  const ws = workspace();
+  // Its own parent folder: a session above several projects reaches each of them.
+  const ws = workspace(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-above-')));
   ws.must('init', 'demo', '--name', 'Demo');
   const parent = path.dirname(ws.dir);
   const above = (mode, input) => spawnSync(process.execPath, [GUARD, mode], { cwd: parent, input: JSON.stringify({ cwd: parent, ...input }), encoding: 'utf8', env: ws.env }).stdout;

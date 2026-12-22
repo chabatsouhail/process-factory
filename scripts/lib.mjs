@@ -604,7 +604,9 @@ export function plainWords(text) {
 // after the given turn. Null when no message holds them.
 export function messagesAfter(messages, afterTurn, afterAt) {
   // Time decides when it is known: a counter can be lost and start again.
-  if (typeof afterAt === 'string' && afterAt) return messages.filter((m) => typeof m.at === 'string' && m.at > afterAt);
+  // Within the same millisecond the counter decides.
+  const later = (m) => afterTurn !== null && afterTurn !== undefined && m.turn > afterTurn;
+  if (typeof afterAt === 'string' && afterAt) return messages.filter((m) => typeof m.at === 'string' && (m.at > afterAt || (m.at === afterAt && later(m))));
   return messages.filter((m) => afterTurn === null || afterTurn === undefined || m.turn > afterTurn);
 }
 
