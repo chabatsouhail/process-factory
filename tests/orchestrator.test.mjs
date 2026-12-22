@@ -1,158 +1,16 @@
-// Tests for the orchestrator and the hook guard. Run from the plugin root:
-//   node --test tests/
+// Tests for the orchestrator and the hook guard: the pipeline and the design system.
+// Run every test file from the plugin root:
+//   node --test tests/orchestrator.test.mjs tests/hardening.test.mjs
 // No dependencies beyond Node itself (18 or later).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-
-const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FACTORY = path.join(PLUGIN, 'scripts', 'factory.mjs');
-const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
-const EXAMPLE_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-spec.json');
-
-function workspace() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-test-'));
-  const run = (...args) => {
-    const r = spawnSync(process.execPath, [FACTORY, ...args], { cwd: dir, encoding: 'utf8' });
-    return { ok: r.status === 0, out: r.stdout + r.stderr };
-  };
-  const must = (...args) => {
-    const r = run(...args);
-    assert.ok(r.ok, `factory ${args.join(' ')} failed:\n${r.out}`);
-    return r.out;
-  };
-  const guard = (mode, input) => {
-    const r = spawnSync(process.execPath, [GUARD, mode], { cwd: dir, input: JSON.stringify({ cwd: dir, ...input }), encoding: 'utf8' });
-    return r.stdout;
-  };
-  const root = path.join(dir, 'factory');
-  const write = (rel, content) => {
-    const file = path.join(root, rel);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
-  };
-  const read = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
-  return { dir, root, run, must, guard, write, read };
-}
-
-const FILLER = 'Every criterion of the checklist was checked against the files with evidence. '.repeat(4);
-const REPORT = (stage, agent, verdict = 'pass') => (verdict === 'pass'
-  ? `# ${stage} audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n`
-  : `# ${stage} audit by ${agent}, round 1\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n`);
-
-// Records one auditor's audit. The verdict and counts are in the report.
-function record(ws, slug, stage, agent, verdict = 'pass') {
-  ws.write(`${slug}/reports/${stage}/${agent}-r1.md`, REPORT(stage, agent, verdict));
-  return ws.must('audit', slug, stage, '--agent', agent, '--report', `reports/${stage}/${agent}-r1.md`);
-}
-
-// Passes every auditor of the current round and records the user's yes.
-function passAndConfirm(ws, slug, stage) {
-  const next = JSON.parse(ws.must('next', slug, '--json'));
-  assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`);
-  for (const agent of next.waiting) record(ws, slug, stage, agent);
-  ws.guard('prompt', { prompt: 'I looked at it. Yes, confirmed.' }); // the user writes
-  return ws.must('confirm', slug, stage, '--by', 'Tester', '--words', 'Yes, confirmed.');
-}
-
-function confirmSpec(ws, slug) {
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, slug, 'spec.json'));
-  ws.must('begin', slug, 'spec');
-  ws.must('submit', slug, 'spec');
-  passAndConfirm(ws, slug, 'spec');
-}
-
-const SYS = (slug) => `${slug}/design/direction/system`;
-const LOOK = (slug) => `${slug}/design/visual/system`;
-const changelog = (slug, version) => [{ version, solution: slug, summary: `version ${version}` }];
-
-// Writes the rules of the design system into the solution's own copy.
-function writeRules(ws, slug, version = 1, { patterns } = {}) {
-  ws.write(`${SYS(slug)}/system.json`, {
-    version,
-    brand: {
-      name: { value: 'Demo', source: 'profile.md' },
-      tone: { value: 'plain and direct', source: 'assumption', confirmed_words: 'Yes, plain and direct is right.' },
-    },
-    interface_languages: ['en'],
-    changelog: changelog(slug, version),
-  });
-  ws.write(`${SYS(slug)}/patterns.md`, patterns || '# Patterns\n\n## Refused action\nSay what happened, then what to do.\n');
-  ws.write(`${SYS(slug)}/content-guide.md`, '# Content guide\n\n## Voice\nPlain and direct.\n');
-}
-
-// Writes the look of the design system into the solution's own copy.
-function writeLook(ws, slug, version = 2, { tokens, components } = {}) {
-  ws.write(`${LOOK(slug)}/look.json`, {
-    version,
-    brand: {
-      logo: { value: 'none', source: 'profile.md' },
-      colours: { value: 'blue and white', source: 'profile.md' },
-      typefaces: { value: 'system default', source: 'assumption', confirmed_words: 'Yes, the default typeface is fine.' },
-    },
-    changelog: changelog(slug, version),
-  });
-  ws.write(`${LOOK(slug)}/tokens.json`, tokens || { color: { primary: '#1d4ed8' }, space: { 1: '4px' } });
-  ws.write(`${LOOK(slug)}/components.md`, components || '# Components\n\n## Button\nThe one way to act.\n');
-  ws.write(`${LOOK(slug)}/preview/index.html`, '<!doctype html><title>preview</title>');
-}
-
-const ALL_COVERS = [['R-01'], ['R-02'], ['R-03'], ['R-04'], ['R-05'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']];
-const msgId = (i) => `MSG-${String(i + 1).padStart(2, '0')}`;
-
-function writeDirection(ws, slug, { messages } = {}) {
-  for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
-  ws.write(`${slug}/design/direction/messages.json`, {
-    languages: ['en'],
-    messages: (messages || ALL_COVERS).map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })),
-  });
-}
-
-// Takes a solution with a confirmed spec through a confirmed design direction.
-// With a version, it writes rules of its own; without, it keeps what begin put there.
-function confirmDirection(ws, slug, version, extra) {
-  ws.must('begin', slug, 'design-direction');
-  if (version) writeRules(ws, slug, version, extra);
-  writeDirection(ws, slug);
-  ws.must('submit', slug, 'design-direction');
-  return passAndConfirm(ws, slug, 'design-direction');
-}
-
-// Takes a solution with confirmed wireframes through a confirmed visual design system.
-function confirmVisual(ws, slug, version, extra) {
-  ws.must('begin', slug, 'visual-system');
-  if (version) writeLook(ws, slug, version, extra);
-  ws.write(`${slug}/design/visual/visual.md`, '# Visual direction\n\n| Component | Used on |\n| --- | --- |\n| Button | every screen |\n');
-  ws.must('submit', slug, 'visual-system');
-  return passAndConfirm(ws, slug, 'visual-system');
-}
-
-function confirmTasks(ws, slug) {
-  ws.must('begin', slug, 'tasks');
-  ws.write(`${slug}/design/tasks.md`, '# Tasks\n');
-  ws.write(`${slug}/design/information-architecture.md`, '# IA\n');
-  ws.must('submit', slug, 'tasks');
-  passAndConfirm(ws, slug, 'tasks');
-}
-
-function writeTexts(ws, slug, n = ALL_COVERS.length) {
-  ws.write(`${slug}/design/wireframes/messages.json`, { messages: Object.fromEntries(Array.from({ length: n }, (_, i) => [msgId(i), { en: `Wording of ${msgId(i)}.` }])) });
-}
-
-function confirmWireframes(ws, slug) {
-  ws.must('begin', slug, 'wireframes');
-  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');
-  writeTexts(ws, slug);
-  ws.must('submit', slug, 'wireframes');
-  passAndConfirm(ws, slug, 'wireframes');
-}
-
-const nextOf = (ws, slug) => JSON.parse(ws.must('next', slug, '--json'));
-const denied = (out) => /"permissionDecision":"deny"/.test(out);
+import {
+  EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
+  workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
+  confirmTasks, writeTexts, confirmWireframes, nextOf, denied,
+} from './helpers.mjs';
 
 test('the pipeline has nine stages, with the visual design system between wireframes and prototype', () => {
   const ws = workspace();
@@ -498,8 +356,11 @@ test('a solution whose design direction held the whole system keeps its work and
   ws.write('demo/design/direction/visual.md', '# Visual direction\n');
   ws.write('demo/design/direction/tokens.json', { color: { highlight: '#fde047' } });
   ws.write('demo/design/direction/system-lock.json', { version: 1, digest: 'digest-of-the-whole-copy' });
+  const profile = path.join(ws.root, 'profile.md');
+  fs.writeFileSync(profile, fs.readFileSync(profile, 'utf8').replace('Tone of voice: open', 'Tone of voice: plain and direct'));
   const state = ws.read('demo/state.json');
   delete state.stages['visual-system'];
+  delete state.accepted_words; // a state from before confirmations were checked against the user's messages
   state.stages.prototype = { ...state.stages.prototype, status: 'in_progress', round: 1 };
   ws.write('demo/state.json', state);
 
@@ -691,6 +552,8 @@ test('a confirmation must quote what the user wrote after the audits passed', ()
   ws.must('init', 'demo', '--name', 'Demo');
   fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
   ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'spec.json') } }); // hooks are running
+  const example = JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
+  for (const words of [example.goal.confirmed_words, ...example.assumptions.map((a) => a.confirmed_words)]) ws.say(words); // what the spec records as confirmed
   ws.guard('prompt', { prompt: 'Yes, go ahead and start.' }); // written before anything was audited
   ws.must('begin', 'demo', 'spec');
   ws.must('submit', 'demo', 'spec');
@@ -711,7 +574,7 @@ test('a confirmation must quote what the user wrote after the audits passed', ()
   assert.ok(!confirm('Yes, I confirm everything').ok);
   r = confirm('yes, I confirm the spec');
   assert.ok(r.ok, r.out);
-  assert.equal(ws.read('demo/state.json').stages.spec.confirmed.message_turn, 3);
+  assert.equal(ws.read('demo/state.json').stages.spec.confirmed.message_turn, 6);
 
   // The record of what the user wrote belongs to the orchestrator.
   assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, '.messages.json') } })));

@@ -151,7 +151,8 @@ Maker: architect.
 - `code_paths` and `test_paths` are folders in the project, outside `factory/`. Folder names used for generated files (`build`, `dist`, `vendor`, `coverage`, `node_modules` and the like) are not read by the factory and are refused as code or test paths.
 - `setup_command` takes a clean copy of the code to a running instance: install, configure, create the database, load reference data. `deploy_guide` is the path of the deployment guide, inside a code path. Both are required, because the run ends with a product that is ready to deploy.
 - `tokens_path` names the one file in the code that holds the design tokens, inside a code path, ending in `.css` (CSS custom properties, `--color-brand-light`) or `.json`. `messages_path` names the JSON file that holds the wording of every message, by id and language. The orchestrator generates both with `generate`; nobody writes them by hand. `architecture.md` says how screens read the tokens and how the code looks a message up by its id.
-- `ignore_paths` lists folders inside the code or test paths that running the tests or the solution writes to (reports, uploads, a local database file). They are left out of the build lock. Keep the list short.
+- `ignore_paths` lists folders inside the code or test paths that running the tests or the solution writes to (reports, uploads, a local database file). They are left out of the build lock. Keep the list short. Left out without listing: local settings files (`.env` and its variants, not the documented example), logs, local database files, the usual cache folders, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test path.
+- No code or test path may lie inside, or hold, a path of another solution in the same workspace. The orchestrator refuses such a plan.
 - One slice, normally the last, owns deployment readiness. `architecture.md` says where the solution runs, how a release gets there, how settings and secrets are supplied, how the database is migrated and how backups are taken and restored.
 - Slices are thin and vertical: each delivers something an actor can do, end to end. The first slice carries the main entity through its normal lifecycle.
 - Every step, rule, transition, record and exception is covered by a slice, or listed in `not_in_code` with a reason the user will see at confirmation. Rules enforced only by people are the usual case.
@@ -174,7 +175,9 @@ Maker: builder. Auditors: tester, code-reviewer, design-lead, domain-guardian.
   - backup and restore of the data, described and tried.
   The orchestrator refuses to submit a build without its deployment guide. The tester proves the setup from a clean copy.
 
-The tester writes and runs tests derived from the spec, not from the builder's code: every system rule in both directions (allowed and refused), every transition and every forbidden transition, every exception path, every permission. The tester's tests live in a folder named `spec-tests/` inside a test path. That folder is the tester's alone, stays in the project as the regression suite, and is left out of the build lock.
+The tester writes and runs tests derived from the spec, not from the builder's code: every system rule in both directions (allowed and refused), every transition and every forbidden transition, every exception path, every permission. The tester's tests live in a folder named `spec-tests/` inside a test path. That folder is the tester's alone and stays in the project as the regression suite. It is open to the tester while the build is audited and locked with the build at confirmation. The tester also writes `reports/build/proof.json`, the record of its run: the command, the counts, and for every system rule, transition and exception the test file and test title that prove it. The orchestrator refuses the tester's pass without it.
+
+When a confirmed build is reopened, the confirmed release stays in `locks/build/files/`. The new build reaches it by migrations, and the tester proves the upgrade on a database the old release made.
 
 ## rollout (steps 11, 12 and 13: selective deployment, hypercare, full deployment)
 

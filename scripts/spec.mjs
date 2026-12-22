@@ -246,7 +246,7 @@ export function checkSpec(spec) {
     if (!text(a.statement)) err(a.id, 'Assumption has no statement.');
     for (const about of arr(a.about)) if (!anyId(about)) warn(a.id, `Assumption is about unknown id "${about}".`);
     if (!a.confirmed) blockers.push({ where: a.id, message: `Unconfirmed assumption: ${text(a.statement)}` });
-    else if (!text(a.confirmed_words)) warn(a.id, 'Assumption is marked confirmed without the user\'s own words (confirmed_words).');
+    else if (!text(a.confirmed_words)) blockers.push({ where: a.id, message: `Assumption marked confirmed without the user's own words (confirmed_words): ${text(a.statement)}` });
   }
 
   // Vague wording hides missing domain knowledge.

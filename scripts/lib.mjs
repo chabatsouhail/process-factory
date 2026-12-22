@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 
 export const ROOT_DIRNAME = 'factory';
 export const ROOT_MARKER = '.factory-root';
@@ -9,8 +10,13 @@ export const TURN_FILE = '.turn';
 // What the user wrote, message by message, kept by the prompt hook. A
 // confirmation must quote one of these.
 export const MESSAGES_FILE = '.messages.json';
-export const MESSAGES_KEPT = 20;
+export const MESSAGES_KEPT = 500;
 export const MESSAGE_MAX_CHARS = 4000;
+// One orchestrator command at a time changes a workspace.
+export const LOCK_FILE = '.lock';
+// What the user confirmed, kept per stage: a list of its files with their
+// digests and a copy of them, so a change can be named and put back.
+export const LOCKS_DIRNAME = 'locks';
 // The shared design system lives beside profile.md and serves every solution.
 export const DESIGN_SYSTEM_DIRNAME = 'design-system';
 export const DIRECTION_STAGE = 'design-direction';
@@ -146,7 +152,14 @@ export const STAGES = [
 export const STAGE_IDS = STAGES.map((s) => s.id);
 export const stageIndex = (id) => STAGE_IDS.indexOf(id);
 
-export const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'dist', 'build', '.next', '.nuxt', '__pycache__', '.venv', 'venv', 'coverage', '.cache', '.wrangler', '.pytest_cache', '.phpunit.cache', '.nyc_output', '.turbo', '.parcel-cache', '.mypy_cache', '.ruff_cache', '.gradle']);
+// Folders the factory does not read. The first list is never read, wherever
+// it sits. The second holds names that are also ordinary words (a module for
+// insurance coverage, a build of a product): inside the code and test paths
+// of a build they are skipped only at the top of a path, where tools put
+// their output, and read everywhere below.
+const ALWAYS_SKIP = new Set(['node_modules', '.git', '.next', '.nuxt', '__pycache__', '.venv', 'venv', '.cache', '.wrangler', '.pytest_cache', '.phpunit.cache', '.nyc_output', '.turbo', '.parcel-cache', '.mypy_cache', '.ruff_cache', '.gradle']);
+const TOP_ONLY_SKIP = new Set(['vendor', 'dist', 'build', 'coverage']);
+export const SKIP_DIRS = new Set([...ALWAYS_SKIP, ...TOP_ONLY_SKIP]);
 const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db', '.phpunit.result.cache']);
 // The tester writes its own tests, derived from the spec, into a folder with
 // this name inside the test paths while the build is in audit. They are left
@@ -156,10 +169,22 @@ export const AUDIT_TESTS_DIRNAME = 'spec-tests';
 // Files of the build that are not part of its lock: the tester's own tests
 // (a spec-tests folder inside a test path) and whatever the confirmed build
 // plan lists under ignore_paths (files that running the tests leaves behind).
+export function inIgnored(art, file) {
+  return (art.ignoreRels || []).some((rel) => isInside(path.resolve(art.base, rel), file));
+}
+export function inSpecTests(art, file) {
+  return (art.testRels || []).some((rel) => isInside(path.resolve(art.base, rel), file) && path.relative(path.resolve(art.base, rel), file).split(path.sep).includes(AUDIT_TESTS_DIRNAME));
+}
+// Files that using the product creates, never part of what was built: the
+// local settings file (but not its documented example), logs, a local
+// database file. They are left out of the build lock by themselves.
+export function isRuntimeFile(file) {
+  const name = path.basename(file);
+  if (/^\.env(\..+)?$/i.test(name)) return !/\.(example|sample|dist|template)$/i.test(name);
+  return /\.(log|pid|db|sqlite3?)$/i.test(name) || /\.(db|sqlite3?)-(journal|wal|shm)$/i.test(name);
+}
 export function outsideBuildLock(art, file) {
-  const inside = (rel) => isInside(path.resolve(art.base, rel), file);
-  if ((art.ignoreRels || []).some(inside)) return true;
-  return (art.testRels || []).some((rel) => inside(rel) && path.relative(path.resolve(art.base, rel), file).split(path.sep).includes(AUDIT_TESTS_DIRNAME));
+  return inIgnored(art, file) || inSpecTests(art, file) || isRuntimeFile(file);
 }
 
 export function sha256(input) {
@@ -170,9 +195,38 @@ export function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-export function writeJson(file, data) {
+// Written whole or not at all: to a file beside it, then moved into place.
+export function writeFileAtomic(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, file);
+}
+
+export function writeJson(file, data) {
+  writeFileAtomic(file, JSON.stringify(data, null, 2) + '\n');
+}
+
+// Only one orchestrator command at a time changes a workspace. Returns the
+// function that gives the lock back, or null when it stayed taken too long.
+export function acquireLock(rootDir, waitMs = 20000) {
+  const file = path.join(rootDir, LOCK_FILE);
+  const until = Date.now() + waitMs;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      const fd = fs.openSync(file, 'wx');
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
+      return () => { try { fs.rmSync(file, { force: true }); } catch { /* already gone */ } };
+    } catch (e) {
+      if (e.code !== 'EEXIST') return () => {}; // a folder that cannot be written: nothing to protect
+      // A command that died left its lock behind: commands take seconds.
+      try { if (Date.now() - fs.statSync(file).mtimeMs > 60000) fs.rmSync(file, { force: true }); } catch { /* gone meanwhile */ }
+      if (Date.now() > until) return null;
+      Atomics.wait(pause, 0, 0, 40);
+    }
+  }
 }
 
 export function exists(p) {
@@ -192,29 +246,32 @@ export function findRoot(start) {
   }
 }
 
-export function listFiles(target) {
+export function listFiles(target, { topOnly = false } = {}) {
   // Returns sorted absolute paths of all files under target (file or directory).
+  // With topOnly (the code and test paths of a build), a folder named vendor,
+  // dist, build or coverage is skipped only at the top of the path.
   const out = [];
-  const walk = (p) => {
+  const walk = (p, depth) => {
     let st;
     try { st = fs.statSync(p); } catch { return; }
     if (st.isDirectory()) {
-      if (SKIP_DIRS.has(path.basename(p))) return;
-      for (const name of fs.readdirSync(p).sort()) walk(path.join(p, name));
-    } else if (st.isFile() && !SKIP_FILES.has(path.basename(p))) {
+      const name = path.basename(p);
+      if (ALWAYS_SKIP.has(name) || (TOP_ONLY_SKIP.has(name) && (!topOnly || depth <= 1))) return;
+      for (const child of fs.readdirSync(p).sort()) walk(path.join(p, child), depth + 1);
+    } else if (st.isFile() && !SKIP_FILES.has(path.basename(p)) && !/\.\d+\.tmp$/.test(p)) {
       out.push(p);
     }
   };
-  walk(target);
+  walk(target, 0);
   return out;
 }
 
-export function digestPaths(baseDir, relPaths, skip = null) {
+export function digestPaths(baseDir, relPaths, skip = null, opts = {}) {
   // One digest over file names and contents. Null when nothing exists yet.
   const h = crypto.createHash('sha256');
   let count = 0;
   for (const rel of [...relPaths].sort()) {
-    for (const file of listFiles(path.resolve(baseDir, rel))) {
+    for (const file of listFiles(path.resolve(baseDir, rel), opts)) {
       if (skip && skip(file)) continue;
       h.update(path.relative(baseDir, file).split(path.sep).join('/'));
       h.update('\0');
@@ -247,13 +304,28 @@ export function stageArtifacts(rootDir, solutionDir, stageId) {
 export function currentDigest(rootDir, solutionDir, stageId) {
   const art = stageArtifacts(rootDir, solutionDir, stageId);
   if (!art.rels.length) return null;
-  return digestPaths(art.base, art.rels, stageId === 'build' ? (file) => outsideBuildLock(art, file) : null);
+  return stageId === 'build' ? digestPaths(art.base, art.rels, (file) => outsideBuildLock(art, file), { topOnly: true }) : digestPaths(art.base, art.rels);
 }
+
+// The tester's own tests are free while the build is being audited, so that
+// writing them is not the builder changing the submission. Once the user
+// confirms the build they are locked with it: this is their digest.
+export function specTestsDigest(rootDir, solutionDir) {
+  const art = stageArtifacts(rootDir, solutionDir, 'build');
+  if (!art.testRels || !art.testRels.length) return null;
+  return digestPaths(art.base, art.testRels, (file) => !inSpecTests(art, file) || inIgnored(art, file) || isRuntimeFile(file), { topOnly: true });
+}
+
+// A state file that cannot be read. One damaged solution must not take the
+// others down with it, nor switch the guard off.
+export class Damaged extends Error {}
 
 export function loadState(solutionDir) {
   const file = path.join(solutionDir, 'state.json');
   if (!exists(file)) return null;
-  const state = readJson(file);
+  let state;
+  try { state = readJson(file); } catch (e) { throw new Damaged(`${file} cannot be read (${e.message})`); }
+  if (!state || typeof state !== 'object' || !state.stages || typeof state.stages !== 'object') throw new Damaged(`${file} is not a factory state file`);
   // A solution started on an older pipeline gains the stages added since.
   // Every later stage that was mid-cycle goes back to stale, so it runs again
   // after the new stage, with its audits and the user's confirmation. Later
@@ -281,7 +353,10 @@ export function emptyStage() {
 }
 
 export function saveState(solutionDir, state) {
-  writeJson(path.join(solutionDir, 'state.json'), state);
+  const file = path.join(solutionDir, 'state.json');
+  // The state as it was before this command, to go back to if the file is ever damaged.
+  try { if (exists(file)) { JSON.parse(fs.readFileSync(file, 'utf8')); fs.copyFileSync(file, `${file}.bak`); } } catch { /* keep the older good copy */ }
+  writeJson(file, state);
 }
 
 // Chain value of a confirmed stage: binds its artifacts to everything upstream.
@@ -459,6 +534,7 @@ export function stageValidity(rootDir, solutionDir, state, idx) {
   if (upstream === null || st.confirmed.base !== upstream) return { valid: false, reason: 'upstream-changed' };
   const now = currentDigest(rootDir, solutionDir, id);
   if (now !== st.confirmed.digest) return { valid: false, reason: 'drift' };
+  if (id === 'build' && st.confirmed.spec_tests !== undefined && specTestsDigest(rootDir, solutionDir) !== st.confirmed.spec_tests) return { valid: false, reason: 'drift' };
   const part = partOfStage(id);
   if (part && !partPinHolds(rootDir, solutionDir, state, part)) return { valid: false, reason: 'system-changed' };
   return { valid: true };
@@ -487,6 +563,37 @@ export function readMessages(rootDir) {
   } catch { return null; }
 }
 
+// The prompt hook signs every message it keeps, with a key that lives outside
+// the project (in the user's home folder). A line added to the record by
+// anything else carries no valid signature and is not counted as the user's.
+export function keyDir() {
+  return process.env.PROCESS_FACTORY_HOME || path.join(os.homedir(), '.claude', 'process-factory');
+}
+export function readKey() {
+  try { return fs.readFileSync(path.join(keyDir(), 'key'), 'utf8').trim() || null; } catch { return null; }
+}
+export function signMessage(key, m) {
+  return crypto.createHmac('sha256', key).update(`${m.turn}\n${m.at}\n${m.text}`).digest('hex');
+}
+// Marks a workspace whose record the hook has signed on this machine.
+export function signedMarker(rootDir) {
+  return path.join(keyDir(), 'workspaces', sha256(path.resolve(rootDir)).slice(0, 24));
+}
+
+// The messages that count as the user's. Null when no record exists (the
+// hooks never ran here). `problem` is set when the record is signed but the
+// key to check it is gone: then nothing in it can be trusted until the user
+// writes again, which makes a new key.
+export function trustedMessages(rootDir) {
+  const list = readMessages(rootDir);
+  if (list === null) return null;
+  const key = readKey();
+  const signed = list.some((m) => typeof m.sig === 'string');
+  if (!key) return signed ? { messages: [], problem: 'key-missing' } : { messages: list };
+  if (!signed && !exists(signedMarker(rootDir))) return { messages: list }; // a record from before signing existed
+  return { messages: list.filter((m) => typeof m.sig === 'string' && m.sig === signMessage(key, m)) };
+}
+
 // Words are compared without case, punctuation or spacing, so that a quote
 // holds whether or not the quotation marks and line breaks were kept.
 export function plainWords(text) {
@@ -495,10 +602,16 @@ export function plainWords(text) {
 
 // The user's message that contains the quoted words, among those written
 // after the given turn. Null when no message holds them.
-export function findQuoted(messages, words, afterTurn) {
+export function messagesAfter(messages, afterTurn, afterAt) {
+  // Time decides when it is known: a counter can be lost and start again.
+  if (typeof afterAt === 'string' && afterAt) return messages.filter((m) => typeof m.at === 'string' && m.at > afterAt);
+  return messages.filter((m) => afterTurn === null || afterTurn === undefined || m.turn > afterTurn);
+}
+
+export function findQuoted(messages, words, afterTurn, afterAt) {
   const wanted = plainWords(words);
   if (!wanted) return null;
-  const recent = messages.filter((m) => afterTurn === null || afterTurn === undefined || m.turn > afterTurn);
+  const recent = messagesAfter(messages, afterTurn, afterAt);
   for (let i = recent.length - 1; i >= 0; i--) {
     if (` ${plainWords(recent[i].text)} `.includes(` ${wanted} `)) return recent[i];
   }

@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Hook guard for process-factory. Two jobs, both silent unless they block:
-//   prompt  count the user's messages and keep their words, so a stage can
-//           only be confirmed with words the user actually wrote since its
-//           audits passed
+//   prompt  count the user's messages and keep their words, signed, so a
+//           stage can only be confirmed with words the user actually wrote
+//           since its audits passed
 //   edit    keep the file tools out of locked stages, out of stages whose
-//           turn has not come, and out of the orchestrator's own state
-// It fails open: any error here lets the action through.
+//           turn has not come, and out of the orchestrator's own records
+// It fails open on an error of its own, with one exception: a solution whose
+// state file cannot be read stays closed, and the others stay guarded.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import {
-  ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, readMessages, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
-  stageValidity, firstOpenStage, isInside, outsideBuildLock, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS,
+  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, readMessages, STAGES, STAGE_IDS, findRoot, exists, loadState, stageArtifacts,
+  stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
+  keyDir, readKey, signMessage, signedMarker,
 } from './lib.mjs';
 
 function readInput() {
@@ -21,18 +24,66 @@ function deny(reason) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
 }
 
+// The workspaces a session folder belongs to: the one at or above it, or,
+// when the session was opened above the project, those up to three levels below.
+function rootsFor(cwd) {
+  const up = findRoot(cwd);
+  if (up) return [up];
+  const out = [];
+  let seen = 0;
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const d of entries) {
+      if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules') continue;
+      if (++seen > 3000) return;
+      const p = path.join(dir, d.name);
+      if (d.name === ROOT_DIRNAME && exists(path.join(p, ROOT_MARKER))) { out.push(p); continue; }
+      if (depth < 3) walk(p, depth + 1);
+    }
+  };
+  walk(path.resolve(cwd), 1);
+  return out;
+}
+
+function ensureKey() {
+  const existing = readKey();
+  if (existing) return existing;
+  try {
+    fs.mkdirSync(keyDir(), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(keyDir(), 'key'), crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' });
+  } catch { /* another session made it first, or the folder cannot be written */ }
+  return readKey();
+}
+
+// Turns that Claude Code starts by itself also reach this hook. They are not
+// the user writing, so they are neither counted nor kept.
+const NOT_THE_USER = /^\s*<(task-notification|system-reminder)\b/i;
+
 function onPrompt(input) {
-  const root = findRoot(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
-  if (!root) return;
-  const file = path.join(root, TURN_FILE);
-  let n = 0;
-  try { n = parseInt(fs.readFileSync(file, 'utf8'), 10) || 0; } catch { /* first message */ }
-  fs.writeFileSync(file, String(n + 1));
-  // Keep what the user wrote. A confirmation is accepted only when it quotes
-  // one of these messages, so nobody can confirm in the user's name.
   const text = typeof input.prompt === 'string' ? input.prompt.slice(0, MESSAGE_MAX_CHARS) : '';
-  const kept = (readMessages(root) || []).concat({ turn: n + 1, at: new Date().toISOString(), text }).slice(-MESSAGES_KEPT);
-  fs.writeFileSync(path.join(root, MESSAGES_FILE), JSON.stringify(kept, null, 2));
+  if (!text.trim() || NOT_THE_USER.test(text)) return;
+  const key = ensureKey();
+  for (const root of rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
+    try {
+      const kept = readMessages(root) || [];
+      const file = path.join(root, TURN_FILE);
+      let n = 0;
+      try { n = parseInt(fs.readFileSync(file, 'utf8'), 10) || 0; } catch { /* first message */ }
+      // The counter never goes back, even if its file was lost.
+      n = Math.max(n, ...kept.map((m) => m.turn)) + 1;
+      // The record as it stood when signing started here is the user's: sign it once.
+      if (key && !exists(signedMarker(root))) {
+        for (const m of kept) m.sig = signMessage(key, m);
+        fs.mkdirSync(path.dirname(signedMarker(root)), { recursive: true });
+        fs.writeFileSync(signedMarker(root), `${root}\n`);
+      }
+      const entry = { turn: n, at: new Date().toISOString(), text };
+      if (key) entry.sig = signMessage(key, entry);
+      writeFileAtomic(path.join(root, MESSAGES_FILE), JSON.stringify(kept.concat(entry).slice(-MESSAGES_KEPT), null, 2));
+      fs.writeFileSync(file, String(n));
+    } catch { /* fail open for this workspace */ }
+  }
 }
 
 function onEdit(input) {
@@ -52,13 +103,14 @@ function onEdit(input) {
 
   if (isInside(root, target)) {
     const base = path.basename(target);
-    if (base === 'state.json' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER) {
-      deny('This file belongs to the process-factory orchestrator. Change stages only through scripts/factory.mjs (begin, submit, audit, confirm, reopen).');
+    const inLocks = path.relative(root, target).split(path.sep)[1] === LOCKS_DIRNAME;
+    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER || base === LOCK_FILE || inLocks) {
+      deny('This file belongs to the process-factory orchestrator. Change stages only through scripts/factory.mjs (begin, submit, audit, confirm, reopen, restore).');
       return;
     }
   }
 
-  const slugs = fs.readdirSync(root).filter((d) => exists(path.join(root, d, 'state.json')));
+  const slugs = fs.readdirSync(root).filter((d) => exists(path.join(root, d, 'state.json'))).sort();
 
   // The published design system is written by the orchestrator alone, when
   // the user confirms a stage that changed it. A solution's own copy follows
@@ -69,20 +121,33 @@ function onEdit(input) {
   }
   for (const slug of slugs) {
     const solutionDir = path.join(root, slug);
-    const state = loadState(solutionDir);
+    let state;
+    try { state = loadState(solutionDir); } catch {
+      // A damaged state file: this solution stays closed, the others stay guarded.
+      if (isInside(solutionDir, target)) {
+        deny(`The state file of ${slug} cannot be read, so its stages cannot be checked and its files stay closed. Tell the user. The orchestrator says how to put the state back: node scripts/factory.mjs status ${slug}`);
+        return;
+      }
+      continue;
+    }
     if (!state) continue;
-    const open = firstOpenStage(root, solutionDir, state);
+    let open;
+    try { open = firstOpenStage(root, solutionDir, state); } catch { continue; }
     for (let i = 0; i < STAGES.length; i++) {
       const id = STAGE_IDS[i];
       const art = stageArtifacts(root, solutionDir, id);
       const { base, rels } = art;
       if (!rels.some((rel) => isInside(path.resolve(base, rel), target))) continue;
       const st = state.stages[id];
-      // The tester's own spec tests, and files the build plan declares as
-      // test leftovers, are not part of the build's lock.
-      if (id === 'build' && outsideBuildLock(art, target) && open && open.index === i && st.status !== 'pending') continue;
+      if (id === 'build') {
+        // Files that using the product creates, and files the build plan
+        // declares as leftovers of a run, are never part of the lock.
+        if (inIgnored(art, target) || isRuntimeFile(target)) continue;
+        // The tester's own tests are free while the build is worked on or audited.
+        if (inSpecTests(art, target) && open && open.index === i && ['in_progress', 'submitted', 'ready'].includes(st.status)) continue;
+      }
       if (open && i === open.index && open.reason === 'drift') {
-        deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To change the stage properly, run: node scripts/factory.mjs reopen ${slug} ${id} --reason "..." . To undo the change, restore the files from version control with a shell command.`);
+        deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To see what changed and put it back as confirmed, run: node scripts/factory.mjs restore ${slug} ${id} . To change the stage properly, run: node scripts/factory.mjs reopen ${slug} ${id} --reason "..." .`);
         return;
       }
       if (st.status === 'confirmed' && stageValidity(root, solutionDir, state, i).valid) {

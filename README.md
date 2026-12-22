@@ -37,13 +37,15 @@ Every stage runs the same cycle: **work, submit, audit, your confirmation**.
 | 8 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
 | 9 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
 
-Five things are enforced by a script and hooks, not left to the model's good will:
+Seven things are enforced by a script and hooks, not left to the model's good will:
 
 - **Stage order.** Only the first stage that is not yet confirmed can be worked on. Files of later stages cannot be written, and files of confirmed stages are locked.
-- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the lead says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the domain guardian and the tester every time; an auditor who passed is not dispatched again in that rework.
+- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the lead says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. At the build, the tester's pass also needs the proof of its run: a file that names, for every rule, transition and exception, the test that proves it. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the domain guardian and the tester every time; an auditor who passed is not dispatched again in that rework.
 - **Upstream changes rerun everything after them.** When an auditor finds that an earlier stage must change, that stage is reopened and every stage from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped. The one exception is a new look of the design system, described below.
 - **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a stage whose copy differs.
-- **You confirm last, and only you.** A stage is shown to you only after its audits pass. The orchestrator keeps what you write (the last 20 messages, in `factory/.messages.json` on your machine) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you adopt a new design system version or keep the older one.
+- **You confirm last, and only you.** A stage is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you adopt a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
+- **No question about your business gets lost.** Every domain question an agent raises in a report is kept in a register. A stage cannot be confirmed while one is open, and only your own reply closes it. A point the lead closes without asking you is shown to you with its reason when you confirm.
+- **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed stage. When a confirmed file changes outside the factory it names the files and, if you say so, restores them exactly.
 
 ### A run goes all the way
 
@@ -158,7 +160,7 @@ scripts/
   guard.mjs                    the hook script: locks and stage order for file edits, counts your messages
   lib.mjs                      shared code
 hooks/hooks.json               wires guard.mjs into Claude Code
-tests/                         tests of the orchestrator and the guard: node --test tests/orchestrator.test.mjs
+tests/                         tests of the orchestrator and the guard: node --test tests/orchestrator.test.mjs tests/hardening.test.mjs
 ```
 
 In your project, the factory keeps its work in one folder:
@@ -179,6 +181,7 @@ factory/
     rollout/                   rollout plan, operator guides, hypercare, full deployment
     reports/                   every maker and audit report, by stage and round
     versions/                  earlier confirmed versions of the spec
+    locks/                     a copy of every confirmed stage, to compare with and restore from (owned by the orchestrator)
     state.json                 where every stage stands (owned by the orchestrator)
 ```
 
@@ -225,12 +228,22 @@ A full run dispatches a maker and two to four auditors per stage, about 37 dispa
 
 ## Good to know
 
-- The hooks stop Claude Code's file tools from editing locked or not-yet-open stages. A shell command could still change a file; the orchestrator notices that through its file digests, reports it as drift and refuses to go on until it is settled.
+- The hooks stop Claude Code's file tools from editing locked or not-yet-open stages. A shell command could still change a file; the orchestrator notices that through its file digests, names the files, and refuses to go on until you choose: `restore <slug> <stage>` puts them back as you confirmed them, reopening the stage keeps the change.
+- You can open Claude Code in the project folder or up to three folders above it. Your messages are counted either way.
+- The copies of confirmed stages live in `factory/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that stage. Committing the project to git after each confirmation is still worth doing, and stays with you.
+- What you write is kept in `factory/.messages.json` so that confirmations can be checked. `factory/.gitignore` keeps that file, the counter and the lock out of git. Solutions created before version 0.5 do not have that file: add it, or keep those files out of your commits yourself.
+- The key that signs your messages is in `~/.claude/process-factory/` (or the folder named in `PROCESS_FACTORY_HOME`). It stops a file written into the project from passing as your message. It does not stop a program that deliberately reads the key from your home folder: the factory guards against shortcuts, not against an attacker on your machine. On another machine the key differs, so a confirmation there needs a message written there.
+- Claude Code can start a turn on its own, for example when a background task ends. The factory leaves out the ones it can recognize, and never accepts a confirmation in the turn in which the audits passed. This has been tested with the scripts, not yet in a live run.
+- If one solution's state file is damaged, that solution is closed and the others carry on. The state from before the last change is kept beside it as `state.json.bak`.
+- Several commands can run at the same moment: the orchestrator makes them take turns, so no audit is lost.
+- After go-live, the solution's own settings file (`.env`), its logs and a local database file are outside the build lock, so installing and using the product does not count as a change. Source files stay locked.
+- When a confirmed build is reopened, the release you confirmed is kept, and the tester must prove that data made with it survives the upgrade.
 - The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the lead conversation, and the quoted words stay in the record for anyone to read.
 - An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A lead that rewrote an auditor's report would not be caught by the script.
 - If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and says so when it cannot verify that you wrote the confirmation yourself.
-- The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite.
-- Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already; anything else is listed under `ignore_paths` in the build plan.
+- The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite, and are locked with the build once you confirm it.
+- Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test folder; anything else is listed under `ignore_paths` in the build plan.
+- Two solutions in one project never share a code or test folder. The orchestrator refuses an architecture whose folders overlap another solution's.
 - The orchestrator can be run by hand: `node scripts/factory.mjs` prints its commands, and `node scripts/factory.mjs status` shows every solution in the current project.
 - `node scripts/factory.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.
