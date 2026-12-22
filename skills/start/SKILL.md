@@ -139,7 +139,7 @@ Ask for their confirmation in a plain message and **end your turn**. Do not use 
 
 When they reply:
 
-- A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. The orchestrator keeps what the user wrote, signed so that nothing else can add to it, and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word. Never paraphrase it, tidy it or write it for them. The same holds for `adopt` and `keep-pin`.
+- A clear yes: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. When the project is a git repository the orchestrator commits the confirmed stage by itself and prints the commit; pass a "Not committed" line on to the user in one sentence. Never commit factory files yourself, never push, and never run `git init` unasked. The orchestrator keeps what the user wrote, signed so that nothing else can add to it, and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word. Never paraphrase it, tidy it or write it for them. The same holds for `adopt` and `keep-pin`.
 - A change or a doubt: save their words in `notes/`, run `begin <slug> <stage>` again, dispatch the maker with their words, and let all auditors audit the result again before you come back. A round you begin this way is audited by everyone.
 - A change that belongs to an earlier stage: `reopen` that stage.
 - Anything unclear: ask. A reply about something else is not a yes.

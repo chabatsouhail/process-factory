@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
@@ -59,7 +60,8 @@ test('the first verdict of a round stands', () => {
 });
 
 test('a session opened above the project still counts what the user writes', () => {
-  const ws = workspace();
+  // Its own parent folder: a session above several projects reaches each of them.
+  const ws = workspace(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-above-')));
   ws.must('init', 'demo', '--name', 'Demo');
   const parent = path.dirname(ws.dir);
   const above = (mode, input) => spawnSync(process.execPath, [GUARD, mode], { cwd: parent, input: JSON.stringify({ cwd: parent, ...input }), encoding: 'utf8', env: ws.env }).stdout;
@@ -323,4 +325,78 @@ test('the build: proof of the tests, what the lock covers, and the release it re
   const r = ws.run('submit', 'demo', 'architecture');
   assert.ok(!r.ok);
   assert.match(r.out, /"app" overlaps "app\/billing", which belongs to the solution "other"/);
+});
+
+test('every confirmed stage is committed to git, and only what belongs to it', () => {
+  const ws = workspace();
+  const git = (...args) => spawnSync('git', args, { cwd: ws.dir, encoding: 'utf8' });
+  const log = () => git('log', '--format=%s').stdout.trim().split('\n').filter(Boolean);
+  const tracked = () => git('ls-tree', '-r', '--name-only', 'HEAD').stdout.trim().split('\n');
+
+  // Without a repository the confirmation stands and says why nothing was committed.
+  ws.must('init', 'demo', '--name', 'Demo');
+  confirmSpec(ws, 'demo');
+  assert.equal(ws.read('demo/state.json').stages.spec.status, 'confirmed');
+
+  git('init', '-q');
+  git('config', 'user.name', 'Tester');
+  git('config', 'user.email', 'tester@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  ws.project('unrelated.txt', 'the user\'s own work in progress');
+  git('add', 'unrelated.txt');
+
+  confirmDirection(ws, 'demo', 1);
+  assert.deepEqual(log(), ['Demo: design-direction confirmed by Tester']);
+  ws.project('other.txt', 'more of the user\'s work');
+  git('add', 'other.txt');
+
+  confirmTasks(ws, 'demo');
+  assert.equal(log()[0], 'Demo: tasks confirmed by Tester');
+  const first = tracked();
+  assert.ok(first.includes('factory/demo/spec.json') && first.includes('factory/demo/state.json') && first.includes('factory/demo/locks/spec/manifest.json'));
+  assert.ok(first.some((f) => f.startsWith('factory/design-system/versions/')), 'the published system is in the commit');
+  assert.ok(!first.includes('factory/.messages.json') && !first.includes('factory/.turn'), 'what the user wrote stays on this machine');
+  assert.ok(!first.includes('other.txt') && !first.includes('unrelated.txt'), 'the user\'s own staged work is not swept in');
+  assert.equal(git('diff', '--cached', '--name-only').stdout.trim(), 'other.txt\nunrelated.txt', 'and stays staged');
+  assert.equal(git('status', '--porcelain', '--', 'factory/demo').stdout.trim(), '', 'the solution is clean after the commit');
+
+  // Switched off, or refused by git: the confirmation stands either way.
+  ws.must('begin', 'demo', 'wireframes');
+  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  writeTexts(ws, 'demo');
+  ws.must('submit', 'demo', 'wireframes');
+  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'wireframes', a);
+  ws.say('Yes, confirmed.');
+  const off = spawnSync(process.execPath, [FACTORY, 'confirm', 'demo', 'wireframes', '--by', 'Tester', '--words', 'Yes, confirmed.'], { cwd: ws.dir, encoding: 'utf8', env: { ...ws.env, PROCESS_FACTORY_COMMIT: 'off' } });
+  assert.equal(off.status, 0, off.stdout + off.stderr);
+  assert.doesNotMatch(off.stdout, /ommitted/);
+  assert.equal(log().length, 2);
+  assert.equal(ws.read('demo/state.json').stages.wireframes.status, 'confirmed');
+});
+
+test('the build commit holds the locked files and never a local settings file', () => {
+  const ws = workspace();
+  const git = (...args) => spawnSync('git', args, { cwd: ws.dir, encoding: 'utf8' });
+  const ids = toBuild(ws);
+  git('init', '-q');
+  git('config', 'user.name', 'Tester');
+  git('config', 'user.email', 'tester@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  ws.project('.gitignore', 'app/generated.js\n');
+  const spec = ws.read('demo/spec.json');
+  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id)];
+  ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
+  writeBuild(ws, 'demo', ids);
+  ws.project('app/.env', 'SECRET=1');
+  ws.project('app/storage/app.log', 'started');
+  ws.must('submit', 'demo', 'build');
+  writeProof(ws, 'demo', prove);
+  for (const a of ['tester', 'code-reviewer', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
+  ws.say('Yes, confirmed.');
+  const out = ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
+  assert.match(out, /Committed to git as [0-9a-f]{7,}: "Demo: build confirmed by Tester"\. Nothing is pushed\./);
+  const tracked = git('ls-tree', '-r', '--name-only', 'HEAD').stdout.trim().split('\n');
+  assert.ok(tracked.includes('app/DEPLOY.md') && tracked.includes('tests/spec-tests/spec.test.js'));
+  assert.ok(!tracked.includes('app/.env') && !tracked.includes('app/storage/app.log'));
+  assert.equal(nextOf(ws, 'demo').stage, 'rollout');
 });
