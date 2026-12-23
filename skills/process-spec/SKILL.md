@@ -63,7 +63,7 @@ Probe where processes usually break, because users describe the normal path and 
 
 ## Asking well
 
-Questions go to the user through the lead conversation, never from a sub-agent directly. Write them so they are easy to answer:
+Questions go to the user through the Project Manager (the lead conversation), never from a sub-agent directly. Write them so they are easy to answer:
 
 - plain words and the user's own terms, no model jargon and no ids
 - one point per question, the most consequential first
@@ -87,4 +87,4 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" check <slug>
 - `ASK USER` lines are points only the user can settle: the unconfirmed goal, unconfirmed assumptions, unanswered blocking questions.
 - `WARNING` lines are for judgement: vague wording, a workflow with no exception, an outcome with no measure.
 
-A clean check is necessary and not sufficient. The checker cannot tell whether the model is true to the business. That is what the user's confirmation, the spec auditor and the domain guardian are for.
+A clean check is necessary and not sufficient. The checker cannot tell whether the model is true to the business. That is what the user's confirmation, the Lead Business Analyst and the Domain Expert are for.

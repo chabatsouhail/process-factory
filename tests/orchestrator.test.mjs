@@ -1,6 +1,6 @@
 // Tests for the orchestrator and the hook guard: the pipeline and the design system.
 // Run every test file from the plugin root:
-//   node --test tests/orchestrator.test.mjs tests/hardening.test.mjs
+//   node --test tests/*.test.mjs
 // No dependencies beyond Node itself (18 or later).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,16 +9,22 @@ import path from 'node:path';
 import {
   EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
-  confirmTasks, writeTexts, confirmWireframes, nextOf, denied,
+  confirmTasks, writeTexts, confirmWireframes, nextOf, denied, passSprints,
 } from './helpers.mjs';
 
 test('the pipeline has nine stages, with the visual design system between wireframes and prototype', () => {
   const ws = workspace();
   const out = ws.must('stages');
-  const ids = out.trim().split('\n').map((l) => l.split(/\s+/)[0]);
+  const ids = [...out.matchAll(/\(stage "([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout']);
-  assert.match(out, /design-direction .*Maker: design-lead\. Auditors: design-auditor, usability-auditor, domain-guardian\./);
-  assert.match(out, /visual-system .*Maker: design-lead\. Auditors: design-auditor, usability-auditor, domain-guardian\./);
+  const titles = [...out.matchAll(/^(\d)\. (.+?) \(stage/gm)].map((m) => m[2]);
+  assert.deepEqual(titles, ['Business Analysis', 'UX and Content Guidelines', 'Task Analysis and Information Architecture', 'Wireframing', 'Visual Design', 'UI Design and Prototyping', 'Solution Architecture', 'Development and Testing', 'Rollout and Adoption']);
+  const block = (n) => out.split(/^(?=\d\. )/m)[n - 1];
+  // Every role is shown with its title and the agent that plays it.
+  assert.match(block(2), /Maker: Head of Design \(agent "design-lead"\)\.\n\s+Auditors: Design QA Analyst \(agent "design-auditor"\), UX Researcher \(agent "usability-auditor"\), Domain Expert \(agent "domain-guardian"\)\./);
+  assert.match(block(3), /Maker: UX Designer \(agent "solution-designer"\)[\s\S]*UX Researcher \(agent "usability-auditor"\)/, 'the UX Researcher audits the tasks');
+  assert.match(block(6), /Maker: UI Designer \(agent "ui-designer"\)/, 'the prototype has its own maker');
+  assert.match(block(8), /Maker: Software Engineer \(agent "builder"\)[\s\S]*QA Engineer \(agent "tester"\), Senior Software Engineer \(agent "code-reviewer"\), UX Researcher \(agent "usability-auditor"\)[\s\S]*In sprints, one per slice/);
 });
 
 test('init creates the place for published versions and a brand section in the profile', () => {
@@ -452,10 +458,11 @@ test('message wording is written with the wireframes, and tokens and wording are
   ws.must('begin', 'demo', 'build');
   const project = (rel, content) => { const f = path.join(ws.dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
   project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
-  project('app/main.js', '// code\n');
-  project('tests/main.test.js', '// tests\n');
-  assert.match(ws.run('submit', 'demo', 'build').out, /app\/tokens\.css, app\/messages\.json/);
+  project('app/main.js', ids.map((id) => `// ${id}`).join('\n') + '\n');
+  project('tests/main.test.js', ids.map((id) => `// ${id}`).join('\n') + '\n');
+  assert.match(ws.run('sprint', 'demo', 'submit').out, /app\/tokens\.css, app\/messages\.json/, 'a sprint is not handed in without the generated files');
   ws.must('generate', 'demo');
+  passSprints(ws, 'demo');
   const generated = JSON.parse(fs.readFileSync(path.join(ws.dir, 'app/messages.json'), 'utf8'));
   assert.equal(generated.messages['MSG-02'].en, 'Wording of MSG-02.');
   assert.deepEqual(generated.languages, ['en']);

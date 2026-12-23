@@ -1,24 +1,26 @@
 # What each stage produces
 
+A stage is a phase of the work. The user sees its title (Business Analysis, Wireframing); files and commands use its id (`spec`, `wireframes`). Each section below starts with the id.
+
 All paths are inside the solution folder `factory/<slug>/` unless stated. A stage is complete when its files exist, say what this page asks, and trace to the spec.
 
-## spec (steps 1 and 2: process research, user research)
+## spec: Business Analysis (steps 1 and 2: process research, user research)
 
-Maker: spec-writer. Method: the `process-spec` skill.
+Maker: the Business Analyst (`spec-writer`). Auditors: the Lead Business Analyst (`spec-auditor`), the Domain Expert (`domain-guardian`). Method: the `process-spec` skill.
 
 - `spec.json`: the product goal, the eight-part process model, the technology decisions, assumptions, open questions, glossary.
 - `spec.md`: generated with `render`, for reading.
-- The gap checker reports no `GAP` and no `ASK USER` line before the stage can be submitted. `ASK USER` points are closed by the user, through the lead conversation.
+- The gap checker reports no `GAP` and no `ASK USER` line before the stage can be submitted. `ASK USER` points are closed by the user, through the Project Manager (the lead conversation).
 
-## design-direction (the interaction and content rules for steps 3 to 8)
+## design-direction: UX and Content Guidelines (the interaction and content rules for steps 3 to 8)
 
-Maker: design-lead. Auditors: design-auditor, usability-auditor, domain-guardian. Method and file formats: the `design-system` skill.
+Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-system` skill.
 
 The rules for interaction and content are set once, here, before any screen is drawn, because tasks and wireframes depend on them. The look is not set here. It is made in the visual design system stage, after the wireframes, when it is known which components the screens use.
 
 | Kind of design | Rules set in | Applied in | Checked by |
 | --- | --- | --- | --- |
-| Interaction | design-direction: principles per actor and device, plus the system's patterns | tasks (flows, navigation), wireframes (controls, states), prototype (behaviour) | design-lead, usability-auditor |
+| Interaction | design-direction: principles per actor and device, plus the system's patterns | tasks (flows, navigation), wireframes (controls, states), prototype (behaviour), build (the running product) | design-lead, usability-auditor |
 | Content | design-direction: content guide, glossary terms, the catalog of messages | tasks (area and screen names), wireframes (labels, the wording of every message, sample data) | design-lead, domain-guardian |
 | Visual | visual-system: the tokens and components of the system, plus solution-only additions | prototype (visual layer) | design-lead, usability-auditor |
 | All three, in code | The same | build | design-lead, code-reviewer |
@@ -41,12 +43,12 @@ When a later published version changes or removes something this solution was de
 
 On a solution that already has confirmed screens from before the design direction existed, derive the direction from those screens: describe the principles and wording they already follow, so that what the user approved stands wherever the rules allow. Report where a screen cannot stand.
 
-## tasks (steps 3 and 4: task analysis, information architecture)
+## tasks: Task Analysis and Information Architecture (steps 3 and 4)
 
-Maker: solution-designer. Auditors: design-auditor, design-lead, domain-guardian.
+Maker: the UX Designer (`solution-designer`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`).
 
 `design/tasks.md`
-- One task per thing a human actor must accomplish, with id `TK-01` onward: the actor, the goal in the actor's words, what starts it, the steps and decision points, the information needed at each decision, what done looks like, how often it happens, and the workflow steps (`S-`) and exceptions (`EX-`) it covers.
+- One task per thing a human actor must accomplish, with id `TK-01` onward, each under its own heading that starts with the id (`## TK-01 Request leave`), because the review page turns every such heading into a card the user flips through: the actor, the goal in the actor's words, what starts it, the steps and decision points, the information needed at each decision, what done looks like, how often it happens, and the workflow steps (`S-`) and exceptions (`EX-`) it covers.
 - Every step performed by a human actor belongs to a task. Every exception belongs to the task where it surfaces, with the path the actor takes.
 - Tasks ranked by frequency and consequence per actor. The ranking drives everything after.
 
@@ -56,11 +58,11 @@ Maker: solution-designer. Auditors: design-auditor, design-lead, domain-guardian
 - A table mapping every task to its home screen and the number of steps to reach it from the actor's starting point. The most frequent task of each actor is reachable in the fewest steps.
 - What each role sees and does not see, from the rules of kind permission.
 
-## wireframes (step 5)
+## wireframes: Wireframing (step 5)
 
-Maker: solution-designer. Auditors: design-auditor, usability-auditor, design-lead, domain-guardian.
+Maker: the UX Designer (`solution-designer`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`).
 
-`design/wireframes/`: low-fidelity HTML, one file per screen, plain grey boxes and real labels, no visual polish. `index.html` lists every screen grouped by actor and links to it.
+`design/wireframes/`: low-fidelity HTML, one file per screen, plain grey boxes and real labels, no visual polish. `index.html` lists every screen grouped by actor and links to it. Every screen has a `<title>` that names it, and plain links lead from one screen of a task to the next: the user clicks through the wireframes on the review page.
 - Every task has its screens, each marked with `data-task="TK-01"` on the main element and a visible caption naming the task.
 - Each screen shows placement, controls and states: empty, loading, filled, error, and the entity state it displays, using the interaction patterns of the design system. Controls are named plainly and consistently (table, form field, status badge, primary button), because the visual design system stage styles exactly the components these screens use.
 - `design/wireframes/messages.json`: the wording of every message of the catalog, one text per message and per interface language, following the content guides and saying what the catalog entry says it must. This file is the one source of every message's words for the prototype, the code and the operator guides. The orchestrator refuses the stage while a message lacks its wording in any language.
@@ -69,9 +71,9 @@ Maker: solution-designer. Auditors: design-auditor, usability-auditor, design-le
 - Layout fits the platform and devices in the spec. Labels use the interface language in the spec.
 - Sample data is realistic for the business. No lorem ipsum.
 
-## visual-system (the look for steps 6 to 8)
+## visual-system: Visual Design (the look for steps 6 to 8)
 
-Maker: design-lead. Auditors: design-auditor, usability-auditor, domain-guardian. Method and file formats: the `design-system` skill.
+Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-system` skill.
 
 The look is made here, after the wireframes and before the prototype, so that it styles the components the tasks and wireframes really use and nothing else. Brand facts about the look (logo, colours, typefaces) are asked for here, not earlier.
 
@@ -91,26 +93,26 @@ A component a wireframe uses that follows no interaction pattern of the directio
 
 On a solution whose look was made in its design direction, before this stage existed, start from that look: check it against the components the wireframes use, and keep what the user approved wherever it serves.
 
-## prototype (steps 6, 7 and 8: user interface, prototype, usability test)
+## prototype: UI Design and Prototyping (steps 6, 7 and 8: user interface, prototype, usability test)
 
-Maker: solution-designer. Auditors: design-auditor, usability-auditor, design-lead, domain-guardian.
+Maker: the UI Designer (`ui-designer`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`).
 
 `design/prototype/`: a clickable prototype in plain HTML, CSS and a little JavaScript, no build step, opened by double click. `index.html` is the entry, with a way to choose the actor.
 - `design/prototype/tokens.css` is written by `factory.mjs generate <slug>` from the look of the solution's design system, the solution-only tokens of the visual design system stage and `design/prototype/tokens.json` if the prototype added any. Every screen links it and takes every colour, type size and spacing from it. Nobody edits it, and the orchestrator refuses a prototype whose copy differs.
 - The real visual layer: hierarchy, type, colour, components, taken only from the look of the solution's design system (`design/visual/system/`), the solution-only additions of `design/visual/visual.md`, and what `design/prototype/additions.md` declares. Contrast and touch targets meet what the system sets for each device.
 - Messages are worded exactly as in `design/wireframes/messages.json`.
-- Each task can be walked from start to done with sample data, including its exception paths. State changes are simulated in the page.
+- Each task can be walked from start to done with sample data, including its exception paths. State changes are simulated in the page. One file per screen with a `<title>` that names it, nothing fetched from the network: the user clicks through the prototype on the review page and comments on it.
 - Screens keep their `data-task` and `data-message` marks.
 
 `design/usability-test.md`
-- A test script for real operators: for each actor, the tasks to attempt in the actor's words (no hints about where to click), the starting situation, what success looks like, what to observe, and a results table to fill in.
-- A section "Findings from real operators", empty until the user brings results back. When they do, findings are recorded here and sent upstream to the stage they concern.
+- A test script for real operators: who to test with (one or more people per human actor, and not those who designed the process), and for each actor the tasks to attempt as goals in the actor's own words (no hint about where to click), the starting situation, what success looks like, what to observe, and how to run the session: stay silent, do not help, note where the person hesitates.
+- Where the results go: the user brings them back and they are saved, as the user gave them, in `notes/usability-results-<date>.md`. From then on every stage reads them, and each stall a real operator hit is sent upstream to the stage it concerns.
 
-The usability-auditor walks every task as each actor and reports where an operator would stall. That walk-through is an expert review. It does not replace the test with real operators, which the user runs when they choose, before or during selective deployment.
+The UX Researcher walks every task as each actor and reports where an operator would stall, and checks the test script. That walk-through is an expert review. It does not replace the test with real operators, which the user runs when they choose, before or during selective deployment. When the user confirms this stage, the Project Manager (the lead conversation) asks whether the test was run, and records the answer in `notes/`.
 
-## architecture (step 9)
+## architecture: Solution Architecture (step 9)
 
-Maker: architect.
+Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (`architecture-auditor`), the Domain Expert (`domain-guardian`).
 
 `architecture/architecture.md`
 - The stack and hosting, taken from the spec or the factory profile when given, otherwise proposed with reasons and alternatives. What the platform or framework already provides and will be configured, and what will be written.
@@ -155,33 +157,60 @@ Maker: architect.
 - No code or test path may lie inside, or hold, a path of another solution in the same workspace. The orchestrator refuses such a plan.
 - One slice, normally the last, owns deployment readiness. `architecture.md` says where the solution runs, how a release gets there, how settings and secrets are supplied, how the database is migrated and how backups are taken and restored.
 - Slices are thin and vertical: each delivers something an actor can do, end to end. The first slice carries the main entity through its normal lifecycle.
+- **Each slice is one sprint of the build**, run in the order they are listed: built, checked by the QA Engineer and the Senior Software Engineer, and shown to the user before the next begins. So list them in the order they can be built (a slice comes after everything in its `depends_on`), give each a `name` the user will understand, and write `done_when` as what a person can do with the product once the slice is in. Slice ids are `SL-01` onward. A handful of slices of similar size serves better than one large one or twenty tiny ones.
 - Every step, rule, transition, record and exception is covered by a slice, or listed in `not_in_code` with a reason the user will see at confirmation. Rules enforced only by people are the usual case.
 
-## build (step 10)
+## build: Development and Testing (step 10)
 
-Maker: builder. Auditors: tester, code-reviewer, design-lead, domain-guardian.
+Maker: the Software Engineer (`builder`). Sprint checkers: the QA Engineer (`tester`), the Senior Software Engineer (`code-reviewer`). Auditors of the whole product: the QA Engineer, the Senior Software Engineer, the UX Researcher (`usability-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`).
 
-- Code in `code_paths`, tests in `test_paths`, built slice by slice in dependency order from the confirmed architecture. Nothing the spec does not ask for.
-- Every system rule, transition and exception is named by id in the code where it is enforced and in a test that proves it. The orchestrator refuses a build pass otherwise.
-- The screens follow the confirmed prototype and the solution's design system. `factory.mjs generate <slug>` writes the tokens to `tokens_path` and the message wording to `messages_path`. No screen hard-codes a colour, type size or spacing, and no message is typed into the code: the code reads it from the messages file by its `MSG-` id. The orchestrator refuses to submit a build whose two files differ from what it generates.
-- Every message id is used in the code where its rule or exception is enforced. The orchestrator refuses a build pass while a message id appears nowhere in the code outside the generated file, unless everything the message covers is listed under `not_in_code`. The design lead checks the screens against the prototype and the system.
-- The tests run with `test_command` and pass. A short `README` in the code says how to run the solution.
-- **Ready to deploy.** The build is not finished when the code works on the builder's machine. It is finished when someone who was not there can put it on its real hosting. That takes:
+### In sprints
+
+The build runs in sprints, one per slice of the confirmed build plan, in the plan's order. One sprint:
+
+1. The Software Engineer builds the slice: everything in its `covers` list and nothing else, with its own tests, and saves its sprint report as `reports/build/sprints/<slice>/builder-r<round>.md`. The "For the user" section of that report says what works now and how to try it.
+2. The Project Manager (the lead conversation) hands the slice in with `sprint <slug> submit`. The orchestrator refuses without code, without the sprint report, or with generated files that differ from what `generate` writes.
+3. The QA Engineer and the Senior Software Engineer each check the slice, independently and in parallel, and save their reports as `reports/build/sprints/<slice>/<agent>-r<round>.md`. The first heading names the slice: `# Build sprint SL-01 audit by tester, round 1`. Each is recorded with `sprint <slug> check`.
+4. A fail is fixed by the Software Engineer before any other slice is touched, and both check the fix in a new round. Nothing is carried from a failed round. An upstream verdict reopens the earlier stage, as in any audit.
+5. When both pass, the orchestrator writes the review page of the build again and the user gets a short note: what works now and how to try it. The note asks for nothing, and the next sprint starts by itself.
+
+A sprint passes only when what its slice covers is in the code and in tests, and the QA Engineer's proof holds a passing test for every system rule, transition and exception the slice covers. The QA Engineer runs every test at every sprint, those of earlier slices included: a slice that breaks an earlier one fails.
+
+After the last sprint the build is handed to all five auditors with `submit <slug> build`, and each checks the whole product once. Then the user confirms. The orchestrator refuses to hand the build in while a sprint has not passed.
+
+A build that is reworked or reopened for a defect keeps the sprints it passed: the Software Engineer makes the change and the whole product is audited again. A new run of the build after an earlier stage changed runs every sprint again.
+
+### What is built
+
+- Code in `code_paths`, tests in `test_paths`, from the confirmed architecture. Nothing the spec does not ask for.
+- Every system rule, transition and exception is named by id in the code where it is enforced and in a test that proves it. The orchestrator refuses a sprint pass and a build pass otherwise.
+- The screens follow the confirmed prototype and the solution's design system. `factory.mjs generate <slug>` writes the tokens to `tokens_path` and the message wording to `messages_path`. No screen hard-codes a colour, type size or spacing, and no message is typed into the code: the code reads it from the messages file by its `MSG-` id. The orchestrator refuses a sprint or a build whose two files differ from what it generates.
+- Every message id is used in the code where its rule or exception is enforced. The orchestrator refuses a build pass while a message id appears nowhere in the code outside the generated file, unless everything the message covers is listed under `not_in_code`. The Head of Design checks the screens against the prototype and the system.
+- The tests run with `test_command` and pass. A short `README` in the code says how to run the solution, and is true after every sprint.
+- **Ready to deploy.** The build is not finished when the code works on the Software Engineer's machine. It is finished when someone who was not there can put it on its real hosting. That takes:
   - the deployment guide at `deploy_guide`: requirements of the server, every step from a clean copy to a running system on the hosting chosen in the architecture, how to update to a new release, how to roll one back;
   - every setting documented with a safe example (an `.env.example` or the stack's equivalent), and no real secret in the code;
   - the database created by migrations that run in order on an empty database, plus a documented command for reference data and for the first administrator;
   - `setup_command` working from a clean copy;
   - production mode: no debug output, errors logged where the system's operator finds them;
   - backup and restore of the data, described and tried.
-  The orchestrator refuses to submit a build without its deployment guide. The tester proves the setup from a clean copy.
+  The orchestrator refuses to hand in a build without its deployment guide. The QA Engineer proves the setup from a clean copy.
 
-The tester writes and runs tests derived from the spec, not from the builder's code: every system rule in both directions (allowed and refused), every transition and every forbidden transition, every exception path, every permission. The tester's tests live in a folder named `spec-tests/` inside a test path. That folder is the tester's alone and stays in the project as the regression suite. It is open to the tester while the build is audited and locked with the build at confirmation. The tester also writes `reports/build/proof.json`, the record of its run: the command, the counts, and for every system rule, transition and exception the test file and test title that prove it. The orchestrator refuses the tester's pass without it.
+### How it is proven
 
-When a confirmed build is reopened, the confirmed release stays in `locks/build/files/`. The new build reaches it by migrations, and the tester proves the upgrade on a database the old release made.
+The QA Engineer writes and runs tests derived from the spec, not from the Software Engineer's code: every system rule in both directions (allowed and refused), every transition and every forbidden transition, every exception path, every permission. The QA Engineer's tests live in a folder named `spec-tests/` inside a test path. That folder is the QA Engineer's alone and stays in the project as the regression suite. It is open to the QA Engineer while a sprint is checked and while the build is audited, and locked with the build at confirmation.
 
-## rollout (steps 11, 12 and 13: selective deployment, hypercare, full deployment)
+The QA Engineer also writes `reports/build/proof.json`, the record of its run, after every sprint round and every round of the whole product: the command, the counts, and for every system rule, transition and exception proven so far the test file and test title that prove it. The orchestrator refuses the QA Engineer's pass without it, with a file older than what was handed in, with a failure counted in it, or with an id whose named test file does not hold it. The user reads it on the review page, rule by rule.
 
-Maker: rollout-planner. Auditors: release-auditor, design-lead, domain-guardian. The factory prepares the rollout. The user carries it out.
+Until this stage every edge case was checked on paper, by auditors reading and walking. From here on each one is proven by a test that runs.
+
+The UX Researcher starts the finished product and walks every task of every actor through its real interface, as an operator would, and holds it against the confirmed prototype and against the results of any test with real users. Screenshots of the main screens, when it could take them, go in `reports/build/screens/` and are shown on the review page.
+
+When a confirmed build is reopened, the confirmed release stays in `locks/build/files/`. The new build reaches it by migrations, and the QA Engineer proves the upgrade on a database the old release made.
+
+## rollout: Rollout and Adoption (steps 11, 12 and 13: selective deployment, hypercare, full deployment)
+
+Maker: the Implementation Manager (`rollout-planner`). Auditors: the Release Manager (`release-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`). The factory prepares the rollout. The user carries it out.
 
 `rollout/rollout-plan.md`
 - The go-live checklist, first: every step from the confirmed build to a running system on the real hosting, in order, taken from the deployment guide. Each step is marked ready, or the user's own to do (an account to open, a domain, a credential, a payment, a decision). The factory deploys nothing to real hosting itself.
@@ -191,7 +220,7 @@ Maker: rollout-planner. Auditors: release-auditor, design-lead, domain-guardian.
 `rollout/guides/<actor-name>.md`
 - One operator guide per human actor, with the actor id in its title, written from that actor's ranked tasks: a one-page quick reference for the most frequent tasks, a step-by-step for each task (by `TK-` id) and its exceptions, and what each refusal message means and what to do (by `MSG-` id, quoted from `design/wireframes/messages.json`).
 - In the interface language, following the content guides. Screens, buttons and messages are named exactly as the build shows them.
-- Training per actor uses these guides. The orchestrator refuses to submit the rollout while a human actor has no guide. The design lead audits the wording and screen references; the release auditor audits coverage.
+- Training per actor uses these guides. The orchestrator refuses to submit the rollout while a human actor has no guide. The Head of Design audits the wording and screen references; the Release Manager audits coverage.
 
 `rollout/hypercare.md`
 - The intensive support period: who is on the floor and when, how operators report a problem, how fast each kind of problem is answered, the daily review, and exit criteria.

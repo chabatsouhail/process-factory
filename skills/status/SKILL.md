@@ -1,6 +1,6 @@
 ---
 name: status
-description: "Show where a process-factory solution stands, in plain words - which stage it is in, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
+description: "Show where a process-factory solution stands, in plain words - which phase it is in, which sprint of the build, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
@@ -11,20 +11,27 @@ Report where things stand. Change nothing: this skill runs only the read-only co
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" status [slug]
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" next <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" sprint <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" check <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" system
+node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" branch
 ```
 
 If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `process-factory` plugin folder.
 
+Speak in the titles the user knows: the phase by its number and title (phase 3, Task Analysis and Information Architecture), each role by its title (UX Designer, QA Engineer). `status` and `next` print both the titles and the ids.
+
 Then tell the user, in this order and in plain words:
 
-1. **What waits on them**, if anything: a stage to confirm, questions to answer. Lead with this.
-2. **Where the solution is**: the current stage, its round, and whether a maker is working or auditors are checking.
-3. **What is confirmed**, one line per stage, with the date.
-4. **What came back**, if a stage failed or an upstream stage was reopened: the reason in one or two sentences, taken from the audit reports under `reports/<stage>/`.
-5. **Open domain questions and unconfirmed assumptions**, from `questions <slug>` (the register of what agents asked, with what is still open) and from `check`, brand questions from the design lead included.
+1. **What waits on them**, if anything: a phase to confirm, with its review page (`next` names it as `review_page`; say where it is or attach it if the session can), questions to answer. Lead with this.
+2. **Where the solution is**: the current phase, its round, and whether a maker is working or auditors are checking. In phase 8, the sprints from `sprint <slug>`: how many of how many are done, which one is being built or checked, and what the last one that passed delivers.
+3. **What is confirmed**, one line per phase, with the date.
+4. **What came back**, if a phase or a sprint failed or an upstream phase was reopened: the reason in one or two sentences, taken from the audit reports under `reports/<stage>/` or `reports/build/sprints/<slice>/`.
+5. **Open domain questions and unconfirmed assumptions**, from `questions <slug>` (the register of what agents asked, with what is still open) and from `check`, brand questions from the Head of Design included.
 6. **The design system**, when it matters: which version this solution is designed against for its rules and for its look, from `system`, whether a newer version only adds to it (nothing to do) or changes it (the user decides to adopt or keep), and whether this solution's own design direction or visual design system stage will publish a new version when confirmed.
+7. **Where the work is saved**, when they ask or when something is off: the branch from `branch`. Work is saved after every step, confirmed or not.
 
-Keep it short. Use the user's words for things, not ids. Offer the report files by name if they want detail, and say that `/process-factory:start` carries the work on.
+Say honestly how things were checked: before phase 8 on paper, from phase 8 on by tests that run.
+
+Keep it short. Use the user's words for things, not ids. Offer the review pages and the report files by name if they want detail, and say that `/process-factory:start` carries the work on.

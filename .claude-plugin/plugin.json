@@ -1,7 +1,7 @@
 {
   "name": "process-factory",
-  "version": "0.7.0",
-  "description": "A software factory for domain software. Talk freely about what a business needs; specialist agents structure it with the Process Approach Model and carry it through nine enforced stages, with a shared design system and a design lead, each stage audited before you confirm it.",
+  "version": "0.8.0",
+  "description": "A software factory for domain software. Talk freely about what a business needs; specialist agents structure it with the Process Approach Model and carry it through nine enforced phases, with a shared design system, a build that runs in sprints, and a review page for every phase. Each phase is audited before you confirm it, and the work is saved after every step.",
   "keywords": [
     "process",
     "domain-software",
@@ -9,6 +9,8 @@
     "agents",
     "audit",
     "workflow",
-    "factory"
+    "factory",
+    "sprints",
+    "review"
   ]
 }

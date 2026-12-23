@@ -13,11 +13,15 @@ import {
   MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, partDir, partDigest, digestPaths,
   publishedVersions, latestVersion, readSystemIndex, readManifest, readPartLock, comparePart, compareSystems, partPinHolds,
   LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords,
+  SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds } from './spec.mjs';
+import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
+import { renderReview, renderReviewIndex } from './review.mjs';
 
 const MAX_ROUNDS_BEFORE_ESCALATION = 3;
 const MIN_DEPLOY_GUIDE_CHARS = 300;
+const MIN_REPORT_BYTES = 200;
 // Tokens only this solution needs, written at the visual design system stage.
 const SOLUTION_TOKENS = 'design/visual/tokens.json';
 
@@ -202,46 +206,27 @@ function projectFolder(cwd) {
   return repos.length === 1 ? repos[0] : cwd;
 }
 
-// After the commit, the branch is pushed to its remote, when it has one, so that
-// the confirmed work is on the server and another machine can go on from it.
-// Never forced. A push that fails changes nothing about the confirmation.
-function pushConfirmed(git) {
-  if (/^(off|0|false|no)$/i.test(process.env.PROCESS_FACTORY_PUSH || '')) return '';
-  const branch = String(git(['symbolic-ref', '--short', '-q', 'HEAD']).stdout || '').trim();
-  const remotes = String(git(['remote']).stdout || '').split('\n').map((x) => x.trim()).filter(Boolean);
-  if (!remotes.length) return ' Not pushed: this repository has no remote.';
-  if (!branch) return ' Not pushed: no branch is checked out. Push it yourself.';
-  const set = String(git(['config', '--get', `branch.${branch}.remote`]).stdout || '').trim();
-  const remote = remotes.includes(set) ? set : remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : null;
-  if (!remote) return ' Not pushed: the repository has several remotes and none is set for this branch. Push it yourself.';
-  let r;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    r = git(['push', '-q', '-u', remote, `HEAD:refs/heads/${branch}`]);
-    if (r.status === 0) return ` Pushed to ${remote}, branch ${branch}.`;
-    if (!/timed? ?out|could not resolve|connection|network|503|502|504/i.test(String(r.stderr || ''))) break;
-  }
-  const why = String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n').filter((l) => !/^(To |hint:|remote:\s*$)/.test(l))[0] || 'no reason given';
-  return ` NOT PUSHED to ${remote}, branch ${branch}: ${why.slice(0, 240)}. The commit is in this copy only, and is lost if this machine is. Tell the user, and push it once the cause is settled: the next confirmation tries again.`;
-}
-
-// A confirmed stage is committed to the project's git repository, when there is
-// one: the files of the solution, the shared design system, and at the build the
-// files the build lock covers (never a local settings file, a log or a database).
-// The commit holds only those paths, is then pushed, and never stops a
-// confirmation: when it cannot be made, the reason is returned as a note.
-function commitConfirmed(ctx, stage, by) {
-  if (/^(off|0|false|no)$/i.test(process.env.PROCESS_FACTORY_COMMIT || '')) return null;
-  const project = path.dirname(ctx.rootDir);
-  const git = (args, input) => spawnSync('git', args, { cwd: project, input, encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
-  const top = git(['rev-parse', '--show-toplevel']);
-  if (top.error || top.status !== 0) return 'Not committed: this project is not a git repository. After "git init", every confirmed stage is committed by itself.';
-  const rel = (abs) => path.relative(project, abs).split(path.sep).join('/');
-  const whole = [ctx.solutionDir, path.join(ctx.rootDir, 'design-system'), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, ROOT_MARKER)].filter(exists).map(rel);
-  const fail = (r) => `Not committed: git refused (${String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n')[0].slice(0, 200)}). The confirmation stands. Commit the project yourself.`;
+// ---------- saving ----------
+// The work is saved to the project's git repository, when there is one, after
+// every command that changes a solution: after every agent's work is handed
+// in or recorded, after every sprint, and when the user confirms a phase.
+// Each save is one commit of the solution's folder, the shared design system,
+// the user's words, and from the build on the code and the tests (never a
+// local settings file, a log or a database), pushed to the product's branch.
+// A save of work the user has not confirmed says so in its title. A save
+// never stops the factory: when it cannot be made, the reason is one line.
+function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
+  if (switchedOff('PROCESS_FACTORY_COMMIT')) return null;
+  const repo = openRepo(ctx.rootDir);
+  if (!repo) return quiet ? null : 'Not committed: this project is not a git repository. After "git init", the work is saved by itself: every step, and every confirmed phase.';
+  productBranch(ctx.rootDir, repo); // kept in the workspace file, so that it is part of this save
+  const { git, rel, project } = repo;
+  const whole = [ctx.solutionDir, path.join(ctx.rootDir, DESIGN_SYSTEM_DIRNAME), path.join(ctx.rootDir, WORDS_DIRNAME), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, ROOT_MARKER), path.join(ctx.rootDir, WORKSPACE_FILE)].filter((p) => p && exists(p)).map(rel);
+  const fail = (r) => `Not committed: git refused (${String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n')[0].slice(0, 200)}).${quiet ? '' : ' The confirmation stands.'} Commit the project yourself.`;
   let r = git(['add', '-A', '--', ...whole]);
   if (r.status !== 0) return fail(r);
   const paths = [...whole];
-  if (stage.id === 'build') {
+  if (withBuild && ctx.solutionDir) {
     const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
     const dirs = art.rels.map((x) => rel(path.resolve(art.base, x))).filter((x) => x && !x.startsWith('..') && exists(path.join(project, x)));
     let files = [...lockedFiles(ctx.rootDir, ctx.solutionDir, 'build').files.values()].map(rel).filter((x) => !x.startsWith('..'));
@@ -262,12 +247,24 @@ function commitConfirmed(ctx, stage, by) {
       }
     }
   }
-  if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return (pushConfirmed(git).trim() || null);
-  const title = `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${by}`.replace(/\s+/g, ' ');
-  r = git(['commit', '-q', '-m', title, '-m', `Committed by the process factory when the stage was confirmed (solution "${ctx.slug}", round ${ctx.state.stages[stage.id].round}).`, '--', ...paths]);
-  if (r.status !== 0) return fail(r);
-  const sha = git(['rev-parse', '--short', 'HEAD']);
-  return `Committed to git as ${String(sha.stdout || '').trim()}: "${title}".${pushConfirmed(git)}`;
+  const saved = commitAndPush(ctx.rootDir, repo, paths, title.replace(/\s+/g, ' '), body);
+  return saved.line || null;
+}
+
+// A command that changed a solution asks for a save. It is made once the
+// command has finished, and its one line is the last thing printed.
+let pendingSave = null;
+function checkpoint(ctx, what) { pendingSave = { ctx, what }; }
+function runPendingSave() {
+  if (!pendingSave) return;
+  const { ctx, what } = pendingSave;
+  pendingSave = null;
+  try {
+    const name = (ctx.state && ctx.state.name) || ctx.slug || 'factory';
+    const built = Boolean(ctx.state && ctx.state.stages && ctx.state.stages.build.status !== 'pending');
+    const line = saveWork(ctx, `${name}: ${what} (not confirmed)`, `Saved by the process factory so that no work is lost${ctx.slug ? ` (solution "${ctx.slug}")` : ''}. The user has not confirmed this work yet.`, { quiet: true, withBuild: built });
+    if (line) console.log(line);
+  } catch (e) { console.log(`Not saved to git: ${e.message}`); }
 }
 
 const lockDir = (solutionDir, stageId) => path.join(solutionDir, LOCKS_DIRNAME, stageId);
@@ -336,6 +333,190 @@ function questionsNote(ctx) {
   if (!open.length) return '';
   return `\nOpen domain questions (no stage can be confirmed while one is open). Put each to the user in plain words, end your turn, then record their reply with: answer ${ctx.slug} <id> --by <name> --words "<their reply, word for word>"\n${open.map((q) => `  ${q.id} from ${q.from} at ${q.stage} (${q.report}): ${q.text.slice(0, 240)}${q.text.length > 240 ? '…' : ''}`).join('\n')}`;
 }
+
+// ---------- sprints ----------
+// Development and Testing runs in sprints, one per slice of the confirmed
+// build plan, in the plan's order. The Software Engineer builds one slice,
+// the QA Engineer and the Senior Software Engineer check it, and a fail is
+// fixed before the next slice starts. The user gets a note after every sprint
+// and confirms nothing until the last one has passed and every auditor of the
+// phase has checked the whole product.
+
+const sprintDir = (id) => `reports/build/sprints/${id}`;
+
+function sprintBoard(ctx) {
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const slices = (Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && typeof x === 'object' && /^SL-\d{2,}$/.test(String(x.id || '')));
+  const st = ctx.state.stages.build;
+  const kept = st.sprints && typeof st.sprints === 'object' ? st.sprints : {};
+  const rows = slices.map((x, i) => {
+    const rec = kept[x.id] || {};
+    return { n: i + 1, id: x.id, name: String(x.name || ''), covers: Array.isArray(x.covers) ? x.covers.filter((c) => typeof c === 'string') : [], done_when: String(x.done_when || ''), status: rec.status || 'pending', round: rec.round || 0, checks: rec.checks || [], digest: rec.digest || null, submitted_at: rec.submitted_at || null, passed_at: rec.passed_at || null, last_failure: rec.last_failure || null };
+  });
+  return { rows, total: rows.length, passed: rows.filter((r) => r.status === 'passed').length, current: rows.find((r) => r.status !== 'passed') || null };
+}
+
+const sprintLabel = (b, row) => `Sprint ${row.n} of ${b.total} (slice ${row.id}${row.name ? ` "${row.name}"` : ''})`;
+
+function sprintRecord(ctx, id) {
+  const st = ctx.state.stages.build;
+  if (!st.sprints || typeof st.sprints !== 'object') st.sprints = {};
+  if (!st.sprints[id]) st.sprints[id] = { status: 'pending', round: 0, checks: [] };
+  return st.sprints[id];
+}
+
+// What a slice must show before it passes: its system rules, transitions and
+// exceptions in code and in tests, and for the QA Engineer a proving test each.
+function sliceDuties(ctx, row) {
+  const trace = traceReport(ctx);
+  const mine = new Set(row.covers);
+  const gaps = Object.fromEntries(Object.entries(trace.gaps.build).filter(([name]) => name !== 'messages_not_in_code').map(([name, list]) => [name, list.filter((id) => mine.has(id))]));
+  return { gaps, mustProve: trace.must_prove.filter((id) => mine.has(id)) };
+}
+
+function requireSprint(ctx, verb) {
+  requireCurrent(ctx, 'build', verb);
+  const st = ctx.state.stages.build;
+  if (st.status !== 'in_progress') refuse(`Stage "build" is ${st.status.replace('_', ' ')}. Sprints run while it is in progress.`);
+  const board = sprintBoard(ctx);
+  if (!board.total) refuse('The confirmed build plan lists no slice, so there is no sprint to run.');
+  if (!board.current) refuse(`Every sprint has passed. Run: submit ${ctx.slug} build`);
+  return { st, board, row: board.current };
+}
+
+function sprintSubmit(ctx) {
+  const { board, row } = requireSprint(ctx, 'run a sprint');
+  const digest = currentDigest(ctx.rootDir, ctx.solutionDir, 'build');
+  if (!digest) refuse('The code and test folders of the build plan hold no files yet, so there is no sprint to hand in.');
+  if (row.status === 'checking' && digest === row.digest) refuse(`${sprintLabel(board, row)} is already handed in and waits for its checks: ${whoAll(SPRINT_CHECKERS.filter((a) => !row.checks.some((c) => c.agent === a)))}.`);
+  if (row.status === 'building' && row.last_failure && digest === row.digest) refuse(`Nothing in the code or the tests changed since ${sprintLabel(board, row)} failed its check (${row.last_failure.reports.join(', ')}). The ${who('builder')} fixes the findings first.`);
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  if (!plan.tokens_path || !plan.messages_path) refuse(`The confirmed build plan names no ${!plan.tokens_path ? 'tokens_path' : 'messages_path'}. Reopen the architecture to add it: reopen ${ctx.slug} architecture --reason "name tokens_path and messages_path in the build plan"`);
+  const off = generatedProblems(ctx, 'build');
+  if (off.length) refuse(`These files are not what the design system and the message wording produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand.`);
+  const rec = sprintRecord(ctx, row.id);
+  const round = rec.round + 1;
+  const report = `${sprintDir(row.id)}/builder-r${round}.md`;
+  const reportFile = path.join(ctx.solutionDir, report);
+  if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`${sprintLabel(board, row)} cannot be handed in without the ${roleTitle('builder')}'s sprint report, ${report}. Its "For the user" section says what works now and how to try it: the user's note after the sprint is made from it.`);
+  Object.assign(rec, { status: 'checking', round, digest, submitted_at: now(), checks: [] });
+  log(ctx.state, 'sprint-submitted', 'build', `${row.id}, round ${round}`);
+  const asked = registerQuestions(ctx, 'build', 'builder', report, fs.readFileSync(reportFile, 'utf8'));
+  saveState(ctx.solutionDir, ctx.state);
+  checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) built, round ${round}`);
+  console.log(`${sprintLabel(board, row)} is handed in (round ${round}). Dispatch a fresh ${whoAll(SPRINT_CHECKERS)}, each for this slice only. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${round}.md`);
+  if (asked) console.log(`The ${roleTitle('builder')} raised domain questions in ${report}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
+}
+
+function sprintCheck(ctx, opt) {
+  const { board, row } = requireSprint(ctx, 'be checked');
+  if (row.status !== 'checking') refuse(`${sprintLabel(board, row)} is not handed in yet. The ${who('builder')} builds the slice, then: sprint ${ctx.slug} submit`);
+  const rec = sprintRecord(ctx, row.id);
+  const agent = String(opt.agent || '').replace(/^process-factory:/, '');
+  if (!SPRINT_CHECKERS.includes(agent)) refuse(`"${agent}" does not check a sprint. A sprint is checked by: ${whoAll(SPRINT_CHECKERS)}. The other auditors of the phase check the whole product after the last sprint.`);
+  if (typeof opt.report !== 'string') refuse('A sprint check needs --report <file>: the checker\'s written report.');
+  const reportPath = path.resolve(ctx.solutionDir, opt.report);
+  const reportRel = path.relative(ctx.solutionDir, reportPath).split(path.sep).join('/');
+  if (!isInside(path.join(ctx.solutionDir, sprintDir(row.id)), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < MIN_REPORT_BYTES) refuse(`Report ${opt.report} must be a real report saved under ${sprintDir(row.id)}/ in the solution folder.`);
+  if (fs.statSync(reportPath).mtimeMs < Date.parse(rec.submitted_at) - 2000) refuse(`Report ${opt.report} is older than this hand-in of the sprint. Each round is checked afresh and gets its own report.`);
+  const text = fs.readFileSync(reportPath, 'utf8');
+  const read = readAuditReport(text);
+  if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The checker (${agent}) corrects its report. Nobody else edits it.`);
+  if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}". Each check is recorded from the checker's own report.`);
+  const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
+  if (!new RegExp(`\\b${row.id}\\b`).test(heading)) refuse(`Report ${opt.report} does not name the slice in its first heading. It reads "# Build sprint ${row.id} audit by ${agent}, round ${rec.round}".`);
+  for (const key of ['blocking', 'major', 'minor']) {
+    if (read.listed[key] !== read.counts[key]) refuse(`Report ${opt.report} states ${read.counts[key]} ${key} finding(s) but lists ${read.listed[key]} under headings like "### F-1 (${key}) title". The checker (${agent}) makes the two agree.`);
+  }
+  if (currentDigest(ctx.rootDir, ctx.solutionDir, 'build') !== rec.digest) refuse(`The code changed after ${sprintLabel(board, row)} was handed in. Run: sprint ${ctx.slug} submit again, and both checkers check what is there now.`);
+  const prior = rec.checks.find((c) => c.agent === agent);
+  if (prior) refuse(`${agent} already reported on this round of the sprint: ${prior.verdict}, in ${prior.report}. The first verdict of a round stands. A fail is answered by a fix and a new round, never by a second report.`);
+  const counts = read.counts;
+  let verdict = read.verdict;
+  let target = null;
+  if (verdict === 'upstream') {
+    if (!read.target) refuse(`Report ${opt.report} gives an upstream verdict without naming the stage: "Verdict: upstream (target: <stage>)".`);
+    target = requireStage(read.target);
+    if (target.id === 'build') { verdict = 'fail'; target = null; }
+  }
+  if (verdict === 'pass') {
+    if (counts.blocking || counts.major) refuse(`A pass with ${counts.blocking} blocking and ${counts.major} major finding(s) is not a pass. The verdict is fail, or upstream if an earlier stage must change.`);
+    const duties = sliceDuties(ctx, row);
+    if (countGaps(duties.gaps)) refuse(`The sprint cannot pass while what its slice covers is not traceable in code and tests:\n${formatGaps(duties.gaps)}\nEach id appears in the code and in a test, or the confirmed build plan lists it under not_in_code with a reason.`);
+    if (agent === 'tester') {
+      const off = proofProblems(ctx, rec.submitted_at, duties.mustProve);
+      if (off.length) refuse(`The ${roleTitle('tester')}'s pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe ${roleTitle('tester')} corrects it. Nobody else writes it.`);
+    }
+  } else if (!counts.blocking && !counts.major) {
+    refuse(`A ${verdict} verdict names at least one blocking or major finding.`);
+  }
+  const entry = { agent, verdict, ...counts, report: reportRel, summary: read.titles.slice(0, 3).join('; ') || (verdict === 'pass' ? 'no blocking or major finding' : 'see the report'), at: now(), round: rec.round };
+  if (target) entry.target = target.id;
+  rec.checks.push(entry);
+  log(ctx.state, `sprint-check-${verdict}`, 'build', `${row.id} ${agent}: ${entry.summary}`);
+  const asked = registerQuestions(ctx, 'build', agent, reportRel, text);
+  if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
+  const waiting = SPRINT_CHECKERS.filter((a) => !rec.checks.some((c) => c.agent === a));
+  const saved = (what) => { saveState(ctx.solutionDir, ctx.state); checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) ${what}`); };
+  if (waiting.length) {
+    saved(`checked by ${agent}: ${verdict}`);
+    console.log(`Recorded: ${agent} says ${verdict}. Still to report: ${whoAll(waiting)}.`);
+    return;
+  }
+  const ups = rec.checks.filter((c) => c.verdict === 'upstream');
+  const fails = rec.checks.filter((c) => c.verdict === 'fail');
+  if (ups.length) {
+    const earliest = ups.reduce((best, c) => (stageIndex(c.target) < stageIndex(best.target) ? c : best), ups[0]);
+    const reason = [...ups, ...fails].map((c) => `${c.agent} at sprint ${row.id}: ${c.summary} (see ${c.report})`).join(' | ');
+    const rerun = reopenFrom(ctx, earliest.target, reason, ups.map((c) => c.agent).join(', '));
+    saved('found an earlier phase must change');
+    console.log(`Upstream change needed. Stage "${earliest.target}" is reopened. These stages run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`);
+    console.log(`Reports for the maker of "${earliest.target}": ${[...ups, ...fails].map((c) => c.report).join(', ')}`);
+    return;
+  }
+  if (fails.length) {
+    rec.status = 'building';
+    rec.last_failure = { round: rec.round, reports: fails.map((c) => c.report), summary: fails.map((c) => `${c.agent}: ${c.summary}`).join(' | ') };
+    saved('failed its check');
+    console.log(`${sprintLabel(board, row)} failed its check. The ${who('builder')} fixes the findings in ${rec.last_failure.reports.join(', ')} before any other slice is touched, then: sprint ${ctx.slug} submit. Both checkers check the fix.`);
+    if (rec.round >= MAX_ROUNDS_BEFORE_ESCALATION) console.log(`This sprint has now failed ${rec.round} time(s). Tell the user plainly what keeps failing, then carry on unless they decide otherwise.`);
+    return;
+  }
+  rec.status = 'passed';
+  rec.passed_at = now();
+  log(ctx.state, 'sprint-passed', 'build', `${row.id}, round ${rec.round}`);
+  saveState(ctx.solutionDir, ctx.state);
+  const page = writeReview(ctx, 'build');
+  checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) passed`);
+  const after = sprintBoard(ctx);
+  console.log(`${sprintLabel(board, row)} passed: ${after.passed} of ${after.total} sprints done.`);
+  console.log(`Tell the user now, in a short note that asks for nothing: what works now and how to try it, from the "For the user" section of ${sprintDir(row.id)}/builder-r${rec.round}.md${page.rel ? `, and that the review page shows it with the tests that prove each rule: ${page.rel}` : ''}. Do not wait for a reply: ${after.current ? `the next sprint starts by itself. Next: ${sprintLabel(after, after.current)}.` : `every sprint has passed. Next: submit ${ctx.slug} build, and every auditor of the phase checks the whole product once.`}`);
+}
+
+// ---------- review pages ----------
+// When the audits of a phase have passed, and after every sprint, the
+// orchestrator writes a page the user can explore: the work as it is about to
+// be confirmed, what each auditor checked, what was sent back and fixed. It
+// is made from the files, never written by an agent, and it is one file that
+// opens anywhere.
+function writeReview(ctx, stageId) {
+  try {
+    let trace = null;
+    try { trace = traceReport(ctx); } catch { /* no spec to trace yet */ }
+    const dir = path.join(ctx.solutionDir, REVIEW_DIRNAME);
+    const file = path.join(dir, stageId, 'index.html');
+    writeFileAtomic(file, renderReview({ rootDir: ctx.rootDir, solutionDir: ctx.solutionDir, slug: ctx.slug, state: ctx.state, stageId, trace, sprints: stageId === 'build' ? sprintBoard(ctx) : null }));
+    writeFileAtomic(path.join(dir, 'index.html'), renderReviewIndex({ solutionDir: ctx.solutionDir, slug: ctx.slug, state: ctx.state }));
+    return { rel: path.relative(path.dirname(ctx.rootDir), file).split(path.sep).join('/') };
+  } catch (e) {
+    return { rel: null, error: `The review page of "${stageId}" could not be written (${e.message}). The phase itself is not affected: show the user the files.` };
+  }
+}
+
+const reviewPath = (ctx, stageId) => {
+  const file = path.join(ctx.solutionDir, REVIEW_DIRNAME, stageId, 'index.html');
+  return exists(file) ? path.relative(path.dirname(ctx.rootDir), file).split(path.sep).join('/') : null;
+};
 
 function reopenFrom(ctx, targetId, reason, by) {
   const idx = stageIndex(targetId);
@@ -451,22 +632,22 @@ function traceReport(ctx) {
     const strays = [...found].filter((id) => !known.has(id) && !id.startsWith('SL-') && !(area === 'tasks' && id.startsWith('TK-')));
     if (strays.length) unknown[area] = strays.sort();
   }
-  // What the tester's run must prove, id by id.
+  // What the QA Engineer's run must prove, id by id.
   const mustProve = [...new Set([...systemRules, ...ids.T, ...ids.EX])].filter((id) => !waived.has(id));
   return { gaps, unknown_ids: unknown, waived: Object.fromEntries(waived), task_ids: taskIds, must_prove: mustProve };
 }
 
-// The tester's proof, reports/build/proof.json: the run it made and, for
+// The QA Engineer's proof, reports/build/proof.json: the run it made and, for
 // every system rule, transition and exception, the test file that proves it.
-// The orchestrator checks it before it records the tester's pass.
-function proofProblems(ctx, st) {
+// The orchestrator checks it before it records the QA Engineer's pass.
+function proofProblems(ctx, since, mustProve) {
   const rel = 'reports/build/proof.json';
   const file = path.join(ctx.solutionDir, rel);
-  if (!exists(file)) return [`${rel} is missing. The tester writes it from its run: { "command": "...", "passed": <n>, "failed": 0, "proven": [{ "id": "R-01", "file": "<a test file inside the test paths>", "test": "<the test's title>" }] }.`];
+  if (!exists(file)) return [`${rel} is missing. The QA Engineer writes it from its run: { "command": "...", "passed": <n>, "failed": 0, "proven": [{ "id": "R-01", "file": "<a test file inside the test paths>", "test": "<the test's title>" }] }.`];
   let proof;
   try { proof = readJson(file); } catch (e) { return [`${rel} is not valid JSON: ${e.message}`]; }
   const problems = [];
-  if (st.submitted_at && fs.statSync(file).mtimeMs < Date.parse(st.submitted_at) - 2000) problems.push(`${rel} is older than this submission. Every round is run again and gets its own proof.`);
+  if (since && fs.statSync(file).mtimeMs < Date.parse(since) - 2000) problems.push(`${rel} is older than this submission. Every round and every sprint is run again and gets its own proof.`);
   if (!(Number(proof && proof.passed) > 0) || Number(proof.failed) !== 0) problems.push(`${rel} must state the run: "passed" above 0 and "failed": 0. It states passed ${proof && proof.passed}, failed ${proof && proof.failed}.`);
   const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
   const named = new Map();
@@ -480,7 +661,7 @@ function proofProblems(ctx, st) {
     if (!(art.testRels || []).some((r) => isInside(path.resolve(art.base, r), abs)) || !exists(abs) || !fs.statSync(abs).isFile()) return false;
     try { return fs.readFileSync(abs, 'utf8').includes(id); } catch { return false; }
   };
-  const missing = traceReport(ctx).must_prove.filter((id) => !(named.get(id) || []).some((f) => holds(id, f)));
+  const missing = mustProve.filter((id) => !(named.get(id) || []).some((f) => holds(id, f)));
   if (missing.length) problems.push(`${rel} names no test file inside the test paths that holds: ${missing.join(', ')}. Each system rule, transition and exception is proven by a test that names it.`);
   return problems;
 }
@@ -783,7 +964,7 @@ function requireSystemBase(ctx, stageId) {
   const pending = ctx.state.stages[stageId].system;
   if (!pending || !pending.publish) return;
   const latest = latestVersion(ctx.rootDir);
-  if (latest !== pending.base) refuse(`Design system version ${latest} was published while stage "${stageId}" of ${ctx.slug} was in audit. Run begin, have the design lead bring its changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${part}/ as version ${latest + 1}, and submit again so every auditor sees it.`);
+  if (latest !== pending.base) refuse(`Design system version ${latest} was published while stage "${stageId}" of ${ctx.slug} was in audit. Run begin, have the Head of Design bring its changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${part}/ as version ${latest + 1}, and submit again so every auditor sees it.`);
 }
 
 const versionDigest = (rootDir, n) => digestPaths(versionDir(rootDir, n), ['.']);
@@ -1087,7 +1268,7 @@ const commands = {
     const solutionDir = path.join(rootDir, slug);
     if (exists(path.join(solutionDir, 'state.json'))) refuse(`Solution "${slug}" already exists. Use "next ${slug}" to continue it.`);
     const name = typeof opt.name === 'string' ? opt.name : slug;
-    for (const d of ['notes', 'reports', 'design/direction', 'design/visual', 'architecture', 'rollout/guides']) fs.mkdirSync(path.join(solutionDir, d), { recursive: true });
+    for (const d of ['notes', 'reports', REVIEW_DIRNAME, 'design/direction', 'design/visual', 'architecture', 'rollout/guides']) fs.mkdirSync(path.join(solutionDir, d), { recursive: true });
     writeJson(path.join(solutionDir, 'spec.json'), emptySpec(name, slug));
     // The record of the user's messages and the counter are this machine's, not the project's.
     const ignore = path.join(rootDir, '.gitignore');
@@ -1095,7 +1276,11 @@ const commands = {
     const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])), history: [], accepted_words: [], questions: [] };
     log(state, 'created', 'spec', name);
     saveState(solutionDir, state);
+    const repo = openRepo(rootDir);
+    const branch = repo ? productBranch(rootDir, repo) : null;
+    checkpoint({ rootDir, solutionDir, state, slug }, 'solution created');
     console.log(`Created ${path.relative(process.cwd(), solutionDir) || solutionDir}`);
+    if (branch) console.log(`Saved to git branch "${branch}" after every step, confirmed or not, whatever branch a session has checked out: every session works from that one branch. To name another: branch <name>`);
     console.log(`Profile: ${path.relative(process.cwd(), profile)} (technology and brand facts every solution inherits)`);
     console.log(`Design system: ${path.relative(process.cwd(), sysDir)} (published versions, shared by every solution; ${latestVersion(rootDir) ? `latest is version ${latestVersion(rootDir)}` : 'none published yet'})`);
     console.log(`Next: begin ${slug} spec`);
@@ -1118,6 +1303,9 @@ const commands = {
     else if (st.status === 'submitted' || st.status === 'ready') st.round += 1;
     const seeded = partOfStage(stage.id) ? seedPart(ctx, partOfStage(stage.id)) : '';
     const was = st.status;
+    // A new run of the build, after something before it changed, runs every
+    // sprint again. A build that is only reworked keeps the sprints it passed.
+    if (stage.id === 'build' && ['pending', 'stale', 'confirmed'].includes(was)) st.sprints = {};
     st.status = 'in_progress';
     st.audits = [];
     st.carry = null;
@@ -1125,7 +1313,14 @@ const commands = {
     st.confirmed = null;
     log(ctx.state, 'began', stage.id, `round ${st.round}${was === 'stale' ? ', rerun after an upstream change' : ''}${typeof opt.reason === 'string' ? ': ' + opt.reason : ''}`);
     saveState(ctx.solutionDir, ctx.state);
-    console.log(`Stage "${stage.id}" is in progress (round ${st.round}). Maker: ${stage.maker}. When the work is done: submit ${ctx.slug} ${stage.id}`);
+    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} started, round ${st.round}`);
+    console.log(`${phaseName(stage.id)} (stage "${stage.id}") is in progress, round ${st.round}. Maker: ${who(stage.maker)}.${stage.id === 'build' ? '' : ` When the work is done: submit ${ctx.slug} ${stage.id}`}`);
+    if (stage.id === 'build') {
+      const board = sprintBoard(ctx);
+      console.log(board.current
+        ? `It runs in ${board.total} sprint(s), one per slice of the build plan, in the plan's order. Each sprint: the ${roleTitle('builder')} builds one slice, the ${SPRINT_CHECKERS.map(roleTitle).join(' and the ')} check it, a fail is fixed before the next slice, and the user gets a short note. Run: next ${ctx.slug}`
+        : `Every sprint of this build has passed before. The ${roleTitle('builder')} makes the change, then: submit ${ctx.slug} build`);
+    }
     if (seeded) console.log(seeded);
     if (stage.id === 'build' && ctx.state.releases) console.log(releaseNote(ctx));
     if (st.round > MAX_ROUNDS_BEFORE_ESCALATION) console.log(`Note: this is round ${st.round}. Tell the user plainly why this stage keeps coming back before going on.`);
@@ -1173,6 +1368,8 @@ const commands = {
     }
     if (stage.id === 'architecture') validateBuildPlan(ctx);
     if (stage.id === 'build') {
+      const board = sprintBoard(ctx);
+      if (board.current) refuse(`The build is handed to its auditors after the last sprint, and ${sprintLabel(board, board.current)} has not passed (${board.passed} of ${board.total} done). Run: next ${ctx.slug}`);
       const plan = loadBuildPlan(ctx.solutionDir) || {};
       const projectDir = path.dirname(ctx.rootDir);
       for (const key of ['code_paths', 'test_paths']) for (const p of plan[key] || []) if (!listFiles(path.resolve(projectDir, p)).length) refuse(`"${p}" from the build plan holds no files yet.`);
@@ -1207,8 +1404,9 @@ const commands = {
       if (asked) notes.push(`The maker raised domain questions in ${makerReport}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
     }
     saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} handed to its auditors, round ${st.round}`);
     const due = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name));
-    console.log(`Stage "${stage.id}" submitted (round ${st.round}). Required audits, each by a fresh agent: ${due.join(', ')}.`);
+    console.log(`Stage "${stage.id}" submitted (round ${st.round}). Required audits, each by a fresh agent: ${whoAll(due)}.`);
     if (st.audits.length) console.log(`Passed last round and carried, not audited again: ${st.audits.map((a) => a.agent).join(', ')}.`);
     for (const n of notes) console.log(n);
   },
@@ -1220,10 +1418,10 @@ const commands = {
     const st = ctx.state.stages[stage.id];
     if (st.status !== 'submitted' && st.status !== 'ready') refuse(`Stage "${stage.id}" is ${st.status}, so there is nothing to audit. Work is submitted first.`);
     const agent = String(opt.agent || '').replace(/^process-factory:/, '');
-    if (!stage.auditors.includes(agent)) refuse(`"${agent}" does not audit stage "${stage.id}". Its auditors: ${stage.auditors.join(', ')}.`);
+    if (!stage.auditors.includes(agent)) refuse(`"${agent}" does not audit stage "${stage.id}". Its auditors: ${whoAll(stage.auditors)}.`);
     if (typeof opt.report !== 'string') refuse('An audit needs --report <file>: the auditor\'s written report.');
     const reportPath = path.resolve(ctx.solutionDir, opt.report);
-    if (!isInside(path.join(ctx.solutionDir, 'reports'), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < 200) refuse(`Report ${opt.report} must be a real report saved under reports/ in the solution folder.`);
+    if (!isInside(path.join(ctx.solutionDir, 'reports'), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < MIN_REPORT_BYTES) refuse(`Report ${opt.report} must be a real report saved under reports/ in the solution folder.`);
     if (st.submitted_at && fs.statSync(reportPath).mtimeMs < Date.parse(st.submitted_at) - 2000) refuse(`Report ${opt.report} is older than this submission. Each round is audited afresh and gets its own report.`);
     // The verdict and the counts are read from the report itself. What the
     // command says about them is only checked against it.
@@ -1272,8 +1470,8 @@ const commands = {
         const group = traceReport(ctx).gaps.build;
         if (countGaps(group)) refuse(`The build cannot pass while the spec is not fully traceable in code and tests:\n${formatGaps(group)}\nEach id appears in the code and in a test, or the confirmed build plan lists it under not_in_code with a reason.`);
         if (agent === 'tester') {
-          const off = proofProblems(ctx, st);
-          if (off.length) refuse(`The tester's pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe tester corrects it. Nobody else writes it.`);
+          const off = proofProblems(ctx, st.submitted_at, traceReport(ctx).must_prove);
+          if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe tester corrects it. Nobody else writes it.`);
         }
       }
     } else if (!counts.blocking && !counts.major) {
@@ -1287,9 +1485,11 @@ const commands = {
     const asked = registerQuestions(ctx, stage.id, agent, reportRel, fs.readFileSync(reportPath, 'utf8'));
     if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name));
+    const phase = `phase ${stageIndex(stage.id) + 1} ${stage.id}`;
     if (waiting.length) {
       saveState(ctx.solutionDir, ctx.state);
-      console.log(`Recorded: ${agent} says ${effective}. Still to report: ${waiting.join(', ')}.`);
+      checkpoint(ctx, `${phase} audited by ${agent}: ${effective}, round ${st.round}`);
+      console.log(`Recorded: ${agent} says ${effective}. Still to report: ${whoAll(waiting)}.`);
       return;
     }
 
@@ -1301,6 +1501,7 @@ const commands = {
       const reason = [...ups, ...fails].map((a) => `${a.agent} at stage ${stage.id}: ${a.summary || 'change needed'} (see ${a.report})`).join(' | ');
       const rerun = reopenFrom(ctx, earliest.target, reason, ups.map((a) => a.agent).join(', '));
       saveState(ctx.solutionDir, ctx.state);
+      checkpoint(ctx, `${phase} audited: an earlier phase must change (${earliest.target})`);
       console.log(`Upstream change needed. Stage "${earliest.target}" is reopened. These stages run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`);
       console.log(`Reports for the maker of "${earliest.target}": ${[...ups, ...fails].map((a) => a.report).join(', ')}`);
       return;
@@ -1312,8 +1513,9 @@ const commands = {
       st.round += 1;
       st.ready_turn = null;
       saveState(ctx.solutionDir, ctx.state);
+      checkpoint(ctx, `${phase} failed its audit, round ${st.round - 1}`);
       const again = stage.auditors.filter((name) => !st.carry.audits.some((a) => a.agent === name));
-      console.log(`Stage "${stage.id}" failed its audit and is back in progress (round ${st.round}). The maker (${stage.maker}) fixes the findings in ${st.last_failure.reports.join(', ')}, then: submit ${ctx.slug} ${stage.id}. These audit again: ${again.join(', ')}.`);
+      console.log(`Stage "${stage.id}" failed its audit and is back in progress (round ${st.round}). The maker, ${who(stage.maker)}, fixes the findings in ${st.last_failure.reports.join(', ')}, then: submit ${ctx.slug} ${stage.id}. These audit again: ${again.join(', ')}.`);
       if (st.round > MAX_ROUNDS_BEFORE_ESCALATION) console.log(`This stage has now failed ${st.round - 1} time(s). Tell the user plainly what keeps failing, then carry on unless they decide otherwise.`);
       return;
     }
@@ -1322,7 +1524,10 @@ const commands = {
     st.ready_at = now();
     if (st.ready_turn !== null) ctx.state.hooks_seen = true;
     saveState(ctx.solutionDir, ctx.state);
-    console.log(`All audits passed for "${stage.id}". It now waits for the user. Present the stage to them, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}`);
+    const page = writeReview(ctx, stage.id);
+    checkpoint(ctx, `${phase} passed its audits, waits for the ${USER_ROLE}`);
+    console.log(`All audits passed for "${stage.id}". It now waits for the user. Present the phase to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}`);
+    if (page.error) console.log(page.error);
   },
 
   confirm({ pos, opt }) {
@@ -1369,7 +1574,9 @@ const commands = {
       const spec = loadSpec(ctx.solutionDir);
       fs.writeFileSync(path.join(ctx.solutionDir, 'spec.md'), renderSpec(spec, `Confirmed by ${opt.by} on ${st.confirmed.at.slice(0, 10)}. Locked at ${digest.slice(0, 12)}.`));
     }
-    const committed = commitConfirmed(ctx, stage, opt.by);
+    const page = writeReview(ctx, stage.id);
+    if (page.error) console.log(page.error);
+    const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by the process factory when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: ctx.state.stages.build.status !== 'pending' });
     const upcoming = STAGES[stageIndex(stage.id) + 1];
     console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' (Turn guard inactive: hooks are not running here.)' : ''}`);
     if (committed) console.log(committed);
@@ -1386,6 +1593,7 @@ const commands = {
     if (open && stageIndex(stage.id) > open.index) refuse(`Stage "${open.id}" is still open and comes before "${stage.id}". "${stage.id}" will run again anyway once "${open.id}" is confirmed.`);
     const rerun = reopenFrom(ctx, stage.id, opt.reason.trim(), typeof opt.by === 'string' ? opt.by : 'orchestrator');
     saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} reopened`);
     console.log(`Stage "${stage.id}" is reopened. These stages run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`);
   },
 
@@ -1456,7 +1664,7 @@ const commands = {
     for (const s of all) {
       if (s.damaged) { console.log(`\n${s.slug}\n  ! ${s.damaged}`); continue; }
       console.log(`\n${s.name} (${s.slug})`);
-      for (const r of s.stages) console.log(`  ${r.mark} ${r.id.padEnd(16)} ${r.label}`);
+      for (const r of s.stages) console.log(`  ${r.mark} ${r.phase}. ${`${r.title} (${r.id})`.padEnd(62)} ${r.label}`);
       console.log(`  Next: ${s.next.instruction.split('\n')[0]}`);
       if (s.questions.length) console.log(`  Open domain questions: ${s.questions.map((q) => q.id).join(', ')} (see: questions ${s.slug})`);
       if (pos[0]) { console.log('  Recent:'); for (const h of s.recent) console.log(`    ${h.at.slice(0, 16).replace('T', ' ')} ${h.event} ${h.stage} ${h.detail}`); }
@@ -1507,6 +1715,7 @@ const commands = {
     ctx.state.design_system_kept = { version: latest, lock_version: on, by: opt.by, words: opt.words.trim(), at: now() };
     log(ctx.state, 'kept-pin', SYSTEM_PARTS[changed.length ? changed[0].part : 'rules'].stage, `${opt.by}: "${opt.words.trim()}" (stays on version ${on}, latest is ${latest})`);
     saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, `keeps design system version ${on}`);
     console.log(`${ctx.slug} stays on design system version ${on}, which it keeps in its own copy. If a later version changes it again, the user is asked again.`);
   },
 
@@ -1530,7 +1739,7 @@ const commands = {
     if (!any) refuse(`${ctx.slug} has no design direction yet. It starts from the latest published version by itself.`);
     if (!behind.length) refuse(`${ctx.slug} is already on the latest design system (version ${latest}).`);
     for (const b of behind) {
-      if (partDigest(b.copy) !== b.lock.digest) refuse(`The design system copy of ${ctx.slug} in ${SYSTEM_PARTS[b.part].dir}/ has changes of its own that are not published. The design lead brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${b.part}/ by hand, in the stage that owns them.`);
+      if (partDigest(b.copy) !== b.lock.digest) refuse(`The design system copy of ${ctx.slug} in ${SYSTEM_PARTS[b.part].dir}/ has changes of its own that are not published. The Head of Design brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${b.part}/ by hand, in the stage that owns them.`);
       if (b.st.status === 'submitted' || b.st.status === 'ready') refuse(`Stage "${SYSTEM_PARTS[b.part].stage}" of ${ctx.slug} is in audit or waiting for the user. Run begin first, then adopt.`);
     }
     requireHooks(ctx);
@@ -1552,13 +1761,15 @@ const commands = {
       const rerun = reopenFrom(ctx, DIRECTION_STAGE, reason, opt.by);
       log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${from} to ${latest})`);
       saveState(solutionDir, state);
+      checkpoint(ctx, `adopts design system version ${latest}`);
       console.log(`${ctx.slug} adopts design system version ${latest}. Its patterns, content rules or brand voice changed, so these stages run again, in order: ${rerun.join(' > ')}.`);
       return;
     }
     if (!behind.some((b) => b.st.confirmed)) {
       log(state, 'adopted', SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest})`);
       saveState(solutionDir, state);
-      console.log(`${ctx.slug} now works on design system version ${latest}. The stage that holds what changed is not confirmed yet, so the design lead carries on against it.`);
+      checkpoint(ctx, `adopts design system version ${latest}`);
+      console.log(`${ctx.slug} now works on design system version ${latest}. The stage that holds what changed is not confirmed yet, so the Head of Design carries on against it.`);
       return;
     }
     // The rules only gained something: every confirmed stage stands. A
@@ -1573,6 +1784,7 @@ const commands = {
     if (visual && proto.status !== 'pending') proto.reopened = { at: now(), reason, by: opt.by };
     log(state, 'adopted', visual ? VISUAL_STAGE : SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest}, ${visual ? 'reruns from the prototype' : 'nothing reruns'})`);
     saveState(solutionDir, state);
+    checkpoint(ctx, `adopts design system version ${latest}`);
     console.log(visual
       ? `${ctx.slug} adopts design system version ${latest}. Only the look changed: its design direction, tasks, wireframes and visual design system stage stand, and every stage from the prototype on runs again, in order.`
       : `${ctx.slug} adopts design system version ${latest}, which only adds to the version it had. Nothing runs again.`);
@@ -1609,6 +1821,7 @@ const commands = {
     if (!stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, stageIndex(stage.id)).valid) refuse(`The files of stage "${stage.id}" were put back from the kept copy, but the stage still does not match what the user confirmed. Run: reopen ${ctx.slug} ${stage.id} --reason "..."`);
     log(ctx.state, 'restored', stage.id, `changed ${diff.changed.length}, added ${diff.added.length}, removed ${diff.removed.length}`);
     saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} put back as confirmed`);
     const list = (label, items) => (items.length ? ` ${label}: ${items.join(', ')}.` : '');
     console.log(`Stage "${stage.id}" is as the user confirmed it again.${list('Put back', [...diff.changed, ...diff.removed])}${list('Removed', diff.added)}`);
   },
@@ -1647,12 +1860,82 @@ const commands = {
       log(ctx.state, 'question-answered', q.stage, `${q.id} ${opt.by}: "${q.words}"`);
     }
     saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, `question ${q.id} closed`);
     const left = openQuestions(ctx.state);
     console.log(`${q.id} is closed.${left.length ? ` Still open: ${left.map((x) => x.id).join(', ')}.` : ' No domain question is open.'} Save the user's answer word for word in notes/, and reopen the spec if it changes how the business works.`);
   },
 
+  sprint({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse('Usage: sprint <slug> [submit | check --agent <name> --report <file>]');
+    if (pos[1] === 'submit') return sprintSubmit(ctx);
+    if (pos[1] === 'check') return sprintCheck(ctx, opt);
+    if (pos[1]) refuse(`Unknown sprint command "${pos[1]}". Use: sprint ${ctx.slug} submit, or sprint ${ctx.slug} check --agent <name> --report <file>.`);
+    const board = sprintBoard(ctx);
+    if (opt.json) { console.log(JSON.stringify(board, null, 2)); return; }
+    if (!board.total) { console.log('No sprint plan yet: the slices come from the build plan of the architecture.'); return; }
+    console.log(`${ctx.state.name}: ${board.passed} of ${board.total} sprints passed.`);
+    const label = { pending: 'not started', building: 'being fixed after a failed check', checking: 'built, being checked', passed: 'passed' };
+    for (const r of board.rows) console.log(`  ${r.status === 'passed' ? 'x' : r === board.current ? '>' : ' '} ${String(r.n).padStart(2)}. ${r.id} ${r.name}: ${label[r.status] || r.status}${r.round ? `, round ${r.round}` : ''}${r.checks.length ? ` (${r.checks.map((c) => `${c.agent}: ${c.verdict}`).join(', ')})` : ''}`);
+  },
+
+  review({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse('Usage: review <slug> [stage]');
+    const ids = pos[1] ? [requireStage(pos[1]).id] : STAGE_IDS.filter((id) => ctx.state.stages[id].status !== 'pending');
+    if (!ids.length) { console.log('Nothing to review yet: no phase has started.'); return; }
+    for (const id of ids) {
+      const page = writeReview(ctx, id);
+      console.log(page.rel ? `Wrote ${page.rel}` : page.error);
+    }
+    checkpoint(ctx, 'review pages written');
+  },
+
+  save({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse('Usage: save <slug>');
+    if (switchedOff('PROCESS_FACTORY_COMMIT')) { console.log('Saving to git is switched off (PROCESS_FACTORY_COMMIT).'); return; }
+    if (!openRepo(ctx.rootDir)) { console.log('Not saved: this project is not a git repository.'); return; }
+    const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+    const line = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${typeof opt.note === 'string' && opt.note.trim() ? opt.note.trim() : 'work in progress'}${open ? ' (not confirmed)' : ''}`, `Saved by the process factory so that no work is lost (solution "${ctx.slug}").`, { quiet: true, withBuild: ctx.state.stages.build.status !== 'pending' });
+    console.log(line || 'Nothing new to save: git and the remote already hold this work.');
+  },
+
+  sync({ opt }) {
+    const ctx = context(opt, null);
+    const repo = openRepo(ctx.rootDir);
+    if (!repo) { console.log('This project is not a git repository, so there is nothing to bring in. The work is in this folder only.'); return; }
+    const result = syncWork(ctx.rootDir, repo);
+    console.log(result.line);
+    if (!result.ok) { process.exitCode = 1; return; }
+    const own = currentBranch(repo);
+    const branch = productBranch(ctx.rootDir, repo);
+    if (own && branch && own !== branch) console.log(`This copy has branch "${own}" checked out. The factory saves to "${branch}" all the same, so the next session finds the work there.`);
+    for (const slug of solutions(ctx.rootDir)) {
+      const st = tryState(path.join(ctx.rootDir, slug));
+      if (!st) { console.log(`  ${slug}: its state file is damaged. Run: status ${slug}`); continue; }
+      const c = { ...ctx, solutionDir: path.join(ctx.rootDir, slug), state: st, slug };
+      const open = firstOpenStage(c.rootDir, c.solutionDir, st);
+      console.log(`  ${slug}: ${open ? `${phaseName(open.id)}, ${st.stages[open.id].status.replace('_', ' ')}${['in_progress', 'submitted', 'ready'].includes(st.stages[open.id].status) ? ' (work the user has not confirmed yet; it carries on from here)' : ''}` : 'every phase is confirmed'}. Run: next ${slug}`);
+    }
+  },
+
+  branch({ pos, opt }) {
+    const ctx = context(opt, null);
+    const repo = openRepo(ctx.rootDir);
+    if (pos[0]) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(pos[0]) || pos[0].includes('..')) refuse(`"${pos[0]}" is not a branch name.`);
+      writeJson(path.join(ctx.rootDir, WORKSPACE_FILE), { ...readWorkspace(ctx.rootDir), branch: pos[0] });
+      console.log(`Every session of this workspace now saves to branch "${pos[0]}". Run "sync" at the start of a session to bring that branch in.`);
+      return;
+    }
+    const branch = repo ? productBranch(ctx.rootDir, repo) : readWorkspace(ctx.rootDir).branch;
+    console.log(branch ? `This workspace saves to branch "${branch}"${repo && currentBranch(repo) && currentBranch(repo) !== branch ? ` (this copy has "${currentBranch(repo)}" checked out)` : ''}. To name another: branch <name>` : 'No branch is set: this project is not a git repository yet.');
+  },
+
   stages() {
-    for (const s of STAGES) console.log(`${s.id.padEnd(16)} ${s.title} (${s.steps}). Maker: ${s.maker}. Auditors: ${s.auditors.join(', ')}.`);
+    STAGES.forEach((s, i) => console.log(`${i + 1}. ${s.title} (stage "${s.id}"; model steps: ${s.steps}).\n   Maker: ${who(s.maker)}.\n   Auditors: ${whoAll(s.auditors)}.${s.id === 'build' ? `\n   In sprints, one per slice: each is checked by ${whoAll(SPRINT_CHECKERS)}; all auditors check the whole product after the last sprint.` : ''}`));
+    console.log(`The user is the ${USER_ROLE}: they confirm every phase, last.`);
   },
 };
 
@@ -1667,8 +1950,12 @@ function stageRows(ctx) {
     else if (st.status === 'stale') { mark = '~'; label = 'must run again: upstream changed'; }
     else if (st.status === 'ready') { mark = '?'; label = 'audits passed, waiting for the user'; }
     else if (st.status === 'submitted') { mark = '>'; label = `in audit (${st.audits.filter((a) => a.digest === st.digest).length}/${stage.auditors.length} auditors have reported)`; }
-    else if (st.status === 'in_progress') { mark = '>'; label = `in progress, round ${st.round}`; }
-    return { id: stage.id, title: stage.title, status: st.status, valid: v.valid, mark, label, round: st.round };
+    else if (st.status === 'in_progress') {
+      mark = '>';
+      label = `in progress, round ${st.round}`;
+      if (stage.id === 'build') { const b = sprintBoard(ctx); if (b.total) label += `, ${b.passed} of ${b.total} sprints passed`; }
+    }
+    return { phase: i + 1, id: stage.id, title: stage.title, status: st.status, valid: v.valid, mark, label, round: st.round };
   });
 }
 
@@ -1677,7 +1964,7 @@ function nextAction(ctx) {
   if (!open) return { stage: null, action: 'done', instruction: 'Every stage is confirmed and unchanged, and the product is ready to deploy. Tell the user where the deployment guide and the go-live checklist are, and which steps are theirs. Changes start with reopen on the earliest stage they touch.' };
   const stage = STAGES[open.index];
   const st = ctx.state.stages[stage.id];
-  const base = { stage: stage.id, title: stage.title, framework_steps: stage.steps, maker: stage.maker, auditors: stage.auditors, round: st.round };
+  const base = { stage: stage.id, phase: open.index + 1, title: stage.title, framework_steps: stage.steps, maker: stage.maker, maker_title: roleTitle(stage.maker), auditors: stage.auditors, round: st.round };
   const result = nextStep(ctx, open, stage, st, base);
   // Open questions travel with every instruction until the user has answered.
   if (result.action !== 'questions') result.instruction += questionsNote(ctx);
@@ -1685,42 +1972,61 @@ function nextAction(ctx) {
 }
 
 function releaseNote(ctx) {
-  return ` This build replaces a release the user confirmed before, kept in ${ROOT_DIRNAME}/${ctx.slug}/${LOCKS_DIRNAME}/build/files/. People may be working with that release: data it created must survive. Tell the builder and the tester: the new release is reached from the old one by migrations, and the tester proves the upgrade on a database the old release made.`;
+  return ` This build replaces a release the user confirmed before, kept in ${ROOT_DIRNAME}/${ctx.slug}/${LOCKS_DIRNAME}/build/files/. People may be working with that release: data it created must survive. Tell the Software Engineer and the QA Engineer: the new release is reached from the old one by migrations, and the QA Engineer proves the upgrade on a database the old release made.`;
 }
 
 function nextStep(ctx, open, stage, st, base) {
   if (open.reason === 'drift') return { ...base, action: 'drift', instruction: driftMessage(ctx, stage.id) };
   if (open.reason === 'system-changed') return { ...base, action: 'design-system-changed', instruction: `${systemChangedMessage(ctx)}\nTell the user in plain words what changed and what each choice costs, ask which they want, and end your turn.` };
+  const build = stage.id === 'build';
+  const release = build && ctx.state.releases ? releaseNote(ctx) : '';
   if (open.reason === 'upstream-changed' || st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') {
     const rerun = st.status !== 'pending';
-    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\nThen dispatch the maker agent "${stage.maker}".${rerun ? ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.' : ''}${earlierScreensNote(ctx, stage.id)}${stage.id === 'build' && ctx.state.releases ? releaseNote(ctx) : ''}` };
+    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\n${build ? 'Then run next again: the build runs in sprints, one slice at a time.' : `Then dispatch the maker: ${who(stage.maker)}.`}${rerun ? ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.' : ''}${earlierScreensNote(ctx, stage.id)}${release}` };
   }
   if (st.status === 'in_progress') {
+    const board = build ? sprintBoard(ctx) : null;
+    if (board && board.current) return sprintStep(ctx, board, base, release);
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
-    return { ...base, action: 'work', instruction: `Dispatch the maker agent "${stage.maker}" for stage "${stage.id}".${failure}${reopened}${earlierScreensNote(ctx, stage.id)}${stage.id === 'build' && ctx.state.releases ? releaseNote(ctx) : ''}\nWhen it reports done, run: submit ${ctx.slug} ${stage.id}` };
+    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
+    return { ...base, action: 'work', instruction: `Dispatch the maker, ${who(stage.maker)}, for stage "${stage.id}".${failure}${reopened}${earlierScreensNote(ctx, stage.id)}${release}\nWhen it reports done, run: submit ${ctx.slug} ${stage.id}` };
   }
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
     const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
-    return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${waiting.join(', ')}.${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
+    return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${whoAll(waiting)}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
   }
   const waitingOn = openQuestions(ctx.state);
   if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) wait for the user.${questionsNote(ctx)}` };
   const minors = st.audits.reduce((n, a) => n + (Number(a.minor) || 0), 0);
   const settled = (ctx.state.questions || []).filter((q) => q.status === 'settled' && q.stage === stage.id && q.round === st.round);
-  const travel = `${minors ? ` Tell them that ${minors} minor finding(s) travel with this stage (${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}).` : ''}${settled.length ? ` Tell them which questions were closed without asking them, and why: ${settled.map((q) => `${q.id} (${q.reason})`).join('; ')}.` : ''}`;
-  return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, instruction: `Audits passed. Present stage "${stage.id}" to the user in plain words and end your turn.${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they ask for a change instead, run begin again and rework.` };
+  const travel = `${minors ? ` Tell them that ${minors} minor finding(s) travel with this phase (${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}).` : ''}${settled.length ? ` Tell them which questions were closed without asking them, and why: ${settled.map((q) => `${q.id} (${q.reason})`).join('; ')}.` : ''}`;
+  const page = reviewPath(ctx, stage.id);
+  const show = page ? ` Give them its review page, ${page}: one file they can open, explore and comment on. If it is missing or stale, run: review ${ctx.slug} ${stage.id}.` : ` Write its review page first: review ${ctx.slug} ${stage.id}.`;
+  return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, review_page: page, instruction: `Audits passed. Present ${phaseName(stage.id)} (stage "${stage.id}") to the user in plain words and end your turn.${show}${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they comment or ask for a change instead, save their words in notes/, run begin again and have the maker rework from their words.` };
+}
+
+// The one step of the sprint that is due: build the slice, or check it.
+function sprintStep(ctx, board, base, release) {
+  const row = board.current;
+  const sprint = { id: row.id, n: row.n, total: board.total, name: row.name, covers: row.covers, status: row.status, round: row.status === 'checking' ? row.round : row.round + 1 };
+  if (row.status === 'checking') {
+    const waiting = SPRINT_CHECKERS.filter((a) => !row.checks.some((c) => c.agent === a));
+    return { ...base, action: 'sprint-check', sprint, waiting, instruction: `${sprintLabel(board, row)} is built and waits for its check. Dispatch a fresh checker for each of: ${whoAll(waiting)}. Tell each the slice (${row.id}) and its round (${row.round}): they check this slice, and that the slices before it still work. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${row.round}.md${release}` };
+  }
+  const failure = row.last_failure && row.last_failure.round === row.round ? ` This slice failed its check: give it the reports and have it answer every finding before anything else: ${row.last_failure.reports.join(', ')}.` : '';
+  return { ...base, action: 'sprint-build', sprint, instruction: `${sprintLabel(board, row)}, round ${sprint.round}. Dispatch the ${who('builder')} for this slice only: everything in its covers list (${row.covers.join(', ') || 'see the build plan'}) and nothing else.${row.done_when ? ` Done when: ${row.done_when.replace(/[.\s]+$/, '')}.` : ''}${failure} It saves its sprint report as ${sprintDir(row.id)}/builder-r${sprint.round}.md.${release}\nWhen it reports done, run: sprint ${ctx.slug} submit` };
 }
 
 // A solution that was designed before the design direction existed already
 // has screens the user confirmed. Its first design direction starts from them.
 function earlierScreensNote(ctx, stageId) {
-  if (stageId === VISUAL_STAGE && ctx.state.stages[VISUAL_STAGE].carried_look) return ` This solution already has a look, made in its design direction before this stage existed (${SYSTEM_PARTS.look.dir}/). Tell the design lead to start from it: check it against the components the wireframes use, and keep what the user approved wherever it serves.`;
+  if (stageId === VISUAL_STAGE && ctx.state.stages[VISUAL_STAGE].carried_look) return ` This solution already has a look, made in its design direction before this stage existed (${SYSTEM_PARTS.look.dir}/). Tell the Head of Design to start from it: check it against the components the wireframes use, and keep what the user approved wherever it serves.`;
   if (stageId !== DIRECTION_STAGE || readPartLock(ctx.solutionDir, 'rules')) return '';
   const had = ['design/prototype/index.html', 'design/wireframes/index.html'].filter((rel) => exists(path.join(ctx.solutionDir, rel)));
   if (!had.length) return '';
-  return ` This solution already has screens the user confirmed before the design direction existed (${had.join(', ')}). Tell the design lead to derive the direction from them, so that what the user approved stands wherever the rules allow.`;
+  return ` This solution already has screens the user confirmed before the design direction existed (${had.join(', ')}). Tell the Head of Design to derive the direction from them, so that what the user approved stands wherever the rules allow.`;
 }
 
 // Auditors whose check is a run, not a read: they audit every round, also
@@ -1734,7 +2040,8 @@ function damagedMessage(rootDir, slug, e) {
 }
 
 function printNext(r) {
-  if (r.stage) console.log(`Stage: ${r.stage} (${r.title}; model steps ${r.framework_steps})`);
+  if (r.stage) console.log(`Phase ${r.phase} of ${STAGES.length}: ${r.title} (stage "${r.stage}"; model steps ${r.framework_steps})`);
+  if (r.sprint) console.log(`Sprint: ${r.sprint.n} of ${r.sprint.total}, slice ${r.sprint.id}${r.sprint.name ? ` "${r.sprint.name}"` : ''}, round ${r.sprint.round}`);
   console.log(`Action: ${r.action}`);
   console.log(r.instruction);
 }
@@ -1752,7 +2059,7 @@ function formatCheck(result) {
 
 const BRAND_SECTION = `## Brand
 
-Brand facts are the user's, like business facts. Write them in their words. The design lead builds the design system from them and never invents one.
+Brand facts are the user's, like business facts. Write them in their words. The Head of Design builds the design system from them and never invents one.
 
 - Name as shown to users: open
 - Logo (file path): open
@@ -1809,7 +2116,11 @@ const HELP = `process-factory orchestrator
   init <slug> --name "Name"          create a solution workspace
   next <slug> [--json]               the one action allowed now
   begin <slug> <stage>               start or rework the current stage
-  submit <slug> <stage>              hand the stage to its auditors
+  sprint <slug> [--json]             the sprints of the build: one per slice of the build plan
+  sprint <slug> submit               the current slice is built: hand it to its two checkers
+  sprint <slug> check --agent A --report reports/build/sprints/<slice>/F
+                                     record one checker's verdict on the current slice
+  submit <slug> <stage>              hand the stage to its auditors (the build: after its last sprint)
   audit <slug> <stage> --agent A --report reports/F
         (verdict, target and counts are read from the report)
   confirm <slug> <stage> --by NAME --words "their reply, quoted word for word"
@@ -1828,7 +2139,11 @@ const HELP = `process-factory orchestrator
   restore <slug> <stage>             put a confirmed stage's files back as the user confirmed them
   questions <slug> [--json]          the domain questions raised in reports, open and closed
   answer <slug> <id> --by NAME --words "their reply"   (or --settled "why it needs nothing from the user")
-  stages                             the pipeline
+  review <slug> [stage]              write the review page of a phase (or of every phase that has started)
+  save <slug> [--note "what"]        commit and push the solution now
+  sync                               bring this copy up to the product's branch (first thing in a new session)
+  branch [name]                      the branch every session saves to; with a name, set it
+  stages                             the nine phases, who builds and who audits each
 
 Stages in order: ${STAGE_IDS.join(' > ')}
 `;
@@ -1849,6 +2164,7 @@ try {
       process.on('exit', release);
     }
     commands[cmd](args);
+    runPendingSave();
   }
 } catch (e) {
   if (e instanceof Refusal) {

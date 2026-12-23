@@ -17,6 +17,16 @@ export const LOCK_FILE = '.lock';
 // What the user confirmed, kept per stage: a list of its files with their
 // digests and a copy of them, so a change can be named and put back.
 export const LOCKS_DIRNAME = 'locks';
+// The review page of every phase, written by the orchestrator from the files
+// the user is about to confirm.
+export const REVIEW_DIRNAME = 'review';
+// Everything the user writes, word for word, kept by the prompt hook the
+// moment it arrives and saved to git with it. For people to read: what counts
+// as the user's for a confirmation is the signed record (MESSAGES_FILE).
+export const WORDS_DIRNAME = 'user-words';
+export const WORDS_MAX_CHARS = 40000;
+// What a workspace is told once and keeps: the branch every session saves to.
+export const WORKSPACE_FILE = 'workspace.json';
 // The shared design system lives beside profile.md and serves every solution.
 export const DESIGN_SYSTEM_DIRNAME = 'design-system';
 export const DIRECTION_STAGE = 'design-direction';
@@ -60,12 +70,13 @@ export const BRAND_FACTS = ['name', 'logo', 'colours', 'typefaces', 'tone'];
 export const MESSAGE_TEXTS = 'design/wireframes/messages.json';
 export const PROTOTYPE_TOKENS = 'design/prototype/tokens.css';
 
-// The pipeline. Order is fixed and enforced. `steps` maps each stage to the
-// numbered steps of the Process Approach Model.
+// The pipeline. Order is fixed and enforced. The ids are the vocabulary of the
+// commands and of the files; `title` is the name people read. `steps` maps
+// each phase to the numbered steps of the Process Approach Model.
 export const STAGES = [
   {
     id: 'spec',
-    title: 'Research and process spec',
+    title: 'Business Analysis',
     steps: '1 Process research, 2 User research',
     maker: 'spec-writer',
     auditors: ['spec-auditor', 'domain-guardian'],
@@ -74,7 +85,7 @@ export const STAGES = [
   },
   {
     id: 'design-direction',
-    title: 'Design direction',
+    title: 'UX and Content Guidelines',
     steps: 'the interaction and content rules for steps 3 to 8',
     maker: 'design-lead',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
@@ -86,16 +97,16 @@ export const STAGES = [
   },
   {
     id: 'tasks',
-    title: 'Task analysis and information architecture',
+    title: 'Task Analysis and Information Architecture',
     steps: '3 Task analysis, 4 Information architecture',
     maker: 'solution-designer',
-    auditors: ['design-auditor', 'design-lead', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/tasks.md', 'design/information-architecture.md'],
     required: ['design/tasks.md', 'design/information-architecture.md'],
   },
   {
     id: 'wireframes',
-    title: 'Wireframes',
+    title: 'Wireframing',
     steps: '5 Wireframes',
     maker: 'solution-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
@@ -104,7 +115,7 @@ export const STAGES = [
   },
   {
     id: 'visual-system',
-    title: 'Visual design system',
+    title: 'Visual Design',
     steps: 'the look for steps 6 to 8, for the components the wireframes use',
     maker: 'design-lead',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
@@ -113,16 +124,16 @@ export const STAGES = [
   },
   {
     id: 'prototype',
-    title: 'Interface, prototype and usability test',
+    title: 'UI Design and Prototyping',
     steps: '6 User interface, 7 Prototype, 8 Usability test',
-    maker: 'solution-designer',
+    maker: 'ui-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/prototype', 'design/usability-test.md'],
     required: ['design/prototype/index.html', 'design/prototype/tokens.css', 'design/usability-test.md'],
   },
   {
     id: 'architecture',
-    title: 'Technical architecture',
+    title: 'Solution Architecture',
     steps: '9 Technical architecture',
     maker: 'architect',
     auditors: ['architecture-auditor', 'domain-guardian'],
@@ -131,16 +142,17 @@ export const STAGES = [
   },
   {
     id: 'build',
-    title: 'Building',
+    title: 'Development and Testing',
     steps: '10 Building',
     maker: 'builder',
-    auditors: ['tester', 'code-reviewer', 'design-lead', 'domain-guardian'],
+    // The whole product, once, after the last sprint.
+    auditors: ['tester', 'code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: [], // taken from architecture/build-plan.json (code_paths, test_paths)
     required: [],
   },
   {
     id: 'rollout',
-    title: 'Rollout',
+    title: 'Rollout and Adoption',
     steps: '11 Selective deployment, 12 Hypercare, 13 Full deployment',
     maker: 'rollout-planner',
     auditors: ['release-auditor', 'design-lead', 'domain-guardian'],
@@ -149,8 +161,41 @@ export const STAGES = [
   },
 ];
 
+// Development and Testing runs in sprints, one per slice of the build plan.
+// These two check every sprint; all the auditors of the phase check the whole
+// product once, after the last one.
+export const SPRINT_CHECKERS = ['tester', 'code-reviewer'];
+
+// The team. Nobody manages anybody: the orchestrator keeps the order, and
+// every role answers to the Product Owner through the Project Manager.
+export const ROLES = {
+  'spec-writer': 'Business Analyst',
+  'design-lead': 'Head of Design',
+  'solution-designer': 'UX Designer',
+  'ui-designer': 'UI Designer',
+  architect: 'Solution Architect',
+  builder: 'Software Engineer',
+  'rollout-planner': 'Implementation Manager',
+  'domain-guardian': 'Domain Expert',
+  'spec-auditor': 'Lead Business Analyst',
+  'design-auditor': 'Design QA Analyst',
+  'usability-auditor': 'UX Researcher',
+  'architecture-auditor': 'Principal Architect',
+  'code-reviewer': 'Senior Software Engineer',
+  tester: 'QA Engineer',
+  'release-auditor': 'Release Manager',
+};
+export const USER_ROLE = 'Product Owner';
+export const LEAD_ROLE = 'Project Manager';
+export const roleTitle = (id) => ROLES[id] || id;
+// A role as the Project Manager needs it: the name people read, and the agent to dispatch.
+export const who = (id) => (ROLES[id] ? `${ROLES[id]} (agent "${id}")` : `"${id}"`);
+export const whoAll = (ids) => ids.map(who).join(', ');
+
 export const STAGE_IDS = STAGES.map((s) => s.id);
 export const stageIndex = (id) => STAGE_IDS.indexOf(id);
+// "Phase 3 of 9, Task Analysis and Information Architecture"
+export const phaseName = (id) => `Phase ${stageIndex(id) + 1} of ${STAGES.length}, ${STAGES[stageIndex(id)].title}`;
 
 // Folders the factory does not read. The first list is never read, wherever
 // it sits. The second holds names that are also ordinary words (a module for
@@ -161,12 +206,12 @@ const ALWAYS_SKIP = new Set(['node_modules', '.git', '.next', '.nuxt', '__pycach
 const TOP_ONLY_SKIP = new Set(['vendor', 'dist', 'build', 'coverage']);
 export const SKIP_DIRS = new Set([...ALWAYS_SKIP, ...TOP_ONLY_SKIP]);
 const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db', '.phpunit.result.cache']);
-// The tester writes its own tests, derived from the spec, into a folder with
+// The QA Engineer writes its own tests, derived from the spec, into a folder with
 // this name inside the test paths while the build is in audit. They are left
 // out of the build's lock digest so that writing them does not look like the
 // builder changing the submission.
 export const AUDIT_TESTS_DIRNAME = 'spec-tests';
-// Files of the build that are not part of its lock: the tester's own tests
+// Files of the build that are not part of its lock: the QA Engineer's own tests
 // (a spec-tests folder inside a test path) and whatever the confirmed build
 // plan lists under ignore_paths (files that running the tests leaves behind).
 export function inIgnored(art, file) {
@@ -209,7 +254,7 @@ export function writeJson(file, data) {
 
 // Only one orchestrator command at a time changes a workspace. Returns the
 // function that gives the lock back, or null when it stayed taken too long.
-export function acquireLock(rootDir, waitMs = 20000) {
+export function acquireLock(rootDir, waitMs = 240000) {
   const file = path.join(rootDir, LOCK_FILE);
   const until = Date.now() + waitMs;
   const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -221,8 +266,9 @@ export function acquireLock(rootDir, waitMs = 20000) {
       return () => { try { fs.rmSync(file, { force: true }); } catch { /* already gone */ } };
     } catch (e) {
       if (e.code !== 'EEXIST') return () => {}; // a folder that cannot be written: nothing to protect
-      // A command that died left its lock behind: commands take seconds.
-      try { if (Date.now() - fs.statSync(file).mtimeMs > 60000) fs.rmSync(file, { force: true }); } catch { /* gone meanwhile */ }
+      // A command that died left its lock behind. A command that saves to a
+      // slow remote can hold it for minutes, so only an old lock is taken over.
+      try { if (Date.now() - fs.statSync(file).mtimeMs > 600000) fs.rmSync(file, { force: true }); } catch { /* gone meanwhile */ }
       if (Date.now() > until) return null;
       Atomics.wait(pause, 0, 0, 40);
     }
@@ -330,8 +376,8 @@ export function currentDigest(rootDir, solutionDir, stageId) {
   return stageId === 'build' ? digestPaths(art.base, art.rels, (file) => outsideBuildLock(art, file), { topOnly: true }) : digestPaths(art.base, art.rels);
 }
 
-// The tester's own tests are free while the build is being audited, so that
-// writing them is not the builder changing the submission. Once the user
+// The QA Engineer's own tests are free while the build is being audited, so that
+// writing them is not the Software Engineer changing the submission. Once the user
 // confirms the build they are locked with it: this is their digest.
 export function specTestsDigest(rootDir, solutionDir) {
   const art = stageArtifacts(rootDir, solutionDir, 'build');
@@ -367,6 +413,18 @@ export function loadState(solutionDir) {
       }
     }
     (state.history = state.history || []).push({ at: new Date().toISOString(), event: 'pipeline-updated', stage: added[0], detail: `New stage(s) ${added.join(', ')} added by a plugin update. They run now, and every later stage runs again.` });
+  }
+  // A phase that gained an auditor while it waited for the user is not ready
+  // any more: the new auditor reports first. Confirmed phases stand.
+  for (const stage of STAGES) {
+    const st = state.stages[stage.id];
+    if (st.status !== 'ready') continue;
+    const missing = stage.auditors.filter((name) => !(st.audits || []).some((a) => a.agent === name && a.digest === st.digest));
+    if (!missing.length) continue;
+    st.status = 'submitted';
+    st.ready_turn = null;
+    st.ready_at = null;
+    (state.history = state.history || []).push({ at: new Date().toISOString(), event: 'pipeline-updated', stage: stage.id, detail: `${missing.map(roleTitle).join(', ')} now also audit${missing.length > 1 ? '' : 's'} this phase, and report${missing.length > 1 ? '' : 's'} before the user confirms it.` });
   }
   return state;
 }
@@ -675,4 +733,8 @@ export function readAuditReport(text) {
 export function isInside(parent, child) {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+export function readWorkspace(rootDir) {
+  try { const data = readJson(path.join(rootDir, WORKSPACE_FILE)); return data && typeof data === 'object' && !Array.isArray(data) ? data : {}; } catch { return {}; }
 }

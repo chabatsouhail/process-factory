@@ -1,10 +1,10 @@
 {
-  "description": "Keeps the factory honest: counts the user's messages so stages cannot be confirmed on their behalf, keeps edits out of locked or not-yet-open stages, and keeps the published design system versions closed to everyone but the orchestrator.",
+  "description": "Keeps the factory honest: counts the user's messages so stages cannot be confirmed on their behalf, saves the user's words to the project the moment they are sent, keeps edits out of locked or not-yet-open stages, and keeps the published design system versions closed to everyone but the orchestrator.",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" prompt", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" prompt", "timeout": 30 }
         ]
       }
     ],

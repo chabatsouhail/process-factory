@@ -1,6 +1,6 @@
 # Audit standard
 
-An audit is the last check before the user sees a stage. The user reads a summary and does not re-check the work, so anything you let through reaches them as approved. Weak work goes back, as many times as it takes.
+An audit is the last check before the user sees a stage. The user explores the review page of the stage and reads there what you checked, so anything you let through reaches them as approved, under your title. Weak work goes back, as many times as it takes.
 
 ## Stance
 
@@ -8,7 +8,8 @@ An audit is the last check before the user sees a stage. The user reads a summar
 - **Evidence or it did not happen.** Every criterion you pass names where you saw it: a file, a screen, a line, an id. A criterion you could not verify is a finding.
 - **Check everything, not a sample.** If the spec has fourteen rules, you check fourteen rules.
 - **Run what can be run.** Open the screens, execute the tests, run the gap checker and the trace. Do not reason about what the result would be.
-- **Read-only.** You never fix what you find. You never edit artifacts, the spec or the state. You write one report. The tester alone also writes tests, in its own `spec-tests/` folder, and the proof of its run.
+- **Read-only.** You never fix what you find. You never edit artifacts, the spec or the state. You write one report. The QA Engineer alone also writes tests, in its own `spec-tests/` folder, and the proof of its run. The UX Researcher may save screenshots of the running product under `reports/build/screens/`.
+- **Say how you checked.** Read, walked by hand, or run: say which. Before the build nothing can be run, and the user is told so. Never write "tested" for something you read.
 - **One report per round.** Your first report of a round stands. The orchestrator refuses a second one, so finish checking before you write the verdict.
 - **Default to fail.** Doubt is a finding. A pass means you would put your name on this going to real operators.
 
@@ -30,13 +31,23 @@ Design findings follow the same scale. A brand fact nobody stated, or a refusal 
 
 The orchestrator reads your verdict, its target and your counts from your report, not from whoever records the audit. It refuses a report without the "Verdict:" and "Findings:" lines below, a report whose counts differ from the findings it lists, a report that does not name you in its first heading, a pass that carries blocking or major findings, a report older than the submission, and a build pass while any system rule, transition or exception is missing from code or tests.
 
+## A sprint of the build
+
+Each slice of the build is checked by the QA Engineer and the Senior Software Engineer before the next one is built. A sprint check is an audit like any other, with the same stance, severities, verdicts and report, and three differences:
+
+- **Its scope is the slice**: what the build plan lists under its `covers`, and that the slices before it still work. A later slice that does not exist yet is not a finding. Code that belongs to a later slice, or to no slice, is.
+- **Its report** is saved as `reports/build/sprints/<slice>/<your-name>-r<round>.md`, and its first heading names the slice: `# Build sprint SL-01 audit by tester, round 1`. The round is the round of that sprint.
+- **Nothing is carried.** After a fail the Software Engineer fixes the slice, and both checkers check the fix in a new round.
+
+After the last sprint the whole product is audited once by every auditor of the build, as a stage.
+
 ## Who audits a rework round
 
-When a round fails, the maker reworks and the stage is submitted again. The auditors who failed it audit the new version. The domain guardian and the tester audit every round, because any change can bring in a guessed fact or break a test. An auditor who passed the failed round is carried: its pass stands and it is not dispatched again in that rework. So when you audit a rework round, check that the fix did not harm what the neighbouring auditors look at, and report it if it did: they may not be looking again. A round the user asked for, and any rerun after an upstream change, is audited by everyone.
+When a round fails, the maker reworks and the stage is submitted again. The auditors who failed it audit the new version. The Domain Expert and the QA Engineer audit every round, because any change can bring in a guessed fact or break a test. An auditor who passed the failed round is carried: its pass stands and it is not dispatched again in that rework. So when you audit a rework round, check that the fix did not harm what the neighbouring auditors look at, and report it if it did: they may not be looking again. A round the user asked for, and any rerun after an upstream change, is audited by everyone.
 
 ## The report
 
-Save it as `reports/<stage>/<your-name>-r<round>.md` in the solution folder, then return its contents as your final message.
+Save it as `reports/<stage>/<your-name>-r<round>.md` in the solution folder, then return its contents as your final message. Your "Checked" and "For the user" sections, and the findings of a round you failed, are shown to the user on the review page as you wrote them: write them so that a person who was not there understands what you did.
 
 ```markdown
 # <Stage> audit by <auditor>, round <n>
@@ -58,7 +69,7 @@ One line per criterion of your checklist: the criterion, PASS or FINDING, and th
 Business facts that are missing, vague or contradictory and that only the user can settle. "None" if none.
 
 ## For the user
-Two or three plain sentences: what was checked and what the verdict means.
+Two or three plain sentences: what was checked, how (read, walked by hand, or run), and what the verdict means.
 ```
 
 Keep the first heading, the "Verdict:" line and the "Findings:" line exactly in this form, once each, and give every finding a heading of the form `### F-<n> (blocking|major|minor) <short title>`. The three counts equal the number of findings listed under each severity. The orchestrator checks all of this before it records your audit.

@@ -1,60 +1,102 @@
 # Process factory
 
-A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine stages that always run in order. Auditor agents check every stage, weak work goes back until it passes, and you confirm each stage last. A run carries on until the finished product is ready to deploy.
+A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
 
-It is a Claude Code plugin: six skills, fourteen agents, two hooks and one orchestrator script, packaged together.
+It is a Claude Code plugin: six skills, fifteen agents, two hooks and one orchestrator script, packaged together. This is version 0.8.0.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  U([You]) -- talk freely --> L[Lead conversation]
+  U([You, the Product Owner]) -- talk freely --> L[Project Manager<br/>the lead conversation]
   L -- dispatches --> M[Maker agent]
   M -- work --> O{{Orchestrator}}
-  O -- submit --> A[Auditor agents<br/>incl. domain guardian]
+  O -- submit --> A[Auditor agents<br/>incl. the Domain Expert]
   A -- fail: back to maker --> M
-  A -- upstream: reopen earlier stage --> O
-  A -- all pass --> L
-  L -- plain summary --> U
+  A -- upstream: reopen earlier phase --> O
+  A -- all pass --> R[Review page]
+  R -- explore, try, comment --> U
   U -- your yes --> O
-  O -- next stage --> L
+  U -- your comments --> M
+  O -- next phase --> L
   M -. domain questions .-> L
   A -. domain questions .-> L
   L -. asks you .-> U
 ```
 
-Every stage runs the same cycle: **work, submit, audit, your confirmation**.
+Every phase runs the same cycle: **work, submit, audit, your review and confirmation**. The team is flat: no agent manages another. A script keeps the order.
 
-| # | Stage | Steps of the model | Who does the work | Who checks it before you |
+| # | Phase | Steps of the model | Who does the work | Who checks it before you |
 | --- | --- | --- | --- | --- |
-| 1 | spec | 1 Process research, 2 User research | spec-writer | spec-auditor, domain-guardian |
-| 2 | design direction | The interaction and content rules for steps 3 to 8 | design-lead | design-auditor, usability-auditor, domain-guardian |
-| 3 | tasks | 3 Task analysis, 4 Information architecture | solution-designer | design-auditor, design-lead, domain-guardian |
-| 4 | wireframes | 5 Wireframes | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
-| 5 | visual design system | The look for steps 6 to 8, for the components the wireframes use | design-lead | design-auditor, usability-auditor, domain-guardian |
-| 6 | prototype | 6 User interface, 7 Prototype, 8 Usability test | solution-designer | design-auditor, usability-auditor, design-lead, domain-guardian |
-| 7 | architecture | 9 Technical architecture | architect | architecture-auditor, domain-guardian |
-| 8 | build | 10 Building | builder | tester, code-reviewer, design-lead, domain-guardian |
-| 9 | rollout | 11 Selective deployment, 12 Hypercare, 13 Full deployment | rollout-planner | release-auditor, design-lead, domain-guardian |
+| 1 | Business Analysis | 1 Process research, 2 User research | Business Analyst | Lead Business Analyst, Domain Expert |
+| 2 | UX and Content Guidelines | The interaction and content rules for steps 3 to 8 | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
+| 3 | Task Analysis and Information Architecture | 3 Task analysis, 4 Information architecture | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 4 | Wireframing | 5 Wireframes | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 5 | Visual Design | The look for steps 6 to 8, for the components the wireframes use | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
+| 6 | UI Design and Prototyping | 6 User interface, 7 Prototype, 8 Usability test | UI Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 7 | Solution Architecture | 9 Technical architecture | Solution Architect | Principal Architect, Domain Expert |
+| 8 | Development and Testing, in sprints | 10 Building | Software Engineer | Each sprint: QA Engineer, Senior Software Engineer. The whole product: those two, UX Researcher, Head of Design, Domain Expert |
+| 9 | Rollout and Adoption | 11 Selective deployment, 12 Hypercare, 13 Full deployment | Implementation Manager | Release Manager, Head of Design, Domain Expert |
 
-Eight things are enforced by a script and hooks, not left to the model's good will:
+You are the Product Owner, and the conversation you talk to is the Project Manager. Inside the plugin each phase and each role keeps a short id that files and commands use (`spec`, `design-direction`, `tasks`, `wireframes`, `visual-system`, `prototype`, `architecture`, `build`, `rollout`; the agents are listed further down). You never need them.
 
-- **Stage order.** Only the first stage that is not yet confirmed can be worked on. Files of later stages cannot be written, and files of confirmed stages are locked.
-- **Strong audit gates.** A stage passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the lead says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. At the build, the tester's pass also needs the proof of its run: a file that names, for every rule, transition and exception, the test that proves it. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the domain guardian and the tester every time; an auditor who passed is not dispatched again in that rework.
-- **Upstream changes rerun everything after them.** When an auditor finds that an earlier stage must change, that stage is reopened and every stage from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped. The one exception is a new look of the design system, described below.
-- **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a stage whose copy differs.
-- **You confirm last, and only you.** A stage is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you adopt a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
-- **No question about your business gets lost.** Every domain question an agent raises in a report is kept in a register. A stage cannot be confirmed while one is open, and only your own reply closes it. A point the lead closes without asking you is shown to you with its reason when you confirm.
-- **What you confirmed is committed.** When the project is a git repository, the orchestrator commits each stage at the moment you confirm it: the solution's folder, the shared design system, and at the build the files the build covers. Only those paths, never a local settings file, never what else you have staged. When the repository has a remote, the branch is then pushed to it, never forced.
-- **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed stage. When a confirmed file changes outside the factory it names the files and, if you say so, restores them exactly.
+Ten things are enforced by a script and hooks, not left to the model's good will:
+
+- **Phase order.** Only the first phase that is not yet confirmed can be worked on. Files of later phases cannot be written, and files of confirmed phases are locked.
+- **Strong audit gates.** A phase passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the Project Manager says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the Domain Expert and the QA Engineer every time; an auditor who passed is not dispatched again in that rework.
+- **The build runs in sprints.** The build cannot be handed to its auditors until every slice of the build plan has been built and passed by both of its checkers, in order. A sprint passes only with the QA Engineer's proof: a file that names, for every rule, state change and exception the slice covers, the test that proves it, from a run made after the slice was handed in.
+- **Upstream changes rerun everything after them.** When an auditor finds that an earlier phase must change, that phase is reopened and every phase from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped. The one exception is a new look of the design system, described below.
+- **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a phase whose copy differs.
+- **The review page is the work itself.** The orchestrator makes the page of each phase from that phase's files and from the auditors' reports. No agent writes it, and the hooks let nobody edit it.
+- **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you adopt a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
+- **No question about your business gets lost.** Every domain question an agent raises in a report is kept in a register. A phase cannot be confirmed while one is open, and only your own reply closes it. A point the Project Manager closes without asking you is shown to you with its reason when you confirm.
+- **Nothing is lost.** When the project is a git repository, the orchestrator commits and pushes the work after every step: each hand-in, each audit, each sprint, each confirmation. Work you have not confirmed is saved too and says so in its title. What you write is saved the moment you send it. Only the factory's own paths are committed, never a local settings file, never what else you have staged, and nothing is ever forced.
+- **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed phase. When a confirmed file changes outside the factory it names the files and, if you say so, restores them exactly.
+
+### A review page for every phase
+
+You are not only told what was made. When the audits of a phase pass, the factory writes one page for it, a single file that opens in any browser, and you judge the phase there:
+
+| Phase | What you can do on its page |
+| --- | --- |
+| 1 Business Analysis | Read the goal, walk the process one step at a time with the rules and exceptions that apply at each step, see each record's lifecycle drawn, and see first what still waits for your yes |
+| 2 UX and Content Guidelines | Read the rules per role, every message the product can show and what it must say, how the product speaks |
+| 3 Task Analysis and Information Architecture | Flip through the tasks one by one, filter them by role, and read under each task the edge cases that surface in it; walk the app map |
+| 4 Wireframing | Click through the wireframes as you would use them, at phone, tablet or full width, and read the wording of every message |
+| 5 Visual Design | See every colour, type size and component in every state, and where each is used |
+| 6 UI Design and Prototyping | Use the prototype from start to done for every task, and read the script for the test with real users |
+| 7 Solution Architecture | Read the technology in plain words, the state diagrams, and the sprint plan |
+| 8 Development and Testing | Follow the sprints, read what works now and how to try it, and see each rule beside the test that proves it |
+| 9 Rollout and Adoption | The go-live checklist with the steps that are yours, the guide of each role, hypercare |
+
+Every page also has a tab **How it was checked**: what each auditor checked, in its own words, what was sent back and that it was fixed, and the questions the team raised. It says honestly how edge cases were checked. In phases 1 to 7 they are checked on paper, by auditors who read every rule and walk every path by hand, because there is no product to run yet. From phase 8 on, each one is proven by a test that runs.
+
+To **comment**, press Comment beside anything on the page, then "Copy my comments" and paste them into the chat. They are kept as your words and go back to the maker of the phase; the auditors check the result again and the page is written again. Writing in the chat directly works just as well. The pages stay in the project, in `factory/<solution>/review/`.
+
+### Phase 8 runs in sprints
+
+Phases 1 to 7 and 9 are each one piece of work. The build is different: a fault in the first part of the code is built upon by everything after it, so it is checked as it grows.
+
+- The build plan of phase 7 cuts the product into slices, each something a person can do from start to end. Each slice is one sprint.
+- In a sprint the Software Engineer builds one slice. The QA Engineer writes tests for it from the spec, not from the code, and runs them together with the tests of every earlier sprint. The Senior Software Engineer reviews the code. A fail is fixed before the next slice is started, and both check the fix.
+- After each sprint you get a short note: what works now and how to try it. It asks nothing of you, and the next sprint starts by itself. If you do answer with a comment, it is taken up.
+- After the last sprint, all five auditors of the phase check the whole product once: the QA Engineer proves the setup from a clean copy, the UX Researcher starts the product and uses it as each role would, the Head of Design holds the screens against the prototype. Then you confirm, once.
+
+### Nothing is lost: how the work is saved
+
+- **After every step.** Each hand-in, audit, sprint and confirmation is committed and pushed by the orchestrator. A save of work you have not confirmed says "(not confirmed)" in its title; a confirmation is titled with the phase and who confirmed it.
+- **Your words, at once.** Every message you send is appended, word for word, to `factory/user-words/<date>.md` and saved before any agent has run.
+- **One branch per product.** Every session saves to the same branch, whatever branch its own copy has checked out: the repository's default branch, or the one you name with `node scripts/factory.mjs branch <name>`. A new session or a new thread starts by bringing that branch in, and carries on from where the work stands, confirmed or not. A save pushes the commits of the copy it is made in, so keep a session's copy to the product: other work committed there goes to the product's branch with it.
+- **When a session may not push to that branch**, the work is pushed to the session's own branch instead and you are told, so that it is on the server either way. Two sessions that both changed the product are never merged by the factory: you are told, and nothing goes on until it is settled.
+- Set `PROCESS_FACTORY_PUSH=off` to keep the commits local, or `PROCESS_FACTORY_COMMIT=off` to switch both off.
 
 ### A run goes all the way
 
-The lead conversation does not stop between stages. It pauses only for your confirmation of a stage, for a question about your business, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every stage stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
+The Project Manager does not stop between phases or between sprints. It pauses only for your confirmation of a phase, for a question about your business, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every phase stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
 
-The run ends when all nine stages are confirmed and the product is **ready to deploy**:
+The run ends when all nine phases are confirmed and the product is **ready to deploy**:
 
-- The build is not accepted without a deployment guide, documented settings with no secret in the code, a database created from migrations, a command for reference data and the first administrator, and a setup that works from a clean copy. The tester proves that setup in a clean copy, and the release auditor follows the guide once more at the end.
+- The build is not accepted without a deployment guide, documented settings with no secret in the code, a database created from migrations, a command for reference data and the first administrator, and a setup that works from a clean copy. The QA Engineer proves that setup in a clean copy, and the Release Manager follows the guide once more at the end.
 - The rollout plan opens with a go-live checklist: every step from the confirmed build to a running system, each marked ready or yours to do.
 - Every person who works with the solution gets an operator guide in their language, naming screens, buttons and messages exactly as the build shows them.
 - The factory never deploys to real hosting, opens accounts or spends money. Going live is your step.
@@ -66,18 +108,19 @@ The product goal and the domain knowledge make or break a solution, so the facto
 - Everything you say about the business is saved word for word in `notes/`. That is the only source of domain facts for every agent.
 - Every fact in the spec is something you stated, or an assumption you confirmed in your own words, or an open question. An unconfirmed assumption or an unanswered blocking question stops the spec from going to audit.
 - The spec opens with the goal: the problem, what the solution must achieve and how success is measured. It needs your confirmation in your own words.
-- The **domain guardian** audits every stage for three things: the work serves the goal, no domain fact was guessed, and nothing you said was ignored.
-- No agent may decide a business fact. At any stage, makers and auditors report domain questions and the lead conversation puts them to you in plain words, a few at a time. An answer that changes how the business works reopens the spec.
+- The **Domain Expert** audits every phase for three things: the work serves the goal, no domain fact was guessed, and nothing you said was ignored.
+- The **UX Researcher** speaks for the people who will use the product, at every phase where their work takes shape: it reads what you said about them in `notes/` and the results of any test you ran with real users, and holds the design and the built product against both.
+- No agent may decide a business fact. At any phase, makers and auditors report domain questions and the Project Manager puts them to you in plain words, a few at a time. An answer that changes how the business works reopens the spec.
 
-### Design system and design lead
+### Design system and Head of Design
 
-Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is the logo, colours, typefaces, design tokens, styled components, and a preview page that renders them. The **design lead** owns both, separately from the solution designer who draws the screens. The system is kept as published versions in `factory/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
+Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is the logo, colours, typefaces, design tokens, styled components, and a preview page that renders them. The **Head of Design** owns both, separately from the UX Designer who draws the screens and the UI Designer who builds the prototype. The system is kept as published versions in `factory/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
 
-- In the **design direction** stage, right after the spec, the design lead sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. No colour or component is decided here. In the first solution of a workspace this stage publishes version 1 of the design system: its rules.
-- In the **visual design system** stage, after the wireframes and before the prototype, the design lead makes the look. By then it is known which components the screens really use (tables, forms, status badges), so it styles those and nothing else. In the first solution of a workspace this stage publishes version 2: the same rules, plus the look.
-- The solution designer draws tasks, wireframes and prototype inside those rules, and the design lead audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the design lead approves it there.
-- A design lead changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
-- **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the design lead proposes a neutral start and you confirm it in your own words.
+- In the **design direction** stage, right after the spec, the Head of Design sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. No colour or component is decided here. In the first solution of a workspace this stage publishes version 1 of the design system: its rules.
+- In the **visual design system** stage, after the wireframes and before the prototype, the Head of Design makes the look. By then it is known which components the screens really use (tables, forms, status badges), so it styles those and nothing else. In the first solution of a workspace this stage publishes version 2: the same rules, plus the look.
+- The UX Designer draws the tasks and the wireframes inside those rules, and the UI Designer applies the look to them in the prototype. The Head of Design audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the Head of Design approves it there.
+- The Head of Design changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
+- **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
 - A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: adopt it or keep the older version, which the solution still holds in full. Adopting a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
 
 ### Technology
@@ -117,51 +160,54 @@ Open Claude Code in the folder of the project you want to build in, then:
 /process-factory:start
 ```
 
-and say what you want, in any order. Add more whenever it comes to mind. You never have to follow the stages yourself.
+and say what you want, in any order. Add more whenever it comes to mind. You never have to follow the phases yourself.
 
 | Command | What it does |
 | --- | --- |
-| `/process-factory:start` | Start a new solution or carry on with one. This is the lead conversation. |
-| `/process-factory:status` | Where things stand, what waits on you, what came back and why. |
+| `/process-factory:start` | Start a new solution or carry on with one. This is the Project Manager. |
+| `/process-factory:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
 | `/process-factory:learn` | Feed back what a pilot or a new client taught: sort it (core, config or extension for a change to the product, or a usability problem, or a defect), reopen the earliest stage it touches, update the reusable catalog, promote proven components into the design system. |
 
-The first time the lead conversation runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
+The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
 
-What you will be asked for: answers to questions about your business and your brand, and a yes at the end of each stage. What you get at each confirmation: a short plain summary, the file to open if you want to look (`spec.md`, the design system preview, the wireframes, the clickable prototype, the operator guides), what the auditors checked and how many rounds it took.
+What you will be asked for: answers to questions about your business and your brand, and a yes at the end of each phase. What you get at each confirmation: the review page of the phase, a short plain summary of what was made and what to try, how it was checked and how many rounds it took. During the build you also get a short note after each sprint, which asks for nothing.
 
 ## What each part does
 
 ```
 .claude-plugin/plugin.json     the manifest
 skills/
-  start/                       the lead conversation: intake, dispatching, questions, your confirmations
+  start/                       the Project Manager: intake, dispatching, sprints, questions, review pages, your confirmations
   status/                      plain status report
   learn/                       the productization loop after rollout
   process-spec/                how to write the process spec: method, format, a worked example
   design-system/               the shared design system and the design direction: method and file formats
-  factory-rules/               rules every agent follows: stages, deliverables, audit standard
-agents/
-  spec-writer                  turns your notes into the spec; never invents a fact
-  design-lead                  owns the design system; sets the design direction and makes the visual design system; audits screens, code and guides
-  solution-designer            tasks and information architecture, wireframes, interface and prototype
-  architect                    stack, data model, state machines, operations, sliced build plan
-  builder                      implements slice by slice, with spec ids at every point of enforcement, and leaves it ready to deploy
-  rollout-planner              go-live checklist, pilot plan, operator guides, hypercare, conditions for full deployment
-  domain-guardian              audits every stage: goal served, nothing guessed, nothing ignored
-  spec-auditor                 challenges the model: lifecycles, rules, exceptions, records
-  design-auditor               the design covers the whole spec and nothing beyond it
-  usability-auditor            judges the design direction and the look, and walks every task as each actor in their real work context
-  architecture-auditor         the architecture realizes the whole spec and can be built
-  tester                       writes tests from the spec, independently of the builder, runs them, proves the setup from a clean copy
-  code-reviewer                fidelity, server-side enforcement, security, error handling (the screens are the design lead's)
-  release-auditor              the last check of the whole chain: ready to deploy, ready for operators
+  factory-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
+agents/                        the file name is the agent's id; its title is what you see
+  spec-writer                  Business Analyst: turns your notes into the spec; never invents a fact
+  design-lead                  Head of Design: owns the design system; makes the UX and content guidelines and the visual design; audits screens, code and guides
+  solution-designer            UX Designer: tasks and information architecture, wireframes, the wording of every message
+  ui-designer                  UI Designer: applies the look to the wireframes; the clickable prototype and the usability test script
+  architect                    Solution Architect: stack, data model, state machines, operations, the build plan cut into sprints
+  builder                      Software Engineer: builds one slice per sprint, with spec ids at every point of enforcement, and leaves it ready to deploy
+  rollout-planner              Implementation Manager: go-live checklist, pilot plan, operator guides, hypercare, conditions for full deployment
+  domain-guardian              Domain Expert: audits every phase: goal served, nothing guessed, nothing ignored
+  spec-auditor                 Lead Business Analyst: challenges the model: lifecycles, rules, exceptions, records
+  design-auditor               Design QA Analyst: the design covers the whole spec and nothing beyond it
+  usability-auditor            UX Researcher: walks every task as each role in their real work context, from your notes and from tests with real users; checks the test script; uses the built product
+  architecture-auditor         Principal Architect: the architecture realizes the whole spec and can be built sprint by sprint
+  tester                       QA Engineer: writes tests from the spec, independently of the Software Engineer, runs them at every sprint, proves the setup from a clean copy
+  code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, server-side enforcement, security, error handling
+  release-auditor              Release Manager: the last check of the whole chain: ready to deploy, ready for operators
 scripts/
-  factory.mjs                  the orchestrator: order, audit gates, confirmations, reruns, traceability
+  factory.mjs                  the orchestrator: order, audit gates, sprints, confirmations, reruns, traceability
+  review.mjs                   makes the review page of each phase from its files
+  git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
   spec.mjs                     the spec gap checker and the spec.md generator
-  guard.mjs                    the hook script: locks and stage order for file edits, counts your messages
-  lib.mjs                      shared code
+  guard.mjs                    the hook script: locks and phase order for file edits, counts your messages and saves your words
+  lib.mjs                      shared code: the phases, the roles and their titles
 hooks/hooks.json               wires guard.mjs into Claude Code
-tests/                         tests of the orchestrator and the guard: node --test tests/orchestrator.test.mjs tests/hardening.test.mjs
+tests/                         tests of the orchestrator and the guard: node --test tests/*.test.mjs
 ```
 
 In your project, the factory keeps its work in one folder:
@@ -169,9 +215,11 @@ In your project, the factory keeps its work in one folder:
 ```
 factory/
   profile.md                   your standing technology defaults, your brand facts and the reusable catalog
+  workspace.json               the branch every session saves to (owned by the orchestrator)
+  user-words/                  everything you wrote, word for word, one file per day
   design-system/versions/      the published versions of the shared design system; written only by the orchestrator
   <solution>/
-    notes/                     your words, verbatim
+    notes/                     your words about the business, verbatim, and the results of tests with real users
     spec.json, spec.md         the process spec and its readable version
     design/direction/          interaction principles, content guide, message catalog, and this solution's own
                                copy of the rules of the design system (system/) with its pin
@@ -180,10 +228,12 @@ factory/
     design/                    tasks, information architecture, wireframes, prototype, usability test script
     architecture/              architecture, data model, build plan
     rollout/                   rollout plan, operator guides, hypercare, full deployment
-    reports/                   every maker and audit report, by stage and round
+    reports/                   every maker and audit report, by phase and round; for the build also by sprint,
+                               with the proof of the tests
+    review/                    the review page of each phase, and index.html listing them (written by the orchestrator)
     versions/                  earlier confirmed versions of the spec
-    locks/                     a copy of every confirmed stage, to compare with and restore from (owned by the orchestrator)
-    state.json                 where every stage stands (owned by the orchestrator)
+    locks/                     a copy of every confirmed phase, to compare with and restore from (owned by the orchestrator)
+    state.json                 where every phase and every sprint stands (owned by the orchestrator)
 ```
 
 The code itself is written in your project, outside `factory/`, in the folders the build plan names.
@@ -198,52 +248,54 @@ A running session keeps the version it loaded; the update applies in the next se
 - A solution that already had screens you confirmed gets a design direction derived from those screens, so that what you approved stands wherever the rules allow.
 - An older `profile.md` gains the Brand section, and you are asked for your brand facts once.
 - A design system kept as one live folder (version 0.2.0) becomes a published version, and each solution designed against it gets its own copy.
+- **From version 0.7 to 0.8** nothing that you confirmed is redone. The phases and roles get the titles above; the ids inside the files are the same. A phase that was waiting for your confirmation and has a new auditor (the UX Researcher, at the tasks and at the build) is audited by it first. A build that was under way runs in sprints from where its code stands: each slice is handed in and checked in turn. The prototype's maker is now the UI Designer, and the QA Engineer runs on the stronger model. Saving after every step and the review pages start with the next command; run `review <slug>` to get the pages of phases you already confirmed.
 - A solution from version 0.3, whose design direction held the whole design system, keeps its confirmed design direction, tasks and wireframes. The look it already had (tokens, components, logo, colours, typefaces, visual direction) moves into the new visual design system stage, which runs next and starts from that look, so nothing you approved is redone from nothing. The prototype and the stages after it run again. Published versions are split into rules and look in the same way.
 
 ## Models and cost
 
 Each agent declares its own model tier and effort, chosen by what the work needs. They use the unversioned aliases, so they follow the latest release of each tier.
 
-| Agent | Model | Effort | Why |
+| Role (agent) | Model | Effort | Why |
 | --- | --- | --- | --- |
-| spec-writer, spec-auditor, domain-guardian, design-lead | opus | high | Ambiguous, long-context judgement where an error is costly |
-| architect | fable | medium | Hard design work with many interacting constraints |
-| architecture-auditor, code-reviewer | opus | high | Review where a miss becomes a silent decision in code |
-| solution-designer, builder, usability-auditor, release-auditor | opus | medium | Substantial multi-step work |
-| design-auditor, tester | sonnet | high | Systematic coverage checks and test writing |
-| rollout-planner | sonnet | medium | Structured planning from confirmed inputs |
+| Business Analyst (spec-writer), Lead Business Analyst (spec-auditor), Domain Expert (domain-guardian), Head of Design (design-lead) | opus | high | Ambiguous, long-context judgement where an error is costly |
+| Solution Architect (architect) | fable | medium | Hard design work with many interacting constraints |
+| Principal Architect (architecture-auditor), Senior Software Engineer (code-reviewer), QA Engineer (tester) | opus | high | Review and proof where a miss becomes a silent fault in the product. The one who proves the code is not weaker than the one who writes it |
+| UX Designer (solution-designer), UI Designer (ui-designer), Software Engineer (builder), UX Researcher (usability-auditor), Release Manager (release-auditor) | opus | medium | Substantial multi-step work |
+| Design QA Analyst (design-auditor) | sonnet | high | Systematic coverage checks |
+| Implementation Manager (rollout-planner) | sonnet | medium | Structured planning from confirmed inputs |
 
-The lead conversation runs on whatever model your session uses. It coordinates many steps over a long run, so the strongest tier you have suits it (`/model fable` or `/model opus`). Depending on your plan, the fable tier can bill to usage credits instead of your plan's included limits. If you prefer not to use it, change `model: fable` to `model: opus` and `effort: medium` to `effort: high` in `agents/architect.md`.
+The Project Manager runs on whatever model your session uses. It coordinates many steps over a long run, so the strongest tier you have suits it (`/model fable` or `/model opus`). Depending on your plan, the fable tier can bill to usage credits instead of your plan's included limits. If you prefer not to use it, change `model: fable` to `model: opus` and `effort: medium` to `effort: high` in `agents/architect.md`.
 
-When a stage keeps failing, the lead conversation raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
+When a phase or a sprint keeps failing, the Project Manager raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A full run dispatches a maker and two to four auditors per stage, about 37 dispatches for a clean run, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
+A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
 - The domain knowledge. The factory asks; it does not know your business.
 - The brand facts: name, logo, colours, typefaces, tone.
-- The confirmations. One per stage.
-- The usability test with real operators. The prototype stage produces the script; the usability auditor's walk-through does not replace real people.
+- The confirmations. One per phase, on its review page.
+- The usability test with real operators. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
 - Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and `/process-factory:learn` brings back what they teach.
 
 ## Good to know
 
 - The hooks stop Claude Code's file tools from editing locked or not-yet-open stages. A shell command could still change a file; the orchestrator notices that through its file digests, names the files, and refuses to go on until you choose: `restore <slug> <stage>` puts them back as you confirmed them, reopening the stage keeps the change.
 - You can open Claude Code in the project folder or up to three folders above it. Your messages are counted either way, and the orchestrator's commands find the project from there.
-- **In a claude.ai project** (a cloud session on a GitHub repository) each thread works on a machine of its own, which is given back after a while, and usually on a branch of its own. What reaches GitHub is what was confirmed: the factory pushes at every confirmation. Work on a stage that is not yet confirmed lives on that machine only, so a stage interrupted for long starts again from the last confirmed one. A new thread sees the earlier stages only if it starts from the branch they were pushed to: carry one solution through in one thread, or merge that thread's branch before another thread goes on. The record of your messages and its key stay on the machine and are never pushed, so on a new machine the factory asks for your confirmation again where it was waiting for one. Your message reaches a thread inside an envelope with words of other sessions: only your own part is kept as yours. This has been tested with the scripts, not yet in a live project thread.
-- The copies of confirmed stages live in `factory/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that stage. The history is in git: every confirmed stage is one commit, named after the solution, the stage and who confirmed it. The commit uses your own git name and is pushed to the branch's remote when there is one. Neither holds back a confirmation: if the project is not a git repository, or git refuses, or the push fails, the orchestrator says so plainly and carries on, and the next confirmation pushes what was left behind. Set `PROCESS_FACTORY_PUSH=off` to keep the commits local, or `PROCESS_FACTORY_COMMIT=off` to switch both off.
-- What you write is kept in `factory/.messages.json` so that confirmations can be checked. `factory/.gitignore` keeps that file, the counter and the lock out of git. Solutions created before version 0.5 do not have that file: add it, or keep those files out of your commits yourself.
+- **In a claude.ai project** (a cloud session on a GitHub repository) each thread works on a machine of its own, which is given back after a while, and usually on a branch of its own. That is what saving after every step to one branch per product is for: a new thread brings that branch in with `sync` and carries on, unconfirmed work included, and a thread that ends mid-phase loses at most the agent run that was under way. If the thread is not allowed to push to the product's branch, the work goes to the thread's own branch and you are told: bring that branch into the product's branch before another thread goes on. The signed record of your messages and its key stay on the machine and are never pushed, so on a new machine the factory asks for your confirmation again where it was waiting for one. Your message reaches a thread inside an envelope with words of other sessions: only your own part is kept as yours. All of this has been tested with the scripts and with real git repositories, not yet in a live project thread.
+- The copies of confirmed phases live in `factory/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that phase. The history is in git: every step is one commit, named after the solution and what happened, and every confirmation is a commit named after the solution, the phase and who confirmed it. The commits use your own git name. Saving never holds the work back: if the project is not a git repository, or git refuses, or the push fails, the orchestrator says so plainly and carries on, and the next save pushes what was left behind.
+- The review pages are made for reading in a browser. Comments you note on a page are kept in that browser until you copy them into the chat; they reach the factory only when you paste them.
+- What you write is kept twice. `factory/user-words/` holds it word for word, for people to read, and is saved to git. `factory/.messages.json` holds the last 500 messages, signed, so that confirmations can be checked; `factory/.gitignore` keeps that file, the counter and the lock out of git. Solutions created before version 0.5 do not have that file: add it, or keep those files out of your commits yourself.
 - The key that signs your messages is in `~/.claude/process-factory/` (or the folder named in `PROCESS_FACTORY_HOME`). It stops a file written into the project from passing as your message. It does not stop a program that deliberately reads the key from your home folder: the factory guards against shortcuts, not against an attacker on your machine. On another machine the key differs, so a confirmation there needs a message written there.
 - Claude Code can start a turn on its own, for example when a background task ends. The factory leaves out the ones it can recognize, and never accepts a confirmation in the turn in which the audits passed. This has been tested with the scripts, not yet in a live run.
 - If one solution's state file is damaged, that solution is closed and the others carry on. The state from before the last change is kept beside it as `state.json.bak`.
 - Several commands can run at the same moment: the orchestrator makes them take turns, so no audit is lost.
 - After go-live, the solution's own settings file (`.env`), its logs and a local database file are outside the build lock, so installing and using the product does not count as a change. Source files stay locked.
-- When a confirmed build is reopened, the release you confirmed is kept, and the tester must prove that data made with it survives the upgrade.
-- The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the lead conversation, and the quoted words stay in the record for anyone to read.
-- An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A lead that rewrote an auditor's report would not be caught by the script.
+- When a confirmed build is reopened, the release you confirmed is kept, and the QA Engineer must prove that data made with it survives the upgrade.
+- The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the Project Manager, and the quoted words stay in the record for anyone to read.
+- An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A Project Manager that rewrote an auditor's report would not be caught by the script.
 - If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and says so when it cannot verify that you wrote the confirmation yourself.
-- The tester keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite, and are locked with the build once you confirm it.
+- The QA Engineer keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite, and are locked with the build once you confirm it.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test folder; anything else is listed under `ignore_paths` in the build plan.
 - Two solutions in one project never share a code or test folder. The orchestrator refuses an architecture whose folders overlap another solution's.
 - The orchestrator can be run by hand: `node scripts/factory.mjs` prints its commands, and `node scripts/factory.mjs status` shows every solution in the current project.

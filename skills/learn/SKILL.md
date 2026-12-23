@@ -16,7 +16,7 @@ If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` insid
 
 ## 1. Take the learning in
 
-Save what the user reports, verbatim, in `factory/<slug>/notes/` as a new numbered, dated file. Operators' own words are worth more than a summary. If the report is vague ("they find it slow"), ask what happened, to whom, in which task, how often. Do not guess the cause.
+Save what the user reports, verbatim, in `factory/<slug>/notes/` as a new numbered, dated file. Operators' own words are worth more than a summary. The results of a usability test with real operators go in as `usability-results-<date>.md`, as the user gave them: the UX Researcher reads every such file at each phase it audits. If the report is vague ("they find it slow"), ask what happened, to whom, in which task, how often. Do not guess the cause.
 
 ## 2. Classify each learning
 
@@ -52,7 +52,7 @@ Group the learnings, take the earliest stage any of them touches, and run:
 reopen <slug> <stage> --reason "<the learnings, in the user's words>"
 ```
 
-The learning log in `rollout/hypercare.md` is filled in by the rollout planner when the rollout stage runs again, from your notes. You do not write it yourself.
+The learning log in `rollout/hypercare.md` is filled in by the Implementation Manager when the rollout stage runs again, from your notes. You do not write it yourself.
 
 Every stage from there on runs again, in order, with its audits and the user's confirmation. That is the point: a change to the process must show up in the tasks, the screens, the data model, the code, the tests and the training, and the audits prove it did. Then continue with `/process-factory:start`.
 
@@ -68,10 +68,10 @@ A component, pattern or token that this solution added for itself and that prove
 reopen <slug> visual-system --reason "promote <what> into the design system: <what use showed, in the user's words>"
 ```
 
-The design lead moves it from the solution's additions into the solution's copy of the system (`design/visual/system/` for the look, `design/direction/system/` for the rules), raises the version and adds a changelog line. The stages after it run again as usual, and the orchestrator publishes the new version when the user confirms the reopened stage. A promotion only adds to the system, so no other solution is interrupted: each starts from the new version the next time it runs that stage, and its user can ask to adopt it sooner, which reruns nothing.
+The Head of Design moves it from the solution's additions into the solution's copy of the system (`design/visual/system/` for the look, `design/direction/system/` for the rules), raises the version and adds a changelog line. The stages after it run again as usual, and the orchestrator publishes the new version when the user confirms the reopened stage. A promotion only adds to the system, so no other solution is interrupted: each starts from the new version the next time it runs that stage, and its user can ask to adopt it sooner, which reruns nothing.
 
 The candidates are in the additions lists of the solution, `design/wireframes/additions.md` and `design/prototype/additions.md`, each marked with whether another solution would reuse it.
 
 ## Reusing a solution for another site or client
 
-Do not copy the folder and edit. Start from the catalog: note what the new site says about how it works, verbatim, then compare it with the spec through the spec writer. Each difference is one of the kinds above. Config differences become setting values. Only extensions and core changes need a rerun through the stages.
+Do not copy the folder and edit. Start from the catalog: note what the new site says about how it works, verbatim, then compare it with the spec through the Business Analyst. Each difference is one of the kinds above. Config differences become setting values. Only extensions and core changes need a rerun through the stages.

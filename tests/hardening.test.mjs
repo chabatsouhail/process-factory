@@ -1,7 +1,7 @@
 // Tests for the orchestrator and the hook guard: what keeps a run honest when
 // commands race, files change, records are tampered with or questions are open.
 // Run every test file from the plugin root:
-//   node --test tests/orchestrator.test.mjs tests/hardening.test.mjs
+//   node --test tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import {
   FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
   workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
-  confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof,
+  confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, sprintHandIn, sprintCheck, passSprints,
 } from './helpers.mjs';
 
 const exampleSpec = () => JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
@@ -270,19 +270,31 @@ test('the build: proof of the tests, what the lock covers, and the release it re
   fs.rmSync(path.join(ws.dir, 'app/ids.txt'));
   fs.rmSync(path.join(ws.dir, 'tests/ids.txt'));
 
-  // The tester's pass needs the proof of its run, id by id.
+  // The tester's pass needs the proof of its run, id by id: at the sprint already.
   writeBuild(ws, 'demo', ids);
+  assert.deepEqual(mustProve(ws, 'demo'), prove);
+  assert.match(ws.run('submit', 'demo', 'build').out, /after the last sprint, and Sprint 1 of 1 .* has not passed/);
+  sprintHandIn(ws, 'demo');
+  const check = () => sprintCheck(ws, 'demo', 'tester').out;
+  assert.match(check(), /reports\/build\/proof\.json is missing/);
+  writeProof(ws, 'demo', prove.slice(1));
+  assert.match(check(), new RegExp(`names no test file inside the test paths that holds: ${prove[0]}\\.`));
+  writeProof(ws, 'demo', prove, { failed: 2 });
+  assert.match(check(), /"passed" above 0 and "failed": 0/);
+  writeProof(ws, 'demo', prove);
+  assert.match(check(), /Recorded: tester says pass/, 'writing the tester\'s own tests did not change what was handed in');
+  assert.ok(sprintCheck(ws, 'demo', 'code-reviewer').ok);
+
+  // After the last sprint the whole product is audited, and the tests are run again for it.
   ws.must('submit', 'demo', 'build');
   ws.write('demo/reports/build/tester-r1.md', REPORT('build', 'tester'));
   const tester = () => ws.run('audit', 'demo', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r1.md');
-  assert.match(tester().out, /reports\/build\/proof\.json is missing/);
-  writeProof(ws, 'demo', prove.slice(1));
-  assert.match(tester().out, new RegExp(`names no test file inside the test paths that holds: ${prove[0]}\\.`));
-  writeProof(ws, 'demo', prove, { failed: 2 });
-  assert.match(tester().out, /"passed" above 0 and "failed": 0/);
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(path.join(ws.root, 'demo/reports/build/proof.json'), old, old);
+  assert.match(tester().out, /proof\.json is older than this submission/);
   writeProof(ws, 'demo', prove);
-  assert.ok(tester().ok, 'writing the tester\'s own tests did not change the submission');
-  for (const a of ['code-reviewer', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
+  assert.ok(tester().ok);
+  for (const a of ['code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
   ws.say('I looked at it. Yes, confirmed.');
   ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   assert.equal(nextOf(ws, 'demo').stage, 'rollout');
@@ -327,7 +339,7 @@ test('the build: proof of the tests, what the lock covers, and the release it re
   assert.match(r.out, /"app" overlaps "app\/billing", which belongs to the solution "other"/);
 });
 
-test('every confirmed stage is committed to git, and only what belongs to it', () => {
+test('every step is saved to git, marked while it is not confirmed, and only what belongs to it', () => {
   const ws = workspace();
   const git = (...args) => spawnSync('git', args, { cwd: ws.dir, encoding: 'utf8' });
   const log = () => git('log', '--format=%s').stdout.trim().split('\n').filter(Boolean);
@@ -346,7 +358,20 @@ test('every confirmed stage is committed to git, and only what belongs to it', (
   git('add', 'unrelated.txt');
 
   confirmDirection(ws, 'demo', 1);
-  assert.deepEqual(log(), ['Demo: design-direction confirmed by Tester']);
+  const saved = log();
+  assert.equal(saved[0], 'Demo: design-direction confirmed by Tester');
+  // Every step before the confirmation was saved too, and says that it is not confirmed.
+  const steps = saved.filter((t) => t.startsWith('Demo: phase 2 design-direction'));
+  assert.ok(steps.every((t) => t.endsWith('(not confirmed)')), steps.join('\n'));
+  for (const what of ['started', 'handed to its auditors', 'audited by design-auditor: pass', 'audited by usability-auditor: pass', 'passed its audits, waits for the Product Owner']) {
+    assert.ok(steps.some((t) => t.includes(what)), `no save for "${what}" in:\n${steps.join('\n')}`);
+  }
+  // What the user wrote was saved the moment it was sent, word for word.
+  assert.ok(saved.some((t) => /^The user wrote \(message \d+\)$/.test(t)));
+  const words = tracked().filter((f) => f.startsWith('factory/user-words/'));
+  assert.equal(words.length, 1);
+  assert.match(fs.readFileSync(path.join(ws.dir, words[0]), 'utf8'), /## \d\d:\d\d:\d\d UTC, message \d+\n\nI looked at it\. Yes, confirmed\.\n/);
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, words[0]) } })), 'nobody edits the record of the user\'s words');
   ws.project('other.txt', 'more of the user\'s work');
   git('add', 'other.txt');
 
@@ -355,7 +380,7 @@ test('every confirmed stage is committed to git, and only what belongs to it', (
   const first = tracked();
   assert.ok(first.includes('factory/demo/spec.json') && first.includes('factory/demo/state.json') && first.includes('factory/demo/locks/spec/manifest.json'));
   assert.ok(first.some((f) => f.startsWith('factory/design-system/versions/')), 'the published system is in the commit');
-  assert.ok(!first.includes('factory/.messages.json') && !first.includes('factory/.turn'), 'what the user wrote stays on this machine');
+  assert.ok(!first.includes('factory/.messages.json') && !first.includes('factory/.turn'), 'the signed record that confirmations are checked against stays on this machine');
   assert.ok(!first.includes('other.txt') && !first.includes('unrelated.txt'), 'the user\'s own staged work is not swept in');
   assert.equal(git('diff', '--cached', '--name-only').stdout.trim(), 'other.txt\nunrelated.txt', 'and stays staged');
   assert.equal(git('status', '--porcelain', '--', 'factory/demo').stdout.trim(), '', 'the solution is clean after the commit');
@@ -367,10 +392,11 @@ test('every confirmed stage is committed to git, and only what belongs to it', (
   ws.must('submit', 'demo', 'wireframes');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'wireframes', a);
   ws.say('Yes, confirmed.');
+  const before = log().length;
   const off = spawnSync(process.execPath, [FACTORY, 'confirm', 'demo', 'wireframes', '--by', 'Tester', '--words', 'Yes, confirmed.'], { cwd: ws.dir, encoding: 'utf8', env: { ...ws.env, PROCESS_FACTORY_COMMIT: 'off' } });
   assert.equal(off.status, 0, off.stdout + off.stderr);
   assert.doesNotMatch(off.stdout, /ommitted/);
-  assert.equal(log().length, 2);
+  assert.equal(log().length, before);
   assert.equal(ws.read('demo/state.json').stages.wireframes.status, 'confirmed');
 });
 
@@ -389,9 +415,10 @@ test('the build commit holds the locked files and never a local settings file', 
   writeBuild(ws, 'demo', ids);
   ws.project('app/.env', 'SECRET=1');
   ws.project('app/storage/app.log', 'started');
+  passSprints(ws, 'demo');
   ws.must('submit', 'demo', 'build');
   writeProof(ws, 'demo', prove);
-  for (const a of ['tester', 'code-reviewer', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
+  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'build', a);
   ws.say('Yes, confirmed.');
   const out = ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   assert.match(out, /Committed to git as [0-9a-f]{7,}: "Demo: build confirmed by Tester"\. Not pushed: this repository has no remote\./);
@@ -429,7 +456,9 @@ test('a confirmed stage is pushed, and a push that fails is said plainly', () =>
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   ws.say('Yes, confirmed.');
   assert.match(ws.must('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.'), /Committed to git as [0-9a-f]+: "Demo: spec confirmed by Tester"\. Pushed to origin, branch work\./);
-  assert.deepEqual(onRemote(), ['Demo: spec confirmed by Tester']);
+  assert.equal(onRemote()[0], 'Demo: spec confirmed by Tester');
+  // The work was on the remote before the user confirmed it, marked as not confirmed.
+  assert.ok(onRemote().includes('Demo: phase 1 spec passed its audits, waits for the Product Owner (not confirmed)'));
 
   // Another machine goes on from what was pushed: the state came with it.
   const other = path.join(path.dirname(remote), 'second-machine');
@@ -453,7 +482,7 @@ test('a confirmed stage is pushed, and a push that fails is said plainly', () =>
   // The next confirmation carries what was left behind.
   fs.renameSync(`${remote}.gone`, remote);
   confirmTasks(ws, 'demo');
-  assert.deepEqual(onRemote(), ['Demo: tasks confirmed by Tester', 'Demo: design-direction confirmed by Tester', 'Demo: spec confirmed by Tester']);
+  assert.deepEqual(onRemote().filter((t) => / confirmed by /.test(t)), ['Demo: tasks confirmed by Tester', 'Demo: design-direction confirmed by Tester', 'Demo: spec confirmed by Tester']);
 });
 
 test('in a cloud session: started above the repository, on a new machine, with the user\'s words in an envelope', () => {

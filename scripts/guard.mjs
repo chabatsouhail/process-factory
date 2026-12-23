@@ -2,7 +2,9 @@
 // Hook guard for process-factory. Two jobs, both silent unless they block:
 //   prompt  count the user's messages and keep their words, signed, so a
 //           stage can only be confirmed with words the user actually wrote
-//           since its audits passed
+//           since its audits passed; and save those words to the project the
+//           moment they arrive, so that nothing the user said is lost with
+//           a machine
 //   edit    keep the file tools out of locked stages, out of stages whose
 //           turn has not come, and out of the orchestrator's own records
 // It fails open on an error of its own, with one exception: a solution whose
@@ -11,10 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, readMessages, STAGES, STAGE_IDS, findRoot, rootsFor, exists, loadState, stageArtifacts,
+  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, STAGES, STAGE_IDS, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   keyDir, readKey, signMessage, signedMarker,
 } from './lib.mjs';
+import { saveFileNow } from './git.mjs';
 
 function readInput() {
   try { return JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return {}; }
@@ -53,8 +56,22 @@ function theUsersWords(prompt) {
   return parts.map(plain).filter(Boolean).join('\n\n');
 }
 
+// The user's words, word for word, in a file of the project that is saved to
+// git at once: one file per day, one entry per message. People read it; the
+// signed record beside it is what a confirmation is checked against.
+function keepWords(root, n, at, words) {
+  const file = path.join(root, WORDS_DIRNAME, `${at.slice(0, 10)}.md`);
+  const cut = words.length > WORDS_MAX_CHARS;
+  const body = cut ? `${words.slice(0, WORDS_MAX_CHARS)}\n\n(Cut here: the message was ${words.length} characters long.)` : words;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (!exists(file)) fs.writeFileSync(file, `# What the user wrote on ${at.slice(0, 10)}\n\nKept word for word by the process factory, the moment each message arrived. Nobody edits this file.\n`);
+  fs.appendFileSync(file, `\n## ${at.slice(11, 19)} UTC, message ${n}\n\n${body.trim()}\n`);
+  saveFileNow(root, file, `The user wrote (message ${n})`);
+}
+
 function onPrompt(input) {
-  const text = theUsersWords(typeof input.prompt === 'string' ? input.prompt : '').slice(0, MESSAGE_MAX_CHARS);
+  const whole = theUsersWords(typeof input.prompt === 'string' ? input.prompt : '');
+  const text = whole.slice(0, MESSAGE_MAX_CHARS);
   if (!text.trim() || NOT_THE_USER.test(text)) return;
   const key = ensureKey();
   for (const root of rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
@@ -75,6 +92,7 @@ function onPrompt(input) {
       if (key) entry.sig = signMessage(key, entry);
       writeFileAtomic(path.join(root, MESSAGES_FILE), JSON.stringify(kept.concat(entry).slice(-MESSAGES_KEPT), null, 2));
       fs.writeFileSync(file, String(n));
+      try { keepWords(root, n, entry.at, whole); } catch { /* the signed record above is what counts */ }
     } catch { /* fail open for this workspace */ }
   }
 }
@@ -96,9 +114,18 @@ function onEdit(input) {
 
   if (isInside(root, target)) {
     const base = path.basename(target);
-    const inLocks = path.relative(root, target).split(path.sep)[1] === LOCKS_DIRNAME;
-    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER || base === LOCK_FILE || inLocks) {
-      deny('This file belongs to the process-factory orchestrator. Change stages only through scripts/factory.mjs (begin, submit, audit, confirm, reopen, restore).');
+    const segments = path.relative(root, target).split(path.sep);
+    const inLocks = segments[1] === LOCKS_DIRNAME;
+    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER || base === LOCK_FILE || inLocks || (segments.length === 1 && base === WORKSPACE_FILE)) {
+      deny('This file belongs to the process-factory orchestrator. Change stages only through scripts/factory.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
+      return;
+    }
+    if (segments[1] === REVIEW_DIRNAME) {
+      deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/factory.mjs review <slug> <stage>');
+      return;
+    }
+    if (segments[0] === WORDS_DIRNAME) {
+      deny('This folder holds what the user wrote, word for word, kept by the hook the moment each message arrived. Nobody edits it. What the user says about the business also goes, verbatim, in the solution\'s notes/ folder.');
       return;
     }
   }
@@ -109,7 +136,7 @@ function onEdit(input) {
   // the user confirms a stage that changed it. A solution's own copy follows
   // the rules of the stage that holds it, below.
   if (isInside(path.join(root, DESIGN_SYSTEM_DIRNAME), target)) {
-    deny(`${path.basename(root)}/${DESIGN_SYSTEM_DIRNAME}/ holds the published versions of the design system. Nobody edits them. To change the system, the design lead edits the solution's own copy: the rules in <slug>/${SYSTEM_PARTS.rules.dir}/ during its design direction, the look in <slug>/${SYSTEM_PARTS.look.dir}/ during its visual design system stage. The orchestrator publishes a changed copy as the next version when the user confirms that stage.`);
+    deny(`${path.basename(root)}/${DESIGN_SYSTEM_DIRNAME}/ holds the published versions of the design system. Nobody edits them. To change the system, the Head of Design edits the solution's own copy: the rules in <slug>/${SYSTEM_PARTS.rules.dir}/ during its design direction, the look in <slug>/${SYSTEM_PARTS.look.dir}/ during its visual design system stage. The orchestrator publishes a changed copy as the next version when the user confirms that stage.`);
     return;
   }
   for (const slug of slugs) {
@@ -136,7 +163,7 @@ function onEdit(input) {
         // Files that using the product creates, and files the build plan
         // declares as leftovers of a run, are never part of the lock.
         if (inIgnored(art, target) || isRuntimeFile(target)) continue;
-        // The tester's own tests are free while the build is worked on or audited.
+        // The QA Engineer's own tests are free while the build is worked on or audited.
         if (inSpecTests(art, target) && open && open.index === i && ['in_progress', 'submitted', 'ready'].includes(st.status)) continue;
       }
       if (open && i === open.index && open.reason === 'drift') {

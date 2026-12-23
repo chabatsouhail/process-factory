@@ -4,7 +4,7 @@ Paths under `factory/` unless stated.
 
 ## The design system, in two parts
 
-Every solution has its own copy of the system, in two folders. The stage that owns a part fills it at `begin` with that part of the latest published version, or with an empty template (version 0) when nothing is published yet. The files are the same in a solution's copy and in a published version (`design-system/versions/v<N>/rules/` and `design-system/versions/v<N>/look/`). Only the design lead edits a copy, during the stage that owns it, and nobody edits a published version.
+Every solution has its own copy of the system, in two folders. The stage that owns a part fills it at `begin` with that part of the latest published version, or with an empty template (version 0) when nothing is published yet. The files are the same in a solution's copy and in a published version (`design-system/versions/v<N>/rules/` and `design-system/versions/v<N>/look/`). Only the Head of Design edits a copy, during the stage that owns it, and nobody edits a published version.
 
 | Part | Solution's copy | Stage | Files |
 | --- | --- | --- | --- |
@@ -149,7 +149,7 @@ A pin: the version and digest of one part of the system this solution is designe
 }
 ```
 
-- Written by the solution designer at the wireframes stage: one text per message of the catalog and per language of the catalog, no more and no fewer. A message that is not in the catalog cannot be worded here: it is added to the catalog first, in the design direction.
+- Written by the UX Designer at the wireframes stage: one text per message of the catalog and per language of the catalog, no more and no fewer. A message that is not in the catalog cannot be worded here: it is added to the catalog first, in the design direction.
 - This file is the one source of every message's words. Wireframes and prototype show them exactly, marked `data-message="MSG-01"`. The orchestrator generates the code's messages file from it. Operator guides quote it.
 - A change of wording is a change to the wireframes stage.
 
@@ -165,4 +165,4 @@ Only when a stage needs something the system lacks: an interaction pattern at th
 - Reuse: another solution with proof of delivery would want it. Candidate for the shared system.
 ```
 
-Kind is component, pattern or token. A token's value goes in `design/prototype/tokens.json`, in the format of the shared tokens. The design lead approves or fails each addition in its audit of the stage. A component the wireframes use needs no addition: the visual design system stage styles it.
+Kind is component, pattern or token. A token's value goes in `design/prototype/tokens.json`, in the format of the shared tokens. The Head of Design approves or fails each addition in its audit of the stage. A component the wireframes use needs no addition: the visual design system stage styles it.

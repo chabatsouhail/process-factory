@@ -5,7 +5,7 @@ description: "The method and file formats of the process-factory design system: 
 
 # Design system
 
-Every solution in a workspace inherits one shared design system, so that the second solution looks, reads and behaves like the first. The design lead owns it. It has two parts, each made at the point in a run where enough is known to make it well:
+Every solution in a workspace inherits one shared design system, so that the second solution looks, reads and behaves like the first. The Head of Design owns it. It has two parts, each made at the point in a run where enough is known to make it well:
 
 | Part | Holds | Made in | Why then |
 | --- | --- | --- | --- |
@@ -19,8 +19,8 @@ The exact file formats are in [reference/formats.md](reference/formats.md).
 | Place | Where | Holds | Who writes it |
 | --- | --- | --- | --- |
 | Published versions | `factory/design-system/versions/v1`, `v2`, ..., each with `rules/` and `look/` | Each version of the shared system, whole and unchangeable | The orchestrator only, when the user confirms a stage that changed its part |
-| The solution's copy | `factory/<slug>/design/direction/system/` (rules) and `factory/<slug>/design/visual/system/` (look) | The system this solution is designed against | The design lead, each part during the stage that owns it |
-| The solution's own design | `factory/<slug>/design/direction/` and `factory/<slug>/design/visual/` | Interaction principles, this solution's content guide, the message catalog; the component inventory, the visual direction and solution-only additions; the two pins | The design lead; the pins by the orchestrator |
+| The solution's copy | `factory/<slug>/design/direction/system/` (rules) and `factory/<slug>/design/visual/system/` (look) | The system this solution is designed against | The Head of Design, each part during the stage that owns it |
+| The solution's own design | `factory/<slug>/design/direction/` and `factory/<slug>/design/visual/` | Interaction principles, this solution's content guide, the message catalog; the component inventory, the visual direction and solution-only additions; the two pins | The Head of Design; the pins by the orchestrator |
 
 A solution always reads its own copy. Each part is audited and locked with its stage, and stays exactly as confirmed whatever is published later. A draft change in one solution is invisible to every other solution until the user confirms it.
 
@@ -28,8 +28,8 @@ One line of version numbers covers both parts. A stage that changes its part pub
 
 ## Who decides what
 
-- **Brand facts are the user's**, like business facts. The name as shown and the tone belong to the rules and are settled at the design direction. The logo, the colours and the typefaces belong to the look and are settled at the visual design system stage, not earlier. They come from the Brand section of `factory/profile.md` or from the user's notes. The design lead never invents one. With none given, it proposes a neutral starting point as an assumption that the user confirms in their own words, recorded in the part's manifest (`system.json` or `look.json`). The orchestrator refuses the stage while an assumption is unconfirmed, and the domain guardian treats an invented brand fact as blocking.
-- **Patterns, the content guide, tokens and components are the design lead's craft**, built from those facts and from what the actors' work demands.
+- **Brand facts are the user's**, like business facts. The name as shown and the tone belong to the rules and are settled at the design direction. The logo, the colours and the typefaces belong to the look and are settled at the visual design system stage, not earlier. They come from the Brand section of `factory/profile.md` or from the user's notes. The Head of Design never invents one. With none given, it proposes a neutral starting point as an assumption that the user confirms in their own words, recorded in the part's manifest (`system.json` or `look.json`). The orchestrator refuses the stage while an assumption is unconfirmed, and the Domain Expert treats an invented brand fact as blocking.
+- **Patterns, the content guide, tokens and components are the Head of Design's craft**, built from those facts and from what the actors' work demands.
 
 ## Method for a design direction
 
@@ -38,7 +38,7 @@ One line of version numbers covers both parts. A stage that changes its part pub
 1. **Start from the people.** For each human actor in the spec: device and screen size, one or two hands free, minutes per task, interruptions, light and noise, connectivity, the language they read and how well, how often they do each kind of work. These set the interaction principles: touch target size, density, how much fits on one screen, what is confirmed and what is not, what a supervisor sees first, how offline work behaves.
 2. **Reuse before you add.** Map what the solution needs onto the system's existing patterns. Add to the rules copy only what another solution would plausibly reuse. Keep the rest in this solution's `interaction.md` and `content-guide.md`.
 3. **Add, do not change.** A version that only adds to the one before it interrupts no other solution. A version that changes or removes a pattern, a content rule, the name, the tone or a language stops every solution designed against it until its user decides. So add beside the old where you can, and change or remove only what is wrong, with the reason in the changelog.
-4. **Write the content rules, then the catalog.** The content guide fixes voice, capitalisation, numbers, dates and the message formula (what happened, then what to do). Then write the message catalog: the interface languages of the solution, and one entry for every system rule that can refuse an action (validation, permission, constraint, policy) and for every exception, each saying in one plain sentence what the message must tell the person. You do not write the final wording: the solution designer writes it with the wireframes, where it is seen in place, and you audit it there. Screen and area names are content too: the tasks stage takes them from the glossary and this guide.
+4. **Write the content rules, then the catalog.** The content guide fixes voice, capitalisation, numbers, dates and the message formula (what happened, then what to do). Then write the message catalog: the interface languages of the solution, and one entry for every system rule that can refuse an action (validation, permission, constraint, policy) and for every exception, each saying in one plain sentence what the message must tell the person. You do not write the final wording: the UX Designer writes it with the wireframes, where it is seen in place, and you audit it there. Screen and area names are content too: the tasks stage takes them from the glossary and this guide.
 5. **Describe patterns by behaviour.** A pattern says what happens and names the kinds of control it needs in plain words (a list, a confirmation, a status badge). It sets no colour, size or spacing. Those come with the look.
 6. **Number the version.** If the copy now differs from the published version it started from, set `version` in its `system.json` to the latest published number plus one and add a changelog line naming this solution and what changed. If you changed nothing, leave the version alone. You do not write the pin: the orchestrator does at submit.
 
@@ -71,7 +71,7 @@ When the user confirms a stage whose part changed, the orchestrator publishes it
 | **Changes the look**: a token, a component, the logo, the colours, the typefaces, an asset changed or removed | A solution that has confirmed its visual design system stage stops, and its user decides. Adopting reruns it from the **prototype** on. Its design direction, tasks, wireframes and visual design system stage stand. A solution that has not reached that stage is not interrupted. |
 | **Changes the rules**: an interaction pattern, a content guide section, the name, the tone, a language changed or removed | It stops, and its user decides. Adopting reruns it from the **design direction** on. |
 
-The user's two choices are `adopt <slug>` and `keep-pin <slug>`, both recorded by the lead conversation with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
+The user's two choices are `adopt <slug>` and `keep-pin <slug>`, both recorded by the Project Manager (the lead conversation) with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
 
 The hooks refuse every edit under `factory/design-system/`. A change made there another way does not reach any solution, because each solution reads its own copy.
 
@@ -83,8 +83,8 @@ The hooks refuse every edit under `factory/design-system/`. A change made there 
 - **The prototype** takes its tokens from the generated `design/prototype/tokens.css` and uses only the components of the system, the solution-only additions of the visual design system stage, and what its additions list declares.
 - **The build** takes the tokens from the generated file at `tokens_path` and every message from the generated file at `messages_path`, by id.
 - **The operator guides** at rollout name screens, buttons and messages exactly as the build shows them, and follow the content guide.
-- A stage that needs something the system lacks declares it in its own additions list: an interaction pattern at the wireframes (`design/wireframes/additions.md`), a component, pattern or token at the prototype (`design/prototype/additions.md`, with tokens in `design/prototype/tokens.json`). The design lead approves or fails each one when it audits that stage. The factory rules give the format.
+- A stage that needs something the system lacks declares it in its own additions list: an interaction pattern at the wireframes (`design/wireframes/additions.md`), a component, pattern or token at the prototype (`design/prototype/additions.md`, with tokens in `design/prototype/tokens.json`). The Head of Design approves or fails each one when it audits that stage. The factory rules give the format.
 
 ## Promoting what a solution proved
 
-`/process-factory:learn` can promote a component or pattern that proved itself in use into the shared system. That is a change to the system, so it goes through the stage that owns the part: reopen the visual design system stage of the solution where a component or token was proven, or its design direction for an interaction pattern, with the promotion as the reason. The design lead moves it from the solution's additions into the system copy, raises the version and adds the changelog line. A promotion only adds, so no other solution is interrupted, and each gets it the next time it runs that stage.
+`/process-factory:learn` can promote a component or pattern that proved itself in use into the shared system. That is a change to the system, so it goes through the stage that owns the part: reopen the visual design system stage of the solution where a component or token was proven, or its design direction for an interaction pattern, with the promotion as the reason. The Head of Design moves it from the solution's additions into the system copy, raises the version and adds the changelog line. A promotion only adds, so no other solution is interrupted, and each gets it the next time it runs that stage.

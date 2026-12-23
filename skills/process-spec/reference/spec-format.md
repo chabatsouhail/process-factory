@@ -54,7 +54,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | problem | The problem in the business today |
 | statement | What the product must achieve |
 | success_measures | List: how anyone will know it is achieved |
-| confirmed_words | The user's own words confirming the goal. Empty until they confirm. Only the lead conversation fills it. |
+| confirmed_words | The user's own words confirming the goal. Empty until they confirm. Only the Project Manager (the lead conversation) fills it. |
 
 ## technology
 
@@ -63,7 +63,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | platform | web, desktop, mobile or a stated mix. Required. Follows from where and on what device actors work. |
 | platform_reason | Why, in terms of the actors' work context |
 | devices | The devices the actors really have |
-| stack | Language, framework, database, or "open" for the architect to propose |
+| stack | Language, framework, database, or "open" for the Solution Architect to propose |
 | hosting | Where it runs, or "open" |
 | ui_language | Language or languages of the interface |
 | constraints | Anything fixed up front: a client's hosting, offline use, an existing system to integrate |
@@ -143,7 +143,7 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 `{ "id", "statement", "about": [], "confirmed": false, "confirmed_words": "" }`
 
-Only the lead conversation sets `confirmed` to true, and only after the user answered, with their answer in `confirmed_words`. If the user corrects an assumption, change the model to what they said and remove the assumption.
+Only the Project Manager (the lead conversation) sets `confirmed` to true, and only after the user answered, with their answer in `confirmed_words`. If the user corrects an assumption, change the model to what they said and remove the assumption.
 
 ## open_questions
 

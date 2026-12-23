@@ -62,7 +62,7 @@ export function checkSpec(spec) {
   const platform = text(tech.platform);
   if (!platform || /^open$/i.test(platform)) err('technology.platform', 'Platform is not decided (web, desktop or mobile). It follows from where and on what device each actor works, and every screen depends on it.');
   else if (!text(tech.platform_reason)) warn('technology.platform_reason', 'No reason given for the platform choice.');
-  if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The architect will propose one at the architecture stage unless the user or the factory profile names it.');
+  if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The Solution Architect will propose one at the architecture stage unless the user or the factory profile names it.');
 
   // IDs: format and uniqueness.
   const seen = new Map();

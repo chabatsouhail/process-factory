@@ -199,7 +199,7 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...planExtra });
+  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
   ws.must('submit', slug, 'architecture');
   passAndConfirm(ws, slug, 'architecture');
   ws.must('begin', slug, 'build');
@@ -220,7 +220,48 @@ function writeProof(ws, slug, ids, extra = {}) {
   ws.write(`${slug}/reports/build/proof.json`, { command: 'npm test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: 'tests/spec-tests/spec.test.js', test: `${id} holds` })), ...extra });
 }
 
+// ---------- sprints of the build ----------
+
+const SPRINT_REPORT = (slice, agent, round = 1, verdict = 'pass') => REPORT(`Build sprint ${slice}`, agent, verdict).replace('round 1', `round ${round}`);
+const BUILDER_REPORT = (slice, round = 1) => `# Build sprint ${slice}, by builder, round ${round}\n\n## For the user\n\nYou can now open a case and see it move to its next state. Start the product with \`npm start\` and open the first screen.\n\n## Done\n\n${FILLER}\n`;
+
+// What the system must prove with a test: rules it enforces, transitions, exceptions.
+const mustProve = (ws, slug) => JSON.parse(ws.must('trace', slug, '--json')).must_prove;
+
+// The Software Engineer hands in the slice that is due.
+function sprintHandIn(ws, slug) {
+  const next = nextOf(ws, slug);
+  assert.equal(next.action, 'sprint-build', `expected a sprint to build, got ${next.action}`);
+  ws.write(`${slug}/reports/build/sprints/${next.sprint.id}/builder-r${next.sprint.round}.md`, BUILDER_REPORT(next.sprint.id, next.sprint.round));
+  ws.must('sprint', slug, 'submit');
+  return next.sprint;
+}
+
+// One checker reports on the slice that waits for its check.
+function sprintCheck(ws, slug, agent, verdict = 'pass') {
+  const { sprint } = nextOf(ws, slug);
+  const rel = `reports/build/sprints/${sprint.id}/${agent}-r${sprint.round}.md`;
+  ws.write(`${slug}/${rel}`, SPRINT_REPORT(sprint.id, agent, sprint.round, verdict));
+  return ws.run('sprint', slug, 'check', '--agent', agent, '--report', rel);
+}
+
+// Runs every sprint that is left to a pass. The build is written before.
+function passSprints(ws, slug = 'demo') {
+  let last = '';
+  while (nextOf(ws, slug).action === 'sprint-build') {
+    sprintHandIn(ws, slug);
+    writeProof(ws, slug, mustProve(ws, slug));
+    for (const agent of ['tester', 'code-reviewer']) {
+      const r = sprintCheck(ws, slug, agent);
+      assert.ok(r.ok, `sprint check by ${agent} failed:\n${r.out}`);
+      last = r.out;
+    }
+  }
+  return last;
+}
+
 export {
+  SPRINT_REPORT, BUILDER_REPORT, mustProve, sprintHandIn, sprintCheck, passSprints,
   PLUGIN, FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
