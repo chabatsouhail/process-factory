@@ -26,6 +26,40 @@ export function specIds(spec) {
   return ids;
 }
 
+// ---------- what a change reaches ----------
+// The items of a spec hang together: a step acts on an entity and is done by
+// an actor, a rule applies to steps, a record is evidence of an entity, a
+// transition belongs to its entity. When an item changes, what depends on it
+// is reached by the change too, whether or not its own text changed:
+//   - the items it holds (an entity's transitions, a workflow's steps),
+//   - every item that names it,
+//   - and for an entity, whose fields and states everything about it reads
+//     and writes, also the rules, records and exceptions that name one of
+//     its steps or transitions.
+// Returns a Map: reached id -> the changed id it is reached through. The
+// changed ids themselves are not in it.
+export function reachOf(spec, changed) {
+  const items = new Map(); // id -> { names: Set of ids its own text names, holds: [ids] }
+  const namesIn = (node) => new Set(JSON.stringify(node ?? null).match(/\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g) || []);
+  const add = (item, held = []) => { if (item && typeof item.id === 'string') items.set(item.id, { names: namesIn(item), holds: held.filter((x) => x && typeof x.id === 'string').map((x) => x.id) }); };
+  for (const section of Object.keys(PREFIX)) for (const item of arr(spec && spec[section])) {
+    if (!item || typeof item !== 'object') continue;
+    if (section === 'workflows') { add({ ...item, steps: undefined }, arr(item.steps)); arr(item.steps).forEach((x) => add(x)); }
+    else if (section === 'entities') { add({ ...item, transitions: undefined }, arr(item.transitions)); arr(item.transitions).forEach((x) => add(x)); }
+    else add(item);
+  }
+  const naming = (id) => [...items].filter(([other, x]) => other !== id && x.names.has(id)).map(([other]) => other);
+  const reach = new Map();
+  const set = new Set(changed);
+  const take = (id, through) => { if (!set.has(id) && !reach.has(id)) reach.set(id, through); };
+  for (const id of changed) {
+    const first = [...((items.get(id) || {}).holds || []), ...naming(id)];
+    for (const x of first) take(x, id);
+    if (/^E-\d/.test(id)) for (const x of first) if (/^[ST]-\d/.test(x)) for (const y of naming(x)) if (/^(?:R|RC|EX)-\d/.test(y)) take(y, id);
+  }
+  return reach;
+}
+
 // ---------- extensions ----------
 // An extension is a named, optional part of the product, named after what
 // it does. One edition may include it, several, or none yet. Every item that belongs to one says so ("extension": "X-01"). The

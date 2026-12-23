@@ -134,6 +134,7 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
   "stack": "",
   "code_paths": ["app"],
   "test_paths": ["tests"],
+  "project_files": ["package.json", "package-lock.json"],
   "test_command": "",
   "run_command": "",
   "setup_command": "",
@@ -142,6 +143,9 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
   "messages_path": "app/messages.json",
   "settings_path": "app/settings.json",
   "ignore_paths": [],
+  "not_secrets": [
+    { "path": "tests/fixtures/test-only.key", "reason": "A key made for the tests, used nowhere else" }
+  ],
   "extensions": [
     { "id": "X-01", "code": "app/extensions/carrier-labels", "tests": "tests/extensions/carrier-labels" }
   ],
@@ -155,7 +159,9 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
 ```
 
 - `code_paths` and `test_paths` are folders in the project, outside `factory/`. Folder names used for generated files (`build`, `dist`, `vendor`, `coverage`, `node_modules` and the like) are not read by the factory and are refused as code or test paths.
-- `extensions` has one entry per extension of the spec: a code folder inside a code path and a tests folder inside a test path, below their top, used by nothing else. Leave the list out when the spec has no extension. A slice covers the core or one extension, never a mix, so that each is built and checked on its own. The deployment guide and the generated files belong to the shared code.
+- `project_files` lists every single file outside the code and test folders that the product needs to be installed, tested and started: the package manifest and its lock file, a build or container file at the top of the project. They are locked, saved and exported with the build like the code. **The product is what the plan names and nothing else**: the orchestrator runs the tests, tries an edition and exports from a clean copy that holds only the code folders, the test folders and these files, so a file the product needs and the plan does not name makes the tests fail there. Never list a file that holds a secret, a local settings file, or a folder.
+- `not_secrets` is almost always left out. The orchestrator refuses to save, copy or export a file in the product that looks like a secret (a private key, a key store, a credentials file, a token in the text). A file that looks like one and is none, such as a key made only for the tests, is listed here with the reason, and the user is shown the list before every export.
+- `extensions` has one entry per extension of the spec: a code folder inside a code path and a tests folder inside a test path, below their top, used by nothing else. Leave the list out when the spec has no extension. An extension that keeps no data of its own says so in its entry, with the reason: `"stores_no_data": "It only prints labels from the core's records"`. Every other extension needs the data-survival test described under "What is built". A slice covers the core or one extension, never a mix, so that each is built and checked on its own. The deployment guide and the generated files belong to the shared code.
 - A slice marked `"as_found": true` exists only in a product that was adopted: it records what the code already does, and nothing is built for it. A change moves the ids it touches out of that slice into a slice of their own.
 - `setup_command` takes a clean copy of the code to a running instance: install, configure, create the database, load reference data. `deploy_guide` is the path of the deployment guide, inside a code path. Both are required, because the run ends with a product that is ready to deploy.
 - `tokens_path` names the one file in the code that holds the design tokens, inside a code path, ending in `.css` (CSS custom properties, `--color-brand-light`) or `.json`. `messages_path` names the JSON file that holds the wording of every message, by id and language. The orchestrator generates both with `generate`; nobody writes them by hand. `settings_path` names the JSON file that holds the value of every setting of the spec, by its `C-` id; it is required when the spec has settings and the product was not adopted. `generate` writes it with the standard values, and the orchestrator writes an edition's own values into a copy made for that edition, so the code reads every setting from this file and from nowhere else. `architecture.md` says how screens read the tokens, how the code looks a message up by its id, and how it reads a setting.
@@ -192,7 +198,9 @@ A build that is reworked or reopened for a defect keeps the sprints it passed: t
 - Every system rule, transition and exception is named by id in the code where it is enforced and in a test that proves it. The orchestrator refuses a sprint pass and a build pass otherwise.
 - The screens follow the confirmed prototype and the solution's design system. `factory.mjs generate <slug>` writes the tokens to `tokens_path` and the message wording to `messages_path`. No screen hard-codes a colour, type size or spacing, and no message is typed into the code: the code reads it from the messages file by its `MSG-` id. The orchestrator refuses a sprint or a build whose two files differ from what it generates.
 - Every message id is used in the code where its rule or exception is enforced. The orchestrator refuses a build pass while a message id appears nowhere in the code outside the generated file, unless everything the message covers is listed under `not_in_code`. The Head of Design checks the screens against the prototype and the system.
-- The tests run with `test_command` and pass. A short `README` in the code says how to run the solution, and is true after every sprint.
+- **An extension keeps its data.** Switching an extension off hides it and never deletes what it stored. For every extension that keeps data, a test in that extension's tests folder proves it, with exactly this title: `<X-id> keeps its data when it is switched off and on again` (for example `X-01 keeps its data when it is switched off and on again`). It stores something through the extension, runs the product without the extension, runs it with the extension again, and finds what it stored. The orchestrator refuses the build without it, unless the plan says the extension stores no data.
+- **No secret in the product.** A password, key or token is read from the local settings, which are never saved, copied or exported, and the deployment guide names it. The orchestrator refuses a sprint, a build, a trial copy and an export that hold a file which looks like a secret.
+- The tests run with `test_command` and pass, in the project and in a clean copy that holds only what the plan names. A short `README` in the code says how to run the solution, and is true after every sprint.
 - **Ready to deploy.** The build is not finished when the code works on the Software Engineer's machine. It is finished when someone who was not there can put it on its real hosting. That takes:
   - the deployment guide at `deploy_guide`: requirements of the server, every step from a clean copy to a running system on the hosting chosen in the architecture, how to update to a new release, how to roll one back;
   - every setting documented with a safe example (an `.env.example` or the stack's equivalent), and no real secret in the code;
@@ -206,7 +214,7 @@ A build that is reworked or reopened for a defect keeps the sprints it passed: t
 
 The QA Engineer writes and runs tests derived from the spec, not from the Software Engineer's code: every system rule in both directions (allowed and refused), every transition and every forbidden transition, every exception path, every permission. The QA Engineer's tests live in a folder named `spec-tests/` inside a test path. That folder is the QA Engineer's alone and stays in the project as the regression suite. It is open to the QA Engineer while a sprint is checked and while the build is audited, and locked with the build at confirmation.
 
-The QA Engineer also writes `reports/build/proof.json`, the record of its run, after every sprint round and every round of the whole product: the command, the counts, and for every system rule, transition and exception proven so far the test file and test title that prove it. The orchestrator refuses the QA Engineer's pass without it, with a file older than what was handed in, with a failure counted in it, or with an id whose named test file does not hold it. The user reads it on the review page, rule by rule.
+The QA Engineer also writes `reports/build/proof.json`, the record of its run, after every sprint round and every round of the whole product: the command, the counts, and for every system rule, transition and exception proven so far the test file and test title that prove it. The orchestrator refuses the QA Engineer's pass without it, with a file that does not name the hand-in it proves (`"hand_in"`, the fingerprint the orchestrator gives at every hand-in), with a failure counted in it, or with an id whose named test file does not hold it. For every product the orchestrator also runs the setup and the tests itself (`prove`), in a clean copy that holds only what the build plan names, and the QA Engineer's pass on the whole product is recorded only with that run. The user reads it on the review page, rule by rule.
 
 Until this stage every edge case was checked on paper, by auditors reading and walking. From here on each one is proven by a test that runs.
 

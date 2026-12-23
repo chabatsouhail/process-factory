@@ -33,9 +33,19 @@ test('every role of the pipeline has its agent, its title and a model that fits 
     // What it says it does is what the pipeline gives it.
     const makes = STAGES.filter((s) => s.maker === id).map((s) => s.id);
     const audits = STAGES.filter((s) => s.auditors.includes(id)).map((s) => s.id);
-    for (const stage of [...makes, ...audits]) assert.ok(new RegExp(`(\`|--stage [^\\n]*\\b)${stage}\\b`).test(text) || /--stage <[^>|]*stage[^>|]*>/.test(text), `agents/${id}.md has nothing for the stage "${stage}"`);
+    for (const stage of [...makes, ...audits]) assert.ok(new RegExp(`(\`|--stage [^\\n]*\\b)${stage}\\b`).test(text) || /--stage <[^>|]*stage[^>|]*>/.test(text) || text.includes('reports/<stage>/brief-r<round>.md'), `agents/${id}.md has nothing for the stage "${stage}"`);
     assert.ok(['fable', 'opus', 'sonnet'].includes(fm.model), `${id} names a model`);
   }
+  // An auditor that only reads has no shell: what it would run, the orchestrator hands it as a brief.
+  for (const id of ['spec-auditor', 'domain-guardian', 'design-auditor', 'architecture-auditor', 'release-auditor']) {
+    const file = path.join(PLUGIN, 'agents', `${id}.md`);
+    assert.doesNotMatch(frontmatter(file).tools, /Bash/, `${id} only reads`);
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /brief-r<round>\.md/);
+    assert.doesNotMatch(text, /factory\.mjs/);
+  }
+  // Every auditor is told that its first report of a round stands.
+  for (const id of new Set(STAGES.flatMap((s) => s.auditors))) assert.match(fs.readFileSync(path.join(PLUGIN, 'agents', `${id}.md`), 'utf8'), /Your first report of a round stands/, id);
   // The one who proves the product is not weaker than the one who builds it.
   assert.equal(frontmatter(path.join(PLUGIN, 'agents', 'tester.md')).model, frontmatter(path.join(PLUGIN, 'agents', 'builder.md')).model);
   // The prototype has its own maker; the UX Designer keeps tasks and wireframes.
@@ -129,9 +139,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   ws.project('app/main.js', `${main}// the fix\n`);
   sprintHandIn(ws, 'demo');
   assert.deepEqual(nextOf(ws, 'demo').waiting, SPRINT_CHECKERS, 'the pass of the first round is not carried');
-  const stale = new Date(Date.now() - 60000);
-  fs.utimesSync(path.join(ws.root, 'demo/reports/build/proof.json'), stale, stale);
-  assert.match(sprintCheck(ws, 'demo', 'tester').out, /proof\.json is older than this submission/, 'the tests are run again for the fix');
+  assert.match(sprintCheck(ws, 'demo', 'tester').out, /proof\.json does not prove this hand-in/, 'the tests are run again for the fix');
   writeProof(ws, 'demo', proveOf(ids.slice(0, half)));
   assert.ok(sprintCheck(ws, 'demo', 'tester').ok);
   const passed = sprintCheck(ws, 'demo', 'code-reviewer').out;
@@ -173,6 +181,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   next = nextOf(ws, 'demo');
   assert.deepEqual(next.waiting, ['tester', 'code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian']);
   writeProof(ws, 'demo', prove);
+  ws.must('prove', 'demo');
   for (const a of next.waiting) record(ws, 'demo', 'build', a);
   next = nextOf(ws, 'demo');
   assert.equal(next.action, 'confirm');
@@ -429,6 +438,7 @@ test('a phase that gains an auditor while it waits for the user is audited by th
     state.stages.tasks.audits = state.stages.tasks.audits.filter((x) => x.agent !== 'usability-auditor');
     fs.writeFileSync(file, JSON.stringify(state, null, 2));
   }
+  ws.fromElsewhere();
   const next = nextOf(ws, 'demo');
   assert.equal(next.action, 'audit');
   assert.deepEqual(next.waiting, ['usability-auditor']);

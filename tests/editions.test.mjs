@@ -12,6 +12,12 @@ import { checkSpec, specWith, withRequired, setProblems } from '../scripts/spec.
 const outside = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `pf-${name}-`));
 const PRO = { edition: 'pro', name: 'Pro', for: ['Acme Logistics'], extensions: ['X-01', 'X-02'], settings: { 'C-01': 7 }, notes: 'Pilot site.' };
 const yes = (ws, words = 'Yes, export it there.') => { ws.say(words); return words; };
+// What an edition holds is the user's decision: their words are recorded for exactly what is written.
+function agree(ws, edition, slug = 'demo') {
+  const words = `Yes, ${edition} holds what I want.`;
+  ws.say(words);
+  return ws.must('edition', slug, edition, '--by', 'Tester', '--words', words);
+}
 
 // A defect is corrected in the shared code and confirmed: the product is one release further.
 function fixDefect(ws, slug = 'demo') {
@@ -69,7 +75,15 @@ test('editions: Base is fixed in every product, and an edition is checked agains
   ws.write('demo/editions/pro.json', PRO);
   assert.match(ws.must('run', 'demo', '--edition', 'Pro'), /Chosen for trying, and kept until it is changed/);
   assert.equal(ws.read('demo/run.json').edition, 'pro');
+  // An edition somebody wrote is not yet one the user agreed to, and one nobody tested is said to be so.
+  assert.match(ws.must('status', 'demo'), /Edition Pro \(for Acme Logistics\): extensions X-01, X-02; 1 setting\(s\) differ from the standard; WRITTEN, AND THE USER HAS NOT AGREED TO IT IN THEIR OWN WORDS YET[^;]*; NOT TESTED SINCE IT OR THE PRODUCT CHANGED \(prove demo\); never exported/);
+  assert.match(ws.run('edition', 'demo', 'pro', '--by', 'Tester', '--words', 'Never said.').out, /REFUSED/);
+  assert.match(agree(ws, 'pro'), /Edition "Pro" is recorded as it stands[^]*Run now: prove demo/);
+  ws.must('prove', 'demo');
   assert.match(ws.must('status', 'demo'), /Edition Pro \(for Acme Logistics\): extensions X-01, X-02; 1 setting\(s\) differ from the standard; never exported/);
+  // The agreement is for what was written: a changed edition is asked about again.
+  ws.write('demo/editions/pro.json', { ...PRO, extensions: ['X-01'] });
+  assert.match(ws.must('status', 'demo'), /Edition Pro[^\n]*CHANGED SINCE TESTER AGREED/);
 });
 
 test('run: the chosen edition is remembered, copied exactly, tested, and a trial change touches no edition', () => {
@@ -145,6 +159,8 @@ test('export: shown first, on the user\'s word, tested, clean, and a destination
   const to = (...extra) => ['export', 'demo', '--edition', 'pro', '--to', repo, ...extra];
   assert.match(ws.run('export', 'demo').out, /REFUSED: An export is of one edition/);
   // Not before the user was shown exactly this, and not without their own words after that.
+  assert.match(ws.run(...to('--by', 'Tester', '--words', 'Yes, export it there.')).out, /the user has not agreed to it in their own words yet/);
+  agree(ws, 'pro');
   assert.match(ws.run(...to('--by', 'Tester', '--words', 'Yes, export it there.')).out, /has not been shown this edition yet/);
   const shown = ws.must('export', 'demo', '--edition', 'pro');
   assert.match(shown, /without the folders .*paper/);

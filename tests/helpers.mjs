@@ -42,24 +42,33 @@ function workspace(under = os.tmpdir()) {
   };
   const read = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
   const project = (rel, content) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
-  return { dir, root, home, env, run, must, guard, say, write, read, project };
+  // The state files as an earlier version of the plugin, or another machine, left them:
+  // this machine has not signed them, so they are taken as they are.
+  const fromElsewhere = () => fs.rmSync(path.join(home, 'states'), { recursive: true, force: true });
+  return { dir, root, home, env, run, must, guard, say, write, read, project, fromElsewhere };
 }
 
 const FILLER = 'Every criterion of the checklist was checked against the files with evidence. '.repeat(4);
-const REPORT = (stage, agent, verdict = 'pass') => (verdict === 'pass'
-  ? `# ${stage} audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n`
-  : `# ${stage} audit by ${agent}, round 1\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n`);
+const REPORT = (stage, agent, verdict = 'pass', round = 1) => (verdict === 'pass'
+  ? `# ${stage} audit by ${agent}, round ${round}\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n`
+  : `# ${stage} audit by ${agent}, round ${round}\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n`);
 
-// Records one auditor's audit. The verdict and counts are in the report.
+// The round a stage is in.
+const roundOf = (ws, slug, stage) => ws.read(`${slug}/state.json`).stages[stage].round;
+
+// Records one auditor's audit. The verdict and counts are in the report, which is of the round at hand.
 function record(ws, slug, stage, agent, verdict = 'pass') {
-  ws.write(`${slug}/reports/${stage}/${agent}-r1.md`, REPORT(stage, agent, verdict));
-  return ws.must('audit', slug, stage, '--agent', agent, '--report', `reports/${stage}/${agent}-r1.md`);
+  const round = roundOf(ws, slug, stage);
+  ws.write(`${slug}/reports/${stage}/${agent}-r${round}.md`, REPORT(stage, agent, verdict, round));
+  return ws.must('audit', slug, stage, '--agent', agent, '--report', `reports/${stage}/${agent}-r${round}.md`);
 }
 
 // Passes every auditor of the current round and records the user's yes.
 function passAndConfirm(ws, slug, stage) {
   const next = JSON.parse(ws.must('next', slug, '--json'));
   assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`);
+  // The orchestrator runs the tests of every build itself before the QA Engineer's pass counts.
+  if (stage === 'build') ws.must('prove', slug);
   for (const agent of next.waiting) record(ws, slug, stage, agent);
   ws.guard('prompt', { prompt: 'I looked at it. Yes, confirmed.' }); // the user writes
   return ws.must('confirm', slug, stage, '--by', 'Tester', '--words', 'Yes, confirmed.');
@@ -201,7 +210,7 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
+  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
   ws.must('submit', slug, 'architecture');
   passAndConfirm(ws, slug, 'architecture');
   ws.must('begin', slug, 'build');
@@ -217,9 +226,12 @@ function writeBuild(ws, slug, ids) {
   ws.must('generate', slug);
 }
 
+// The fingerprint of the hand-in that waits for its checks or its audits.
+const handIn = (ws, slug) => JSON.parse(ws.must('next', slug, '--json')).hand_in;
+
 function writeProof(ws, slug, ids, extra = {}) {
-  ws.project('tests/spec-tests/spec.test.js', ids.map((id) => `test('${id} holds', () => {});`).join('\n') + '\n');
-  ws.write(`${slug}/reports/build/proof.json`, { command: 'npm test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: 'tests/spec-tests/spec.test.js', test: `${id} holds` })), ...extra });
+  ws.project('tests/spec-tests/spec.test.js', `const test = require('node:test');\n${ids.map((id) => `test('${id} holds', () => {});`).join('\n')}\n`);
+  ws.write(`${slug}/reports/build/proof.json`, { hand_in: handIn(ws, slug), command: 'node --test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: 'tests/spec-tests/spec.test.js', test: `${id} holds` })), ...extra });
 }
 
 // ---------- sprints of the build ----------
@@ -264,7 +276,7 @@ function passSprints(ws, slug = 'demo') {
 
 export {
   SPRINT_REPORT, BUILDER_REPORT, mustProve, sprintHandIn, sprintCheck, passSprints,
-  PLUGIN, FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
+  PLUGIN, FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
 };

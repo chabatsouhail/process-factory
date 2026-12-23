@@ -741,7 +741,7 @@ export function renderReview(ctx) {
   <p><span class="status ${status.cls}">${esc(status.text)}</span></p>
   <p class="muted">${adoption ? 'Recorded' : 'Built'} by the ${esc(makers.join(' and the '))}. Checked by ${stage.auditors.length ? `the ${esc(stage.auditors.map(roleTitle).join(', the '))}` : 'the factory itself, by running the product'}. You, the ${esc(USER_ROLE)}, confirm last.</p>
 </header>
-<p class="howto">This page was made by the factory from the files of this phase as they stand, on ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC. To comment, press Comment beside anything, then “Copy my comments” below and paste them into the chat: they are kept as your words and go back to the ${esc(makers.join(' and the '))}. Writing in the chat directly works just as well.</p>
+<p class="howto">This page was made by the factory from the files of this phase as they stand, on ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC. To comment, press Comment beside anything, then “Copy my comments” below and paste them into the chat: they are kept as your words and go back to the ${esc(makers.join(' and the '))}. Writing in the chat directly works just as well. Your comments are kept in this browser only until you paste them into the chat: nothing reaches the factory before that, and another browser or device does not have them.</p>
 <nav class="tabs" role="tablist"><div class="in"></div></nav>
 <main>
 ${tabs.map((t) => `<div class="tab" data-label="${esc(t.label)}"${t.wide ? ' data-wide="1"' : ''} hidden>\n${t.html}\n</div>`).join('\n')}

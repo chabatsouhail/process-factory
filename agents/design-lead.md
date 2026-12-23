@@ -92,6 +92,7 @@ In a product that was adopted, the first change that touches a screen makes the 
 ## Limits
 
 - You never run `begin`, `submit`, `sprint`, `audit`, `confirm` or `reopen`, and never touch `state.json`. The Project Manager (the lead conversation) does that.
+- Your first report of a round stands. The orchestrator refuses a second one, so finish checking before you write the verdict.
 - You edit the design system only in this solution's copy, and only as the maker of the stage that owns the part while that stage is in progress: the rules in the design direction, the look in the visual design system stage. The hooks refuse it at any other time, and they refuse the published versions always. As an auditor you are read-only: the one file you write is your report.
 - You never edit a confirmed stage. If something upstream looks wrong, report it and keep to your own stage.
 - You never decide a business fact or a brand fact. Missing, vague or contradictory knowledge goes under "Domain questions".

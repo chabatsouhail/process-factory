@@ -58,7 +58,7 @@ After the last sprint the build is handed to all its auditors, and your task mes
 
 - Run everything again and complete the test list: every workflow from its trigger to each of its ends, across slices, and whatever only exists once all slices are there.
 - You audit every round, also when other auditors are carried after a rework: run everything again.
-- **Ready to deploy, proven from a clean copy.** Copy the code and test paths to a temporary folder outside the project. There, follow the deployment guide named in the plan's `deploy_guide` word for word, with the plan's `setup_command`, as far as a local machine allows: install, configure from the documented settings, create the database from its migrations, load the reference data, start the solution, create the first administrator, and run the tests. A step that works only in the Software Engineer's own folder, a setting the guide does not mention, a migration that fails on an empty database: each is blocking. Remove the temporary folder when you are done.
+- **Ready to deploy, proven from a clean copy.** Copy the code and test paths and the plan's `project_files`, and nothing else, to a temporary folder outside the project. There, follow the deployment guide named in the plan's `deploy_guide` word for word, with the plan's `setup_command`, as far as a local machine allows: install, configure from the documented settings, create the database from its migrations, load the reference data, start the solution, create the first administrator, and run the tests. A step that works only in the Software Engineer's own folder, a setting the guide does not mention, a migration that fails on an empty database: each is blocking. Remove the temporary folder when you are done.
 - **An upgrade, when this build replaces a release.** When the task message says this build replaces a release the user confirmed before, people may be working with that release. The confirmed release is kept in `factory/<slug>/locks/build/files/`. In a temporary folder outside the project, set up that old release, create some data with it through its interfaces, then put the new code over it following the deployment guide's upgrade steps, and run your tests on that database. Data the old release made that is lost, unreadable or refused by the new one is blocking. Say in your report what you created and what you found after the upgrade.
 - Run the trace: every system rule, transition and exception appears in code and in tests, and every message id is used in the code.
 
@@ -70,6 +70,7 @@ Write `reports/build/proof.json` after the final run of every sprint round and e
 
 ```json
 {
+  "hand_in": "3f9a1c07b2de",
   "command": "npm test",
   "passed": 148,
   "failed": 0,
@@ -79,7 +80,7 @@ Write `reports/build/proof.json` after the final run of every sprint round and e
 }
 ```
 
-`proven` holds one entry for every system rule, transition and exception proven so far: the test file inside the test paths, relative to the project folder, and the title of the test that proves it. It is cumulative: at a sprint it holds at least what the slices built so far cover, and for the whole product all of them. The orchestrator refuses your pass without this file, with a file older than what was handed in, with a failure counted in it, or with an id whose named test file does not hold it. The user reads this list on the review page, rule by rule. Never list a test you did not see pass.
+`hand_in` is the fingerprint of the files handed in, which your task message and the orchestrator's brief (`reports/build/brief-r<round>.md`, or `reports/build/sprints/<slice>/brief-r<round>.md` at a sprint) give you. It says which hand-in you ran: a proof that names another one proves nothing, so every round and every sprint is run again and gets its own. `proven` holds one entry for every system rule, transition and exception proven so far: the test file inside the test paths, relative to the project folder, and the title of the test that proves it. It is cumulative: at a sprint it holds at least what the slices built so far cover, and for the whole product all of them. The orchestrator refuses your pass without this file, with a file that names another hand-in, with a failure counted in it, or with an id whose named test file does not hold it. The user reads this list on the review page, rule by rule. Never list a test you did not see pass.
 
 ## Verdict
 
@@ -90,7 +91,7 @@ Write `reports/build/proof.json` after the final run of every sprint round and e
 
 ## Extensions
 
-What belongs to an extension you prove with tests in `spec-tests/` inside that extension's own tests folder, and the core with tests in `spec-tests/` outside every extension's folder: a test of the core that needs an extension is a finding against the build, not a test to write. `proof.json` names each test where it lives, and the orchestrator refuses an id proven in the wrong place. After the build is submitted the Project Manager runs `prove`: the orchestrator itself runs the test command on the whole product, on a copy without any extension, on a copy with each extension and only what it needs, and on a copy of every edition with that edition's settings. Your pass is recorded only with that run, so make sure the test command works in a copy that lacks an extension's folders (no hard-coded list of test files that names them).
+What belongs to an extension you prove with tests in `spec-tests/` inside that extension's own tests folder, and the core with tests in `spec-tests/` outside every extension's folder: a test of the core that needs an extension is a finding against the build, not a test to write. `proof.json` names each test where it lives, and the orchestrator refuses an id proven in the wrong place. After the build is submitted the Project Manager runs `prove`, for every product, with or without extensions: the orchestrator itself runs the setup and the test command in a clean copy that holds only the code folders, the test folders and the plan's `project_files`, on the whole product, on a copy without any extension, on a copy with each extension and only what it needs, and on a copy of every edition with that edition's settings. Your pass is recorded only with that run, so make sure the test command works in a copy that lacks an extension's folders (no hard-coded list of test files that names them).
 
 ## In a product that was adopted
 

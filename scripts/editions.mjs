@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { listFiles, sha256, isInside, isRuntimeFile, exists, readJson, writeJson } from './lib.mjs';
+import { listFiles, sha256, isInside, isRuntimeFile, exists, readJson, writeJson, secretReason, declaredNotSecret } from './lib.mjs';
 import { extensionOwners, setProblems } from './spec.mjs';
 
 export const EDITIONS_DIRNAME = 'editions';
@@ -95,25 +95,46 @@ function gitFiles(projectDir) {
   return r.stdout.split('\0').filter(Boolean);
 }
 
-// Every file of the product without the extensions named in `missing`: what the
-// repository holds outside the factory workspace, never a local settings
-// file, a log or a database, and nothing from the folders of those extensions.
-function filesWithout(projectDir, rootDir, plan, missing) {
+// The files of the product, for a copy without the extensions named in
+// `missing`. A copy holds what the build plan names and nothing else: the
+// files under its code and test folders, and the single files it lists under
+// "project_files". Whatever else lies in the project (another product, a
+// key, a tool's settings, the factory's own folder) is never part of it.
+// Left out as well: local settings files, logs, databases, what the plan
+// lists under "ignore_paths", and the folders of the missing extensions.
+// `secrets` names the files that look like a key, a token or a password
+// store, with the reason: a copy that would hold one is not made.
+export function productFiles(projectDir, rootDir, plan, missing = []) {
   const folders = extensionFolders(plan);
   const out = [];
   for (const x of missing) { const f = folders.get(x); if (f) { if (f.code) out.push(f.code); if (f.tests) out.push(f.tests); } }
-  const left = (rel) => out.some((dir) => rel === dir || rel.startsWith(`${dir}/`));
-  const listed = gitFiles(projectDir) || listFiles(projectDir).map((f) => slash(path.relative(projectDir, f)));
+  const under = (dirs, rel) => dirs.some((dir) => rel === dir || rel.startsWith(`${dir}/`));
+  const clean = (list) => arr(list).filter((p) => typeof p === 'string' && p.trim()).map((p) => slash(path.relative(projectDir, path.resolve(projectDir, p.trim()))));
+  const dirs = [...clean(plan && plan.code_paths), ...clean(plan && plan.test_paths)];
+  const single = new Set(clean(plan && plan.project_files));
+  const ignored = clean(plan && plan.ignore_paths);
+  const tracked = gitFiles(projectDir);
+  const listed = tracked || dirs.flatMap((dir) => listFiles(path.resolve(projectDir, dir), { topOnly: true }).map((f) => slash(path.relative(projectDir, f))));
+  const allowed = declaredNotSecret(projectDir, plan);
   const files = [];
-  for (const rel of listed.sort()) {
+  const secrets = [];
+  const declared = [];
+  for (const rel of [...new Set([...listed, ...single])].sort()) {
+    if (!single.has(rel) && !under(dirs, rel)) continue;
     const abs = path.resolve(projectDir, rel);
-    if (isInside(rootDir, abs) || isRuntimeFile(abs) || left(rel) || rel === EXPORT_MARKER || rel === RUN_MARKER) continue;
+    if (isInside(rootDir, abs) || isRuntimeFile(abs) || under(out, rel) || under(ignored, rel) || rel === EXPORT_MARKER || rel === RUN_MARKER) continue;
     let st;
     try { st = fs.statSync(abs); } catch { continue; }
-    if (st.isFile()) files.push(rel);
+    if (!st.isFile()) continue;
+    const why = secretReason(abs);
+    if (why && allowed.has(abs)) declared.push({ rel, why, reason: allowed.get(abs) });
+    else if (why) { secrets.push({ rel, why }); continue; }
+    files.push(rel);
   }
-  return { files, leftOut: out };
+  return { files, leftOut: out, secrets, declared };
 }
+
+export const secretLines = (secrets) => secrets.map((x) => `${x.rel} (${x.why})`);
 
 // Every file under a folder, also those the factory does not read elsewhere
 // (a folder named build or dist is part of a copy if the product holds it).
@@ -144,8 +165,11 @@ export function treeDigest(dir) {
 // `generated` gives the files the orchestrator writes for this setup (the
 // settings with their values): [{ rel, content }]. With a marker, the copy
 // records what it is, with the fingerprint of its content.
+// A copy is never made while a file of the product looks like a secret:
+// `secrets` then names them and nothing is written.
 export function copyWithout({ projectDir, rootDir, plan, missing, dest, generated = [], marker = null }) {
-  const { files, leftOut } = filesWithout(projectDir, rootDir, plan, missing);
+  const { files, leftOut, secrets, declared } = productFiles(projectDir, rootDir, plan, missing);
+  if (secrets.length) return { files: 0, list: [], leftOut, secrets, declared };
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(dest, { recursive: true });
   for (const rel of files) {
@@ -160,7 +184,8 @@ export function copyWithout({ projectDir, rootDir, plan, missing, dest, generate
     fs.writeFileSync(to, g.content);
   }
   if (marker) writeJson(path.join(dest, EXPORT_MARKER), { ...marker, content: treeDigest(dest), files: fileDigests(dest) });
-  return { files: files.length, leftOut };
+  const list = [...new Set([...files, ...generated.map((g) => g.rel)])].sort();
+  return { files: list.length, list, leftOut, secrets: [], declared };
 }
 
 // ---------- export into a repository or a folder of its own ----------

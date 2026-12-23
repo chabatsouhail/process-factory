@@ -274,6 +274,7 @@ test('a solution from the seven-stage pipeline gains the new stages and reruns w
   delete state.stages['visual-system'];
   state.stages.tasks = { ...state.stages.tasks, status: 'submitted', round: 1, digest: 'x', base: 'y' };
   ws.write('old/state.json', state);
+  ws.fromElsewhere();
   ws.write('old/design/prototype/index.html', '<!doctype html><title>confirmed earlier</title>');
   fs.rmSync(path.join(ws.root, 'design-system'), { recursive: true });
   ws.write('profile.md', '# Factory profile\n\n- Stack: PHP\n');
@@ -332,6 +333,7 @@ test('a design system kept as one live folder becomes a published version, and i
   const state = ws.read('demo/state.json');
   delete state.stages['visual-system'];
   ws.write('demo/state.json', state);
+  ws.fromElsewhere();
 
   const rows = JSON.parse(ws.must('status', 'demo', '--json'))[0].stages;
   assert.deepEqual(rows.slice(0, 3).map((r) => r.valid), [true, true, true], 'nothing confirmed is lost');
@@ -369,6 +371,7 @@ test('a solution whose design direction held the whole system keeps its work and
   delete state.accepted_words; // a state from before confirmations were checked against the user's messages
   state.stages.prototype = { ...state.stages.prototype, status: 'in_progress', round: 1 };
   ws.write('demo/state.json', state);
+  ws.fromElsewhere();
 
   const rows = JSON.parse(ws.must('status', 'demo', '--json'))[0].stages;
   assert.deepEqual(rows.slice(0, 4).map((r) => r.valid), [true, true, true, true], 'direction, tasks and wireframes stand');

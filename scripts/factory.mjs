@@ -15,15 +15,16 @@ import {
   LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords,
   SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
   ADOPTION_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
+  secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
 } from './lib.mjs';
-import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired } from './spec.mjs';
+import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired, reachOf } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
 import { renderReview, renderReviewIndex } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './adoption.mjs';
 import os from 'node:os';
 import {
-  EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, targetProblem, deliver, RUN_MARKER, EXPORT_MARKER,
+  EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, editionFile, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, productFiles, secretLines, targetProblem, deliver, RUN_MARKER, EXPORT_MARKER,
 } from './editions.mjs';
 
 const MAX_ROUNDS_BEFORE_ESCALATION = 3;
@@ -71,6 +72,7 @@ function context(opt, slug, { mustExist = true } = {}) {
     return { rootDir: rootDir || path.join(process.cwd(), ROOT_DIRNAME) };
   }
   migrateWorkspace(rootDir);
+  wordsByNumber(rootDir, opt);
   if (!slug) return { rootDir };
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse(`"${slug}" is not a valid solution name. Use lowercase letters, digits and hyphens.`);
   const solutionDir = path.join(rootDir, slug);
@@ -80,6 +82,21 @@ function context(opt, slug, { mustExist = true } = {}) {
   // messages keeps the confirmations it already holds.
   if (state && !Array.isArray(state.accepted_words)) state.accepted_words = wordsOnFile(solutionDir);
   return { rootDir, solutionDir, state, slug };
+}
+
+// The user's decision can be given by the number of the message that holds
+// it (--message 12) instead of quoting it (--words "..."): their words then
+// never pass through a shell, where a quote mark or a dollar sign changes them.
+function wordsByNumber(rootDir, opt) {
+  if (opt.message === undefined) return;
+  if (opt.words !== undefined) refuse('Give the user\'s decision once: --words "<their reply>", or --message <the number of their message>.');
+  const n = Number(opt.message);
+  const trusted = trustedMessages(rootDir);
+  if (!Number.isInteger(n) || !trusted || trusted.problem) refuse(`--message takes the number of a message of the user that is on record here${trusted && trusted.problem ? ', and the record cannot be checked on this machine until they write again' : ''}. See them with: messages`);
+  const found = trusted.messages.find((m) => m.turn === n);
+  if (!found || !found.text.trim()) refuse(`No message ${opt.message} of the user is on record. See the latest with: messages`);
+  opt.words = found.text.trim().replace(/\s+/g, ' ');
+  opt.message_turn = n;
 }
 
 // A solution's state, or null when its file is damaged: one damaged solution
@@ -106,11 +123,13 @@ function wordsOnFile(solutionDir) {
   return out;
 }
 
-// Are these words in something the user wrote? True too when no record of
-// their messages exists (the hooks never ran here): nothing to check against.
+// Are these words in something the user wrote? Without any record of their
+// messages nothing can be checked: that is refused, unless the user switched
+// the check off for this project.
 function wordsAreTheirs(ctx, words) {
   const trusted = trustedMessages(ctx.rootDir);
-  if (trusted === null) return true;
+  if (ctx.state.accepted_words.includes(wordsKey(words))) return true;
+  if (trusted === null) { requireHooks(ctx); return unchecked(ctx); }
   const key = wordsKey(words);
   if (ctx.state.accepted_words.includes(key)) return true;
   if (trusted.problem || !findQuoted(trusted.messages, words, null)) return false;
@@ -239,6 +258,7 @@ function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
   let r = git(['add', '-A', '--', ...whole]);
   if (r.status !== 0) return fail(r);
   const paths = [...whole];
+  let withheld = '';
   // During an adoption the one thing added to the product is the safety net.
   const net = ctx.solutionDir && ctx.state && adopting(ctx.state) ? netPath(ctx.solutionDir) : null;
   if (net && exists(path.join(project, net))) {
@@ -249,7 +269,10 @@ function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
   if (withBuild && ctx.solutionDir) {
     const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
     const dirs = art.rels.map((x) => rel(path.resolve(art.base, x))).filter((x) => x && !x.startsWith('..') && exists(path.join(project, x)));
-    let files = [...lockedFiles(ctx.rootDir, ctx.solutionDir, 'build').files.values()].map(rel).filter((x) => !x.startsWith('..'));
+    // A file that looks like a key or a password is never saved to git.
+    const held = buildSecrets(ctx).map((x) => x.rel);
+    let files = [...lockedFiles(ctx.rootDir, ctx.solutionDir, 'build').files.values()].map(rel).filter((x) => !x.startsWith('..') && !held.includes(x));
+    if (held.length) withheld = ` NOT SAVED, because ${held.length > 1 ? 'they look' : 'it looks'} like a secret: ${held.slice(0, 8).join(', ')}${held.length > 8 ? ` and ${held.length - 8} more` : ''}. Tell the user.`;
     if (dirs.length && files.length) {
       const ignored = git(['check-ignore', '-z', '--stdin'], files.join('\0'));
       const skip = new Set(String(ignored.stdout || '').split('\0').filter(Boolean));
@@ -268,7 +291,7 @@ function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
     }
   }
   const saved = commitAndPush(ctx.rootDir, repo, paths, title.replace(/\s+/g, ' '), body);
-  return saved.line || null;
+  return saved.line || withheld ? `${saved.line || ''}${withheld}`.trim() : null;
 }
 
 // A command that changed a solution asks for a save. It is made once the
@@ -288,6 +311,21 @@ function runPendingSave() {
     if (line) say(line);
   } catch (e) { (process.argv.includes('--json') ? console.error : console.log)(`Not saved to git: ${e.message}`); }
 }
+
+// The files of the build that look like a key, a token or a password store,
+// and that the confirmed build plan does not list under "not_secrets".
+function buildSecrets(ctx) {
+  const projectDir = path.dirname(ctx.rootDir);
+  const allowed = declaredNotSecret(projectDir, loadBuildPlan(ctx.solutionDir) || {});
+  const out = [];
+  for (const [rel, file] of lockedFiles(ctx.rootDir, ctx.solutionDir, 'build').files) {
+    if (allowed.has(file)) continue;
+    const why = secretReason(file);
+    if (why) out.push({ rel, why });
+  }
+  return out;
+}
+const SECRET_HELP = 'A secret never lies in the code: the product reads it from its local settings (a .env file, which is never saved, copied or exported) and the deployment guide names it. Take the file out of the code and test folders. Only if it holds no secret (a public test fixture), the Solution Architect lists it under "not_secrets" in the build plan with the reason, which the user sees before every export.';
 
 const lockDir = (solutionDir, stageId) => path.join(solutionDir, LOCKS_DIRNAME, stageId);
 
@@ -321,6 +359,46 @@ function lockDiff(rootDir, solutionDir, stageId) {
   for (const rel of Object.keys(manifest)) if (!files.has(rel)) diff.removed.push(rel);
   return diff;
 }
+
+// ---------- the user's words in the notes ----------
+// The notes are the only source of domain facts, so what a note gives as the
+// user's own words must be theirs. In a note, a quotation (lines that start
+// with ">") is the user speaking, word for word. Each one is looked up in the
+// signed record of their messages. One that was found once stays accepted,
+// since the record lives on one machine and the notes travel with the
+// project. Anything else in a note (what a file they handed over says, a
+// summary) is written as plain text and says where it comes from.
+const noteKey = (words) => sha256(`note\n${plainWords(words)}`);
+function noteQuotes(solutionDir) {
+  const out = [];
+  const dir = path.join(solutionDir, 'notes');
+  for (const file of listFiles(dir).filter((f) => /\.(md|markdown|txt)$/i.test(f))) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    let block = [];
+    const close = () => { const words = block.join('\n').trim(); if (plainWords(words)) out.push({ rel: path.relative(solutionDir, file).split(path.sep).join('/'), words }); block = []; };
+    for (const line of text.split(/\r?\n/)) { const m = line.match(/^\s{0,3}>\s?(.*)$/); if (m) block.push(m[1]); else if (block.length) close(); }
+    if (block.length) close();
+  }
+  return out;
+}
+function notesProblems(ctx) {
+  const quotes = noteQuotes(ctx.solutionDir);
+  // A solution from before the notes were checked keeps the quotations it holds.
+  if (!Array.isArray(ctx.state.accepted_notes)) { ctx.state.accepted_notes = quotes.map((q) => noteKey(q.words)); return []; }
+  const fresh = quotes.filter((q) => !ctx.state.accepted_notes.includes(noteKey(q.words)));
+  if (!fresh.length) return [];
+  const trusted = trustedMessages(ctx.rootDir);
+  if (trusted === null) { requireHooks(ctx); if (unchecked(ctx)) { for (const q of fresh) ctx.state.accepted_notes.push(noteKey(q.words)); return []; } }
+  const messages = trusted && !trusted.problem ? trusted.messages : [];
+  const problems = [];
+  for (const q of fresh) {
+    if (findQuoted(messages, q.words, null)) ctx.state.accepted_notes.push(noteKey(q.words));
+    else problems.push(`${q.rel} quotes the user with words that are in no message of theirs: "${q.words.replace(/\s+/g, ' ').slice(0, 140)}${q.words.length > 140 ? '…' : ''}"`);
+  }
+  return problems;
+}
+const NOTES_HELP = `In notes/, a quotation (lines that start with ">") is the user's own words, copied from their message without a change; ${ROOT_DIRNAME}/${WORDS_DIRNAME}/ holds every message word for word, with its number. What is not their own words (what a file they handed over says, a summary of a call) is written as plain text that names where it comes from.`;
 
 // ---------- domain questions ----------
 // Makers and auditors raise questions only the user can answer, in their
@@ -417,6 +495,8 @@ function sprintSubmit(ctx) {
   requireStandards(ctx);
   const off = generatedProblems(ctx, 'build');
   if (off.length) refuse(`These files are not what the design system, the message wording and the settings produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand.`);
+  const secrets = buildSecrets(ctx);
+  if (secrets.length) refuse(`The sprint cannot be handed in: ${secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret.\n- ${secretLines(secrets).join('\n- ')}\n${SECRET_HELP}`);
   const rec = sprintRecord(ctx, row.id);
   const round = rec.round + 1;
   const report = `${sprintDir(row.id)}/builder-r${round}.md`;
@@ -426,8 +506,9 @@ function sprintSubmit(ctx) {
   log(ctx.state, 'sprint-submitted', 'build', `${row.id}, round ${round}`);
   const asked = registerQuestions(ctx, 'build', 'builder', report, fs.readFileSync(reportFile, 'utf8'));
   saveState(ctx.solutionDir, ctx.state);
+  const brief = writeBrief(ctx, 'build', { digest, round, sprint: row });
   checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) built, round ${round}`);
-  console.log(`${sprintLabel(board, row)} is handed in (round ${round}). Dispatch a fresh ${whoAll(SPRINT_CHECKERS)}, each for this slice only. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${round}.md`);
+  console.log(`${sprintLabel(board, row)} is handed in (round ${round}, hand-in ${handInMark(digest)}). Tell both checkers that fingerprint and give them the orchestrator's brief, ${brief}. Dispatch a fresh ${whoAll(SPRINT_CHECKERS)}, each for this slice only. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${round}.md`);
   if (asked) console.log(`The ${roleTitle('builder')} raised domain questions in ${report}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
 }
 
@@ -441,10 +522,10 @@ function sprintCheck(ctx, opt) {
   const reportPath = path.resolve(ctx.solutionDir, opt.report);
   const reportRel = path.relative(ctx.solutionDir, reportPath).split(path.sep).join('/');
   if (!isInside(path.join(ctx.solutionDir, sprintDir(row.id)), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < MIN_REPORT_BYTES) refuse(`Report ${opt.report} must be a real report saved under ${sprintDir(row.id)}/ in the solution folder.`);
-  if (fs.statSync(reportPath).mtimeMs < Date.parse(rec.submitted_at) - 2000) refuse(`Report ${opt.report} is older than this hand-in of the sprint. Each round is checked afresh and gets its own report.`);
   const text = fs.readFileSync(reportPath, 'utf8');
   const read = readAuditReport(text);
   if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The checker (${agent}) corrects its report. Nobody else edits it.`);
+  if (read.round !== rec.round) refuse(`Report ${opt.report} says it is of round ${read.round ?? '(none)'}, and this hand-in of the sprint is round ${rec.round}. Each round is checked afresh and gets its own report: "# Build sprint ${row.id} audit by ${agent}, round ${rec.round}".`);
   if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}". Each check is recorded from the checker's own report.`);
   const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
   if (!new RegExp(`\\b${row.id}\\b`).test(heading)) refuse(`Report ${opt.report} does not name the slice in its first heading. It reads "# Build sprint ${row.id} audit by ${agent}, round ${rec.round}".`);
@@ -469,7 +550,7 @@ function sprintCheck(ctx, opt) {
     const apart = extensionsProblems(ctx);
     if (apart.length) refuse(`The sprint cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
     if (agent === 'tester') {
-      const off = proofProblems(ctx, rec.submitted_at, duties.mustProve);
+      const off = proofProblems(ctx, rec.digest, duties.mustProve);
       if (off.length) refuse(`The ${roleTitle('tester')}'s pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe ${roleTitle('tester')} corrects it. Nobody else writes it.`);
     }
   } else if (!counts.blocking && !counts.major) {
@@ -515,6 +596,8 @@ function sprintCheck(ctx, opt) {
   checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) passed`);
   const after = sprintBoard(ctx);
   console.log(`${sprintLabel(board, row)} passed: ${after.passed} of ${after.total} sprints done.`);
+  const synced = syncRunFolder(ctx, `sprint ${row.n} of ${board.total}, not confirmed yet`);
+  if (synced) console.log(synced);
   console.log(`Tell the user now, in a short note that asks for nothing: what works now and how to try it, from the "For the user" section of ${sprintDir(row.id)}/builder-r${rec.round}.md${page.rel ? `, and that the review page shows it with the tests that prove each rule: ${page.rel}` : ''}. Do not wait for a reply: ${after.current ? `the next sprint starts by itself. Next: ${sprintLabel(after, after.current)}.` : `every sprint has passed. Next: submit ${ctx.slug} build, and every auditor of the phase checks the whole product once.`}`);
 }
 
@@ -642,8 +725,31 @@ function stageChange(ctx, stageId) {
   const st = ctx.state.stages[stageId];
   const before = st.previous ? keptFiles(ctx, stageId) : null;
   if (!before) return null;
-  return changeBetween(before, filesNow(ctx, stageId));
+  if (stageId !== 'build') return changeBetween(before, filesNow(ctx, stageId));
+  // In the code a passage without an id counts for the ids its file names.
+  // What the deployment reads is told apart: the guide and the project files.
+  const diff = changeBetween(before, filesNow(ctx, stageId), { byFile: true });
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const deploys = new Set([plan.deploy_guide, ...(Array.isArray(plan.project_files) ? plan.project_files : [])].filter((p) => typeof p === 'string' && p.trim()).map((p) => path.relative(path.dirname(ctx.rootDir), path.resolve(path.dirname(ctx.rootDir), p.trim())).split(path.sep).join('/')));
+  diff.deployment = [...diff.files.added, ...diff.files.changed, ...diff.files.removed].filter((rel) => deploys.has(rel));
+  return diff;
 }
+
+// What a change reaches beyond the ids whose own text changed: everything in
+// the spec that depends on one of them. A Map of id -> the changed id it is
+// reached through, or null when the spec cannot be read.
+function changeReach(ctx) {
+  try { return reachOf(loadSpec(ctx.solutionDir), ctx.state.change.ids); } catch (e) { if (e instanceof Refusal) return null; throw e; }
+}
+
+// A change to one of these reaches a phase whatever its files name: the
+// phase is made from that part of the spec as a whole.
+const ALWAYS_REACHED = [
+  [/^E-\d/, ['architecture', 'build'], (ids) => `${ids.length > 1 ? 'entities' : 'the entity'} ${short(ids)} changed, and the data model and the code hold ${ids.length > 1 ? 'their' : 'its'} fields and states`],
+  [/^T-\d/, ['architecture', 'build'], (ids) => `${ids.length > 1 ? 'transitions' : 'the transition'} ${short(ids)} changed, and the state machines and the code enforce ${ids.length > 1 ? 'them' : 'it'}`],
+  [/^A-\d/, ['tasks', 'rollout'], (ids) => `${ids.length > 1 ? 'actors' : 'the actor'} ${short(ids)} changed, and the tasks, the guides and the rollout are made for each actor`],
+  [/^O-\d/, ['rollout'], (ids) => `${ids.length > 1 ? 'outcomes' : 'the outcome'} ${short(ids)} changed, and the rollout is planned and measured against ${ids.length > 1 ? 'them' : 'it'}`],
+];
 
 const short = (list, n = 10) => `${list.slice(0, n).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
 
@@ -662,24 +768,39 @@ function touchReason(ctx, stageId, { ahead = false } = {}) {
     const part = partOfStage(stageId);
     if (part && !partPinHolds(rootDir, solutionDir, state, part)) return 'a newer design system changes what it was designed against';
   }
-  const set = new Set(change.ids);
+  for (const [pattern, stages, why] of ALWAYS_REACHED) {
+    const hit = change.ids.filter((id) => pattern.test(id));
+    if (hit.length && stages.includes(stageId)) return why(hit);
+  }
+  // The code is built from the architecture, and the rollout deploys what the build's guide and project files say.
+  const ran = (id) => change.steps.find((x) => x.stage === id && x.decision === 'ran');
+  const moved = (step) => (step && step.files ? [...step.files.added, ...step.files.changed, ...step.files.removed] : []);
+  if (stageId === 'build' && moved(ran('architecture')).length) return `the architecture changed in this change (${short(moved(ran('architecture')), 4)}), and the code is built from it`;
+  if (stageId === 'rollout' && ran('build') && (ran('build').deployment || []).length) return `what the deployment reads changed in the build (${short(ran('build').deployment, 4)})`;
+  const reach = changeReach(ctx);
+  if (!reach) return 'the spec cannot be read, so nothing can be shown untouched';
+  const set = new Set([...change.ids, ...reach.keys()]);
   const named = new Set();
   for (const file of lockedFiles(rootDir, solutionDir, stageId).files.values()) {
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     for (const id of idsIn(text)) if (set.has(id)) named.add(id);
   }
-  if (named.size) return `its files name what changed: ${short([...named].sort())}`;
+  if (named.size) {
+    const direct = [...named].filter((id) => !reach.has(id)).sort();
+    const through = [...named].filter((id) => reach.has(id)).sort();
+    return direct.length ? `its files name what changed: ${short(direct)}` : `its files name what depends on what changed: ${short(through.map((id) => `${id} (through ${reach.get(id)})`), 6)}`;
+  }
   let trace;
   try { trace = traceReport(ctx); } catch { return 'the spec cannot be read, so nothing can be shown untouched'; }
-  const lacking = [...new Set(Object.values(trace.gaps[stageId] || {}).flat())].filter((id) => set.has(id));
+  const lacking = [...new Set(Object.values(trace.gaps[stageId] || {}).flat())].filter((id) => change.ids.includes(id));
   if (lacking.length) return `it does not hold what was added or changed: ${short(lacking)}`;
   const guarded = (check) => { try { return check(); } catch (e) { if (e instanceof Refusal) return [e.message.split('\n')[0]]; throw e; } };
   if (stageId === 'architecture') {
     const off = guarded(() => buildPlanProblems(ctx).problems);
     if (off.length) return `the build plan no longer fits the spec (${off[0]})`;
-    const moved = asFoundIds(solutionDir).filter((id) => set.has(id));
-    if (moved.length) return `the change touches what was recorded as found, which now gets a slice of its own: ${short(moved)}`;
+    const found = asFoundIds(solutionDir).filter((id) => change.ids.includes(id));
+    if (found.length) return `the change touches what was recorded as found, which now gets a slice of its own: ${short(found)}`;
   }
   if (stageId === 'prototype' || stageId === 'build') {
     const off = guarded(() => generatedProblems(ctx, stageId));
@@ -711,7 +832,9 @@ function settleChange(ctx, stageId, diff) {
   if (diff) {
     change.ids = [...new Set([...change.ids, ...diff.ids])].sort();
     for (const w of diff.wide) change.wide.push(`${stageId}, ${w}`);
-    change.steps.push({ stage: stageId, decision: 'ran', changed: diff.ids, files: diff.files, wide: diff.wide, at: now() });
+    change.steps.push({ stage: stageId, decision: 'ran', changed: diff.ids, files: diff.files, wide: diff.wide, ...(diff.deployment ? { deployment: diff.deployment } : {}), at: now() });
+    const reach = changeReach(ctx);
+    change.reach = reach ? [...reach.keys()].sort() : [];
   } else if (laterWaits) {
     change.wide.push(`${stageId} had no earlier confirmation to compare with`);
     change.steps.push({ stage: stageId, decision: 'ran', changed: [], files: null, wide: ['no earlier confirmation to compare with'], at: now() });
@@ -719,7 +842,7 @@ function settleChange(ctx, stageId, diff) {
   delete st.previous;
   if (laterWaits) lines.push(change.wide.length
     ? `What changed in "${stageId}" cannot be tied to ids alone (${change.wide[change.wide.length - 1]}), so every phase after it runs again.`
-    : `What changed in "${stageId}", by id: ${diff && diff.ids.length ? short(diff.ids, 20) : 'nothing'}${change.ids.length > (diff ? diff.ids.length : 0) ? `. In this change so far: ${short(change.ids, 20)}` : ''}.`);
+    : `What changed in "${stageId}", by id: ${diff && diff.ids.length ? short(diff.ids, 20) : 'nothing'}${change.ids.length > (diff ? diff.ids.length : 0) ? `. In this change so far: ${short(change.ids, 20)}` : ''}${(change.reach || []).length ? `. What depends on that in the spec, and is reached by the change too: ${short(change.reach, 20)}` : ''}.`);
   for (let j = ids.indexOf(stageId) + 1; j < ids.length; j++) {
     const id = ids[j];
     const later = state.stages[id];
@@ -731,7 +854,7 @@ function settleChange(ctx, stageId, diff) {
       break;
     }
     const count = lockedFiles(rootDir, solutionDir, id).files.size;
-    const evidence = `its ${count} file(s) are byte for byte what ${later.previous.by} confirmed on ${String(later.previous.at).slice(0, 10)} (fingerprint ${String(later.previous.digest).slice(0, 12)}), none of them names any of the ${change.ids.length} id(s) that changed, and nothing that was added is missing from it`;
+    const evidence = `its ${count} file(s) are byte for byte what ${later.previous.by} confirmed on ${String(later.previous.at).slice(0, 10)} (fingerprint ${String(later.previous.digest).slice(0, 12)}), none of them names any of the ${change.ids.length} id(s) that changed or of the ${(change.reach || []).length} that depend on them in the spec, and nothing that was added is missing from it`;
     later.confirmed = { ...later.previous, base: chainOf(state, j - 1), carried: { change: change.n, at: now(), evidence } };
     later.base = later.confirmed.base;
     later.digest = later.confirmed.digest;
@@ -764,7 +887,9 @@ function runsBecause(ctx, stageId) {
 function keptSprints(ctx, st) {
   const change = ctx.state.change;
   if (!change || change.wide.length || !st.previous || !st.sprints || typeof st.sprints !== 'object') return {};
-  const set = new Set(change.ids);
+  const reach = changeReach(ctx);
+  if (!reach) return {};
+  const set = new Set([...change.ids, ...reach.keys()]);
   const plan = loadBuildPlan(ctx.solutionDir) || {};
   const out = {};
   for (const sl of Array.isArray(plan.slices) ? plan.slices : []) {
@@ -863,14 +988,17 @@ function traceReport(ctx) {
 // The QA Engineer's proof, reports/build/proof.json: the run it made and, for
 // every system rule, transition and exception, the test file that proves it.
 // The orchestrator checks it before it records the QA Engineer's pass.
-function proofProblems(ctx, since, mustProve) {
+function proofProblems(ctx, handIn, mustProve) {
   const rel = 'reports/build/proof.json';
   const file = path.join(ctx.solutionDir, rel);
-  if (!exists(file)) return [`${rel} is missing. The QA Engineer writes it from its run: { "command": "...", "passed": <n>, "failed": 0, "proven": [{ "id": "R-01", "file": "<a test file inside the test paths>", "test": "<the test's title>" }] }.`];
+  const mark = String(handIn || '').slice(0, HAND_IN_CHARS);
+  if (!exists(file)) return [`${rel} is missing. The QA Engineer writes it from its run: { "hand_in": "${mark}", "command": "...", "passed": <n>, "failed": 0, "proven": [{ "id": "R-01", "file": "<a test file inside the test paths>", "test": "<the test's title>" }] }.`];
   let proof;
   try { proof = readJson(file); } catch (e) { return [`${rel} is not valid JSON: ${e.message}`]; }
   const problems = [];
-  if (since && fs.statSync(file).mtimeMs < Date.parse(since) - 2000) problems.push(`${rel} is older than this submission. Every round and every sprint is run again and gets its own proof.`);
+  // The proof names the hand-in it was run on, by its fingerprint. The time
+  // of a file says nothing: a fresh copy of the project resets it.
+  if (mark && String((proof && proof.hand_in) || '') !== mark) problems.push(`${rel} does not prove this hand-in. It says "hand_in": ${JSON.stringify((proof && proof.hand_in) ?? null)}, and the files handed in have the fingerprint "${mark}". Every round and every sprint is run again and gets its own proof, which names that fingerprint.`);
   if (!(Number(proof && proof.passed) > 0) || Number(proof.failed) !== 0) problems.push(`${rel} must state the run: "passed" above 0 and "failed": 0. It states passed ${proof && proof.passed}, failed ${proof && proof.failed}.`);
   const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
   const named = new Map();
@@ -900,6 +1028,10 @@ function proofProblems(ctx, since, mustProve) {
   if (misplaced.length) problems.push(`${rel} proves these in the wrong place: ${misplaced.join(', ')}. What belongs to an extension is proven by a test inside that extension's own tests folder, and the standard product by a test outside every extension's folder.`);
   return problems;
 }
+
+// The fingerprint of a hand-in, as people and reports write it.
+const HAND_IN_CHARS = 12;
+const handInMark = (digest) => String(digest || '').slice(0, HAND_IN_CHARS);
 
 const countGaps = (group) => Object.values(group).reduce((n, list) => n + list.length, 0);
 
@@ -1108,11 +1240,13 @@ function seedPart(ctx, part) {
 // Does a file the user wrote hold a brand value? One word of the value that
 // carries meaning (three characters or more) must stand in it.
 function sourceHolds(file, value) {
-  const words = plainWords(String(value ?? '')).split(' ').filter((w) => w.length >= 3);
-  if (!words.length) return true;
+  // The value itself, as written, must stand in the user's file: one word of
+  // it found somewhere proves nothing.
+  const wanted = plainWords(String(value ?? ''));
+  if (!wanted) return true;
   let hay = '';
   try { hay = ` ${plainWords(fs.readFileSync(file, 'utf8'))} `; } catch { return false; }
-  return words.some((w) => hay.includes(` ${w} `));
+  return hay.includes(` ${wanted} `);
 }
 
 // The gates every part of the design system passes before its stage is
@@ -1146,7 +1280,7 @@ function validatePart(ctx, part, problems) {
       } else if (!usersFile) {
         problems.push(`Brand fact "${key}" names no source the user wrote ("${source}"). Use "profile.md", a notes file such as "<slug>/notes/01-....md", or "assumption" with confirmed_words.`);
       } else if (!sourceHolds(abs, fact.value)) {
-        problems.push(`Brand fact "${key}" ("${String(fact.value).slice(0, 80)}") is not in ${source}. A brand fact is the user's: their words go in the profile or the notes first. If they gave none, propose the value as an "assumption" and get their yes.`);
+        problems.push(`Brand fact "${key}" ("${String(fact.value).slice(0, 80)}") is not in ${source} as written. A brand fact is the user's: their words go in the profile or the notes first, and the value is taken from there word for word. If they gave none, propose the value as an "assumption" and get their yes.`);
       }
     }
   }
@@ -1294,16 +1428,22 @@ function reseal(rootDir, solutionDir, state, stageId, lastIdx) {
 // The message counter, or null when the hooks never ran in this workspace.
 // A workspace where they did run cannot go without it: a counter or a record
 // that disappeared is refused, and comes back with the user's next message.
+// Where no hook runs at all, nothing the user wrote is on record, and
+// nothing is recorded in their name: the factory does not take anyone's word
+// for what they said. Only the user can switch that check off for a project
+// ("unchecked on"), and every confirmation recorded without it says so.
+const unchecked = (ctx) => Boolean(readWorkspace(ctx.rootDir).unchecked);
 function requireHooks(ctx) {
   const turn = readTurn(ctx.rootDir);
   if (turn !== null) { if (ctx.state) ctx.state.hooks_seen = true; return turn; }
   if ((ctx.state && ctx.state.hooks_seen) || readMessages(ctx.rootDir) !== null) refuse(`The count of the user's messages (${ROOT_DIRNAME}/.turn) is missing, though the hooks ran in this workspace before. Nothing can be recorded in the user's name without it. Tell the user and end your turn: their next message brings it back.`);
-  return null;
+  if (unchecked(ctx)) return null;
+  refuse(`Nothing can be recorded in the user's name here: no message of theirs is on record, because the plugin's hooks have not run in this workspace. Their words cannot be checked, so the factory does not record them. Tell the user where things stand and end your turn: when the hooks run, their next message is on record and this command goes through. If it is refused again after they have written, the hooks do not run in this place (the plugin is not installed or enabled for this session). Tell them that plainly. Only if they then decide, in their own words, to go on without the check: unchecked on. Every confirmation recorded that way is marked "not checked".`);
 }
 
 function requireUserWords(ctx, words, afterTurn, verb, afterAt) {
   const turn = readTurn(ctx.rootDir);
-  if (turn === null) return null; // hooks never ran here: nothing to check against
+  if (turn === null) return null; // the user switched the check off for this project (requireHooks let it through)
   const trusted = trustedMessages(ctx.rootDir);
   if (trusted === null) refuse(`No message of the user is on record in this workspace, so nothing can be recorded in their name. Tell them where things stand and end your turn: their next message is kept.`);
   if (trusted.problem) refuse(`The record of the user's messages is signed, and the key that checks it is not on this machine, so none of it can be trusted. Tell the user where things stand and end your turn: their next message is signed with a new key.`);
@@ -1379,15 +1519,36 @@ function buildPlanProblems(ctx) {
   };
   checkPaths('code_paths', true);
   checkPaths('test_paths', true);
-  // Two solutions never share a folder: each build locks its own files.
-  const mine = ['code_paths', 'test_paths'].flatMap((k) => (Array.isArray(plan[k]) ? plan[k] : [])).filter((p) => typeof p === 'string' && p.trim()).map((p) => path.resolve(projectDir, p));
+  // Single files outside the code and test folders that the product needs to
+  // be set up, tested or deployed: a package file at the top of the project,
+  // a container file, a pipeline file. They are locked, audited, saved and
+  // copied with the build. Nothing else outside the folders ever is.
+  const pathDirs = ['code_paths', 'test_paths'].flatMap((k) => (Array.isArray(plan[k]) ? plan[k] : [])).filter((p) => typeof p === 'string' && p.trim()).map((p) => path.resolve(projectDir, p));
+  if (plan.project_files !== undefined && !Array.isArray(plan.project_files)) { problems.push('"project_files" must be a list of single files, for example ["package.json", "Dockerfile"].'); plan.project_files = []; }
+  for (const p of plan.project_files || []) {
+    const abs = path.resolve(projectDir, String(p));
+    const rel = path.relative(projectDir, abs).split(path.sep);
+    if (typeof p !== 'string' || !p.trim() || abs === projectDir || !isInside(projectDir, abs)) problems.push(`"project_files" entry "${p}" must be a file inside the project.`);
+    else if (isInside(rootDir, abs)) problems.push(`"project_files" entry "${p}" is inside the factory workspace. The factory's own folder is never part of a product.`);
+    else if (rel.includes('.git') || rel.includes('node_modules')) problems.push(`"project_files" entry "${p}" lies in a folder that is never part of a product.`);
+    else if (pathDirs.some((dir) => isInside(dir, abs))) problems.push(`"project_files" entry "${p}" already lies inside the code or test folders. List only files outside them.`);
+    else if (exists(abs) && fs.statSync(abs).isDirectory()) problems.push(`"project_files" entry "${p}" is a folder. A folder of code or tests goes under code_paths or test_paths; "project_files" names single files, so that nothing rides along unseen.`);
+    else if (isRuntimeFile(abs)) problems.push(`"project_files" entry "${p}" is a local settings file, a log or a database. Those are never part of what is built: name its documented example instead (for example ".env.example").`);
+  }
+  if (plan.not_secrets !== undefined && !Array.isArray(plan.not_secrets)) { problems.push('"not_secrets" must be a list: { "path": "<a file of the product>", "reason": "<why it holds no secret>" }.'); plan.not_secrets = []; }
+  for (const x of plan.not_secrets || []) {
+    if (!x || typeof x !== 'object' || typeof x.path !== 'string' || !x.path.trim()) { problems.push('Every not_secrets entry is an object with a path and a reason.'); continue; }
+    if (String(x.reason || '').trim().length < 12) problems.push(`not_secrets entry "${x.path}" has no reason. It says why a file that looks like a key or a password holds none (a public test fixture, for example): the user reads it before every export.`);
+  }
+  // Two solutions never share a folder or a file: each build locks its own.
+  const mine = [...pathDirs, ...(plan.project_files || []).filter((p) => typeof p === 'string' && p.trim()).map((p) => path.resolve(projectDir, p))];
   for (const other of solutions(rootDir)) {
     if (other === ctx.slug) continue;
     const theirs = loadBuildPlan(path.join(rootDir, other)) || {};
-    for (const p of ['code_paths', 'test_paths'].flatMap((k) => (Array.isArray(theirs[k]) ? theirs[k] : [])).filter((x) => typeof x === 'string' && x.trim())) {
+    for (const p of ['code_paths', 'test_paths', 'project_files'].flatMap((k) => (Array.isArray(theirs[k]) ? theirs[k] : [])).filter((x) => typeof x === 'string' && x.trim())) {
       const abs = path.resolve(projectDir, p);
       const clash = mine.find((m) => isInside(m, abs) || isInside(abs, m));
-      if (clash) problems.push(`"${path.relative(projectDir, clash)}" overlaps "${p}", which belongs to the solution "${other}". Each solution keeps its code and its tests in folders of its own.`);
+      if (clash) problems.push(`"${path.relative(projectDir, clash)}" overlaps "${p}", which belongs to the solution "${other}". Each solution keeps its code, its tests and its project files to itself.`);
     }
   }
   if (!String(plan.stack || '').trim() || /^open$/i.test(String(plan.stack).trim())) problems.push('"stack" must name the chosen stack.');
@@ -1483,6 +1644,7 @@ function validateBuildPlan(ctx) {
 // an extension's folder: it offers places to plug in and finds whatever extensions
 // are present. So a copy without an extension's folders is a whole product, and
 // an extension cannot change shared code without it being seen here.
+const keepsDataTitle = (x) => `${x} keeps its data when it is switched off and on again`;
 function extensionsProblems(ctx, { complete = false } = {}) {
   let spec;
   try { spec = loadSpec(ctx.solutionDir); } catch { return []; }
@@ -1504,6 +1666,7 @@ function extensionsProblems(ctx, { complete = false } = {}) {
     if (mine) { const d = dirs.find((e) => e.x === mine); holds[mine][d.code && isInside(d.code, file) ? 'code' : 'tests'] += 1; }
     let content;
     try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    if (mine && dirs.find((e) => e.x === mine).tests && isInside(dirs.find((e) => e.x === mine).tests, file) && content.includes(keepsDataTitle(mine))) holds[mine].keeps = true;
     const name = path.relative(projectDir, file).split(path.sep).join('/');
     const allowed = mine ? withRequired(spec, [mine]) : [];
     const strays = idsIn(content).filter((id) => (owner.has(id) && !allowed.includes(owner.get(id))) || (extensions.includes(id) && !allowed.includes(id)));
@@ -1515,6 +1678,10 @@ function extensionsProblems(ctx, { complete = false } = {}) {
   if (complete) for (const x of extensions) {
     if (!holds[x] || !holds[x].code) problems.push(`The code folder of extension ${x} holds no file.`);
     if (!holds[x] || !holds[x].tests) problems.push(`The tests folder of extension ${x} holds no file.`);
+    // Switching an extension off hides what it stored and never deletes it.
+    const entry = (Array.isArray(plan.extensions) ? plan.extensions : []).find((e) => e && e.id === x) || {};
+    const noData = String(entry.stores_no_data || '').trim().length >= 12;
+    if (holds[x] && holds[x].tests && !holds[x].keeps && !noData) problems.push(`No test in the tests folder of extension ${x} has the title "${keepsDataTitle(x)}". Switching an extension off hides what it stored and never deletes it, and one test shows that: it stores something through the extension, runs the product without it, switches it on again and finds what it stored. An extension that stores nothing says so in the build plan instead: "stores_no_data": "<why>" in its entry under "extensions".`);
   }
   return problems.slice(0, 15);
 }
@@ -1646,7 +1813,7 @@ function createSolution(opt, slug, pipeline) {
   const ignore = path.join(rootDir, '.gitignore');
   if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\nstate.json.bak\n');
   const ids = (pipeline === 'adopt' ? ADOPT_STEPS : STAGES).map((x) => x.id);
-  const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(ids.map((id) => [id, emptyStage()])), history: [], accepted_words: [], questions: [] };
+  const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(ids.map((id) => [id, emptyStage()])), history: [], accepted_words: [], accepted_notes: [], questions: [] };
   if (pipeline) state.pipeline = pipeline;
   if (pipeline === 'adopt') state.made_workspace = newWorkspace;
   log(state, pipeline === 'adopt' ? 'adoption-started' : 'created', ids[0], name);
@@ -1655,6 +1822,7 @@ function createSolution(opt, slug, pipeline) {
   const branch = repo ? productBranch(rootDir, repo) : null;
   const lines = [];
   if (branch) lines.push(`Saved to git branch "${branch}" after every step, confirmed or not, whatever branch a session has checked out: every session works from that one branch. To name another: branch <name>`);
+  lines.push(`Tell the user once, now: everything they write in this project is kept word for word in ${ROOT_DIRNAME}/${WORDS_DIRNAME}/ and saved to the repository with the work, so that nothing they said is lost and every confirmation can be checked against it. Anyone who can read the repository can read it. They can have a message taken out at any time ("strike message <number>").`);
   lines.push(`Profile: ${path.relative(process.cwd(), profile)} (technology and brand facts every solution inherits)`);
   lines.push(`Design system: ${path.relative(process.cwd(), sysDir)} (published versions, shared by every solution; ${latestVersion(rootDir) ? `latest is version ${latestVersion(rootDir)}` : 'none published yet'})`);
   return { ctx: { rootDir, solutionDir, state, slug }, lines, repo };
@@ -1759,6 +1927,16 @@ function adoptionGates(ctx, stage, notes) {
     if (!r.ok) refuse(`The safety net must pass on the product exactly as it is today, and when the orchestrator ran it: ${runLine(r)}\nA test that fails here describes what someone expected, not what the product does. The QA Engineer corrects the test, never the product; behaviour that looks wrong is listed as "intended or bug?".`);
     requireUntouched(ctx, stage.id);
     notes.push(`The orchestrator ran the tests with the safety net on the untouched product: they pass (${r.run.seconds} s). The same tests must pass after every later change.`);
+    // From the first change on, the tests are run in a clean copy that holds
+    // only what the build plan names. Whether such a copy is whole is found now.
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-adopt-'));
+    try {
+      const copy = copyWithout({ projectDir, rootDir, plan, missing: [], dest });
+      if (copy.secrets.length) refuse(`These files of the product look like a secret, and lie in its code or test folders:\n- ${secretLines(copy.secrets).join('\n- ')}\nAn adoption changes no file, so they stay where they are. The Solution Architect lists each in the build plan: under "not_secrets" with the reason if it holds no secret, or, if it does, under "ignore_paths", so that it is never locked, saved, copied or exported, and as a gap for the user in architecture/standards.md (a secret is kept among the code). No copy, save or export of the product ever carries a secret.`);
+      const c = runProduct(dest, plan.setup_command, plan.test_command);
+      if (!c.ok) refuse(`The tests pass in the project but not in a clean copy of what the build plan names (${copy.files} files): ${runLine(c)}\n${COPY_HOLDS} The product needs a file the plan does not name. The Solution Architect adds it under "project_files" (a package file at the top of the project, a lock file, a configuration the tests read). If the product can only be tested with a local file that is never saved (a .env), that is a blocker for the user, listed in architecture/standards.md.`);
+      notes.push(`They also pass in a clean copy that holds only what the build plan names (${copy.files} files): that is what every later run, copy and export is made of.`);
+    } finally { fs.rmSync(dest, { recursive: true, force: true }); }
   }
 }
 
@@ -1787,72 +1965,182 @@ function completeAdoption(ctx, by, words) {
 }
 
 // ---------- proof by the orchestrator's own run ----------
-// For a product with extensions, and for one that was adopted, the QA
-// Engineer's word is not enough: the orchestrator runs the tests itself. With
-// extensions it also runs them in a copy without any extension, and in a copy
-// with each extension alone, so that the core is shown to work without them.
+// The QA Engineer's word is never enough: before any build can be confirmed
+// the orchestrator runs the tests itself, in a clean copy that holds only
+// what the build plan names. So a file the product needs and the plan does
+// not name is found here, not after delivery. With extensions it also runs
+// them in a copy without any extension and in a copy with each extension
+// alone, and in a copy of every edition as recorded. The proof holds for one
+// fingerprint of the build's files and for the editions as they stood. It can
+// be made again at any time after the build is confirmed, which is how an
+// edition that was added or changed later is tested.
 
 const RUN_PROOF = 'reports/build/run-proof.json';
-function needsRunProof(ctx) {
-  let extensions = 0;
-  try { extensions = (loadSpec(ctx.solutionDir).extensions || []).length; } catch { /* no spec */ }
-  return Boolean(ctx.state.adopted) || extensions > 0 || listEditions(ctx.solutionDir).length > 0;
+// One call stays well inside the ten minutes a command may take: it stops
+// starting new runs after this many seconds, keeps what it has, and the next
+// call goes on from there.
+const proveBudget = () => { const n = parseInt(process.env.STARTUP_PROVE_BUDGET || '', 10); return Number.isFinite(n) && n >= 0 ? n : 300; };
+const editionDigest = (solutionDir, id) => { try { return sha256(fs.readFileSync(editionFile(solutionDir, id))); } catch { return null; } };
+
+// Every setup someone can end up with: the whole product, the core alone, the
+// core with each extension and only what that one needs, and every edition.
+function proofSets(ctx, spec) {
+  const all = (spec.extensions || []).map((x) => x.id);
+  const sets = [];
+  const seen = new Set();
+  const want = (what, on, edition = null) => {
+    const settings = settingsFor(spec, on, edition ? edition.settings : {});
+    const key = sha256(JSON.stringify([on, settings])).slice(0, 16);
+    if (seen.has(key)) { if (edition) sets.find((x) => x.key === key).editions.push(edition.id); return; }
+    seen.add(key);
+    sets.push({ key, what, on, settings, editions: edition ? [edition.id] : [] });
+  };
+  want(all.length ? `the whole product, with ${all.length === 1 ? 'its extension' : `all ${all.length} extensions`}` : 'the whole product', all);
+  if (all.length) {
+    want('the core alone, without any extension', []);
+    for (const x of all) { const on = withRequired(spec, [x]); want(`the core with extension ${x}${on.length > 1 ? ` and what it needs (${on.filter((y) => y !== x).join(', ')})` : ' alone'}`, on); }
+  }
+  for (const id of listEditions(ctx.solutionDir)) { const r = readEdition(ctx.solutionDir, id, spec); if (r.edition && !r.problems.length) want(`edition "${r.edition.name}", as recorded`, r.edition.extensions, r.edition); }
+  return { all, sets };
 }
 
-function runProofProblems(ctx, st) {
-  if (!needsRunProof(ctx)) return [];
-  let proof;
-  try { proof = readJson(path.join(ctx.solutionDir, RUN_PROOF)); } catch { return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself${ctx.state.adopted ? ', the safety net among them' : ''}.`]; }
-  if (proof.digest !== st.digest) return [`${RUN_PROOF} was made on other files than the ones submitted. Run again: prove ${ctx.slug}`];
-  const failed = (proof.runs || []).filter((r) => !r.ok);
-  if (!proof.ok || failed.length || !(proof.runs || []).length) return failed.length ? failed.map((r) => `The orchestrator's own run failed for ${r.what}: ${r.line}`) : [`${RUN_PROOF} holds no passing run.`];
+function readRunProof(ctx) {
+  try { const proof = readJson(path.join(ctx.solutionDir, RUN_PROOF)); return proof && typeof proof === 'object' && Array.isArray(proof.runs) ? proof : null; } catch { return null; }
+}
+
+// Does the orchestrator's own run hold for the build as it is now, and for
+// every setup of today? Returns what is wrong, as a list.
+function runProofProblems(ctx, digest = currentDigest(ctx.rootDir, ctx.solutionDir, 'build')) {
+  const proof = readRunProof(ctx);
+  if (!proof) return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself, in a clean copy${ctx.state.adopted ? ', the safety net among them' : ''}.`];
+  if (proof.digest !== digest) return [`${RUN_PROOF} was made on other files than the ones that stand now. Run again: prove ${ctx.slug}`];
+  const failed = proof.runs.filter((r) => !r.ok);
+  if (failed.length) return failed.map((r) => `The orchestrator's own run failed for ${r.what}: ${r.line}`);
+  let sets;
+  try { sets = proofSets(ctx, loadSpec(ctx.solutionDir)).sets; } catch { return [`${RUN_PROOF} cannot be checked: the spec cannot be read.`]; }
+  const done = new Set(proof.runs.map((r) => r.key));
+  const left = sets.filter((x) => !done.has(x.key));
+  if (left.length) return [`The orchestrator has not run ${left.length} of ${sets.length} setup(s) yet: ${short(left.map((x) => x.what), 6)}. Run: prove ${ctx.slug}`];
   return [];
+}
+
+// Is this edition, as its file stands, covered by a run that passed on the build as it stands?
+function editionTested(ctx, id, digest) {
+  const proof = readRunProof(ctx);
+  if (!proof || proof.digest !== digest) return false;
+  return proof.runs.some((r) => r.ok && Array.isArray(r.editions) && r.editions.includes(id) && r.edition_files && r.edition_files[id] === editionDigest(ctx.solutionDir, id));
 }
 
 function prove(ctx) {
   const { rootDir, solutionDir, state } = ctx;
   const st = state.stages.build;
-  if (!st || !['in_progress', 'submitted'].includes(st.status)) refuse(`The orchestrator proves a build that is being worked on or audited. The build of ${ctx.slug} is ${st ? st.status : 'not there yet'}.`);
+  const open = firstOpenStage(rootDir, solutionDir, state);
+  const atWork = Boolean(st && open && open.id === 'build' && ['in_progress', 'submitted', 'ready'].includes(st.status));
+  const stands = Boolean(st && st.status === 'confirmed' && stageValidity(rootDir, solutionDir, state, stageIndex('build')).valid);
+  if (!atWork && !stands) refuse(`The orchestrator proves a build that is being worked on or audited, or one the user confirmed and nothing has changed since. The build of ${ctx.slug} is ${st ? st.status.replace('_', ' ') : 'not there yet'}${open && open.id !== 'build' ? `, and "${open.id}" comes first` : ''}.`);
   if (runsOff()) refuse('Runs are switched off here (STARTUP_RUN), so nothing can be proven by running it.');
-  const projectDir = path.dirname(rootDir);
   const plan = loadBuildPlan(solutionDir) || {};
   if (!String(plan.test_command || '').trim()) refuse('The build plan names no test_command.');
-  const all = (loadSpec(solutionDir).extensions || []).map((x) => x.id);
-  const runs = [];
-  const record = (what, missing, r, files) => runs.push({ what, without: missing, files, ok: r.ok, seconds: (r.run || r.setup).seconds, line: r.ok ? 'passed' : runLine(r), at: now() });
-  record(all.length ? `the whole product, with ${all.length === 1 ? 'its extension' : `all ${all.length} extensions`}` : 'the whole product', [], runProduct(projectDir, plan.setup_command, plan.test_command), null);
-  // Every combination someone can end up with: the core alone, the core with
-  // each extension and only what that one needs, and every edition as recorded.
   const spec = loadSpec(solutionDir);
-  const sets = [];
-  const seen = new Set([all.join(',')]);
-  const want = (what, on, edition) => { const key = `${on.join(',')}|${edition ? JSON.stringify(edition.settings) : ''}`; if (seen.has(on.join(',')) && !(edition && Object.keys(edition.settings).length)) return; if (seen.has(key)) return; seen.add(on.join(',')); seen.add(key); sets.push({ what, on, edition }); };
-  if (all.length) {
-    want('the core alone, without any extension', []);
-    for (const x of all) { const on = withRequired(spec, [x]); want(`the core with extension ${x}${on.length > 1 ? ` and what it needs (${on.filter((y) => y !== x).join(', ')})` : ' alone'}`, on); }
-  }
-  for (const id of listEditions(solutionDir)) { const r = readEdition(solutionDir, id, spec); if (r.edition && !r.problems.length) want(`edition "${r.edition.name}", as recorded`, r.edition.extensions, r.edition); }
-  for (const set of sets) {
-    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-prove-'));
+  const { all, sets } = proofSets(ctx, spec);
+  const digest = currentDigest(rootDir, solutionDir, 'build');
+  // Runs that passed on exactly these files, with these settings and this command, stand.
+  const before = readRunProof(ctx);
+  const kept = before && before.digest === digest && before.command === plan.test_command
+    ? before.runs.filter((r) => r.ok && sets.some((x) => x.key === r.key) && (r.editions || []).every((id) => r.edition_files && r.edition_files[id] === editionDigest(solutionDir, id)))
+    : [];
+  const runs = sets.map((x) => kept.find((r) => r.key === x.key) || null);
+  const started = Date.now();
+  const write = () => {
+    const made = runs.filter(Boolean);
+    const complete = made.length === sets.length;
+    writeJson(path.join(solutionDir, RUN_PROOF), { at: now(), digest, command: plan.test_command, complete, ok: complete && made.every((r) => r.ok), runs: made });
+  };
+  let ranNow = 0;
+  let stopped = false;
+  for (let i = 0; i < sets.length; i++) {
+    if (runs[i]) continue;
+    if (ranNow && (Date.now() - started) / 1000 > proveBudget()) { stopped = true; break; }
+    const set = sets[i];
     const missing = all.filter((x) => !set.on.includes(x));
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-prove-'));
     try {
-      const setup = { off: missing, settings: settingsFor(spec, set.on, set.edition ? set.edition.settings : {}) };
-      const copy = copySetup(ctx, setup, dest, null);
-      record(set.what, missing, runProduct(dest, plan.setup_command, plan.test_command), copy.files);
+      const copy = copySetup(ctx, { off: missing, settings: set.settings }, dest, null);
+      const r = runProduct(dest, plan.setup_command, plan.test_command);
+      const editions = [...new Set([...set.editions, ...sets.filter((x) => x.key === set.key).flatMap((x) => x.editions)])];
+      runs[i] = { key: set.key, what: set.what, without: missing, editions, edition_files: Object.fromEntries(editions.map((id) => [id, editionDigest(solutionDir, id)])), files: copy.files, ok: r.ok, seconds: (r.run || r.setup).seconds, line: r.ok ? 'passed' : runLine(r), at: now() };
     } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+    ranNow++;
+    write(); // kept after every run, so that a call that is cut short loses nothing
+    if (!runs[i].ok) break; // a failure is corrected first: the other setups would be run again anyway
   }
-  const ok = runs.every((r) => r.ok);
-  writeJson(path.join(solutionDir, RUN_PROOF), { at: now(), digest: currentDigest(rootDir, solutionDir, 'build'), command: plan.test_command, ok, runs });
+  write();
   checkpoint(ctx, 'the orchestrator ran the tests itself');
-  for (const r of runs) console.log(`${r.ok ? 'PASSED' : 'FAILED'}: ${r.what}${r.files ? ` (a copy of ${r.files} files)` : ''}, ${r.seconds} s${r.ok ? '' : `\n  ${r.line.split('\n').join('\n  ')}`}`);
-  if (!ok) refuse(`The build is not proven. ${runs.some((r) => !r.ok && r.without.length) ? 'A copy without an extension fails: something in the shared code needs that extension, or a test of the core sits where it does not belong. ' : ''}The Software Engineer or the QA Engineer corrects it, then: prove ${ctx.slug}`);
-  console.log(`Proven by the orchestrator's own run. Recorded in ${RUN_PROOF}${st.status === 'submitted' ? '' : `. It holds for the files as they are now: after any change, run it again once the build is submitted`}.`);
+  for (const r of runs.filter(Boolean)) console.log(`${r.ok ? 'PASSED' : 'FAILED'}: ${r.what} (a clean copy of ${r.files} files), ${r.seconds} s${kept.includes(r) ? ', from the run before on the same files' : ''}${r.ok ? '' : `\n  ${r.line.split('\n').join('\n  ')}`}`);
+  const failed = runs.filter((r) => r && !r.ok);
+  if (failed.length) refuse(`The build is not proven. ${failed.some((r) => r.without.length) ? 'A copy without an extension fails: something in the shared code needs that extension, or a test of the core sits where it does not belong. ' : ''}${COPY_HINT} Once it is corrected: prove ${ctx.slug}`);
+  if (stopped) {
+    const left = runs.filter((r) => !r).length;
+    console.log(`MORE TO RUN: ${sets.length - left} of ${sets.length} setups are proven, ${left} are left. Each call stops after about ${Math.round(proveBudget() / 60)} minutes so that no command runs too long, and keeps what it has. Run again now: prove ${ctx.slug}`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`Proven by the orchestrator's own run, ${sets.length} setup(s), each in a clean copy. Recorded in ${RUN_PROOF}. It holds for the files and the editions as they are now${atWork && st.status === 'in_progress' ? ': after any change, run it again once the build is submitted' : ''}.`);
+}
+
+// An edition says what a client gets, so it is the user's decision: each
+// edition is recorded with their own words, for the file exactly as it
+// stands. A file that was written or changed since is not theirs yet: it can
+// be tried, it is never exported, and the status says so.
+function editionAgreed(ctx, id) {
+  const rec = ctx.state.editions && ctx.state.editions[id];
+  return Boolean(rec && rec.digest && rec.digest === editionDigest(ctx.solutionDir, id));
+}
+function editionStanding(ctx, id) {
+  const rec = ctx.state.editions && ctx.state.editions[id];
+  if (!rec) return 'written, and the user has not agreed to it in their own words yet';
+  if (rec.digest !== editionDigest(ctx.solutionDir, id)) return `changed since ${rec.by} agreed to it on ${String(rec.at).slice(0, 10)}`;
+  return null;
+}
+
+// The design system: the published versions, and which one each solution is on.
+function systemReport(rootDir) {
+    const latest = latestVersion(rootDir);
+    const index = readSystemIndex(rootDir);
+    const versions = publishedVersions(rootDir).map((n) => {
+      const e = index.versions.find((v) => v.version === n) || {};
+      return { version: n, kind: e.kind || '', solution: e.solution || '', summary: e.summary || '', changes: e.changes || [] };
+    });
+    const pins = solutions(rootDir).map((slug) => {
+      const dir = path.join(rootDir, slug);
+      const state = tryState(dir);
+      const kept = state && state.design_system_kept && state.design_system_kept.version === latest;
+      const parts = Object.fromEntries(PART_NAMES.map((part) => {
+        const lock = readPartLock(dir, part);
+        if (!lock) return [part, { version: null, status: 'not set yet' }];
+        if (lock.version > latest) return [part, { version: lock.version, status: `a draft, published when its ${part === 'rules' ? 'design direction' : 'visual design system stage'} is confirmed` }];
+        const cmp = comparePart(part, partDir(dir, part), versionDir(rootDir, latest, part));
+        return [part, { version: lock.version, status: cmp.kind === 'same' ? 'current' : cmp.kind === 'additive' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to take it or keep theirs` }];
+      }));
+      return { slug, ...parts };
+    });
+    const result = { folder: `${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}`, latest, versions, pins };
+    const lines = [];
+    lines.push(latest ? `Design system: latest published version is ${latest}, in ${result.folder}/v${latest}/ (rules/ and look/).` : 'Design system: nothing published yet. The first design direction builds version 1.');
+    for (const v of versions) lines.push(`  version ${v.version}${v.kind ? ` (${v.kind})` : ''}${v.solution ? `, from ${v.solution}` : ''}${v.summary ? `: ${v.summary}` : ''}`);
+    const show = (p) => (p.version === null ? p.status : `version ${p.version} (${p.status})`);
+    for (const p of pins) lines.push(`  ${p.slug}: rules ${show(p.rules)}; look ${show(p.look)}`);
+    lines.push(`Each solution works on its own copy: the rules in <slug>/${SYSTEM_PARTS.rules.dir}/ (design direction), the look in <slug>/${SYSTEM_PARTS.look.dir}/ (visual design system). The orchestrator writes the pins and publishes a changed copy when the user confirms its stage.`);
+    return { result, lines };
 }
 
 function editionRows(ctx) {
   let spec;
   try { spec = loadSpec(ctx.solutionDir); } catch { return []; }
-  return listEditions(ctx.solutionDir).map((id) => { const r = readEdition(ctx.solutionDir, id, spec); return { id, name: r.edition ? r.edition.name : '', for: r.edition ? r.edition.for : [], extensions: r.edition ? r.edition.extensions : [], settings: r.edition ? Object.keys(r.edition.settings).length : 0, problems: r.problems }; });
+  const build = ctx.state.stages.build;
+  const built = Boolean(build && build.status === 'confirmed' && build.confirmed);
+  const digest = built ? currentDigest(ctx.rootDir, ctx.solutionDir, 'build') : null;
+  return listEditions(ctx.solutionDir).map((id) => { const r = readEdition(ctx.solutionDir, id, spec); return { id, name: r.edition ? r.edition.name : '', for: r.edition ? r.edition.for : [], extensions: r.edition ? r.edition.extensions : [], settings: r.edition ? Object.keys(r.edition.settings).length : 0, problems: r.problems, agreed: editionAgreed(ctx, id), standing: editionStanding(ctx, id), tested: built ? editionTested(ctx, id, digest) : null }; });
 }
 
 // What is wrong in the editions against the spec as it stands.
@@ -1870,6 +2158,7 @@ function editionProblems(ctx) {
 // edition exactly as it is recorded, never a trial change, into a repository or
 // into a clean repository of its own.
 
+const EXPORT_LIST_MAX = 400;
 const RUN_FILE = 'run.json';
 const RUN_DIRNAME = 'run';
 const EXPORTS_FILE = 'exports.json';
@@ -1912,7 +2201,7 @@ const saveRunFile = (ctx, value) => writeJson(path.join(ctx.solutionDir, RUN_FIL
 // A copy of a setup for trying, in a folder the user named or in the
 // solution's own run folder, which git ignores. Only an empty folder, or one
 // an earlier run made, is written to, and never over files edited there.
-function makeRunCopy(ctx, setup, named, replace = false) {
+function makeRunCopy(ctx, setup, named, replace = false, unconfirmed = null) {
   const projectDir = path.dirname(ctx.rootDir);
   let dest = path.join(ctx.solutionDir, RUN_DIRNAME, 'product');
   if (named) {
@@ -1937,21 +2226,23 @@ function makeRunCopy(ctx, setup, named, replace = false) {
   }
   const copy = copySetup(ctx, setup, dest, null);
   const files = fileDigests(dest);
-  writeJson(path.join(dest, RUN_MARKER), { product: ctx.slug, edition: setup.edition, extensions: setup.extensions, made_at: now(), note: 'A copy made by Startup for trying. It is replaced after every change: do not edit it.', files });
+  writeJson(path.join(dest, RUN_MARKER), { product: ctx.slug, edition: setup.edition, extensions: setup.extensions, made_at: now(), ...(unconfirmed ? { unconfirmed } : {}), note: `A copy made by Startup for trying${unconfirmed ? `, of work the user has not confirmed yet (${unconfirmed})` : ''}. It is replaced after every change: do not edit it.`, files });
   return { dest, copy };
 }
 
 // After a confirmed change to the product, the folder the user tries it in
 // is brought up to date, when it can be reached from here.
-function syncRunFolder(ctx) {
+// `unconfirmed` says what the copy then holds, when it is work in progress.
+function syncRunFolder(ctx, unconfirmed = null) {
   let setup;
   try { setup = readSetup(ctx); } catch { return null; }
   if (!setup.folder) return null;
   if (setup.problems.length) return `The folder for trying (${setup.folder}) was NOT brought up to date: the chosen setup needs correcting (${setup.problems[0]}).`;
-  const made = makeRunCopy(ctx, setup, setup.folder);
+  let made;
+  try { made = makeRunCopy(ctx, setup, setup.folder, false, unconfirmed); } catch (e) { if (!(e instanceof Refusal)) throw e; return `The folder for trying (${setup.folder}) was NOT brought up to date: ${e.message.split('\n')[0]}`; }
   if (made.unreachable) return `The folder for trying (${setup.folder}) cannot be reached from here, so it was not brought up to date. It is at the next "run" from where it can be reached. Tell the user.`;
   if (made.problem) return `The folder for trying was NOT brought up to date. ${made.problem}`;
-  return `The folder for trying (${setup.folder}) is up to date with this: ${setup.label}, ${made.copy.files} files.`;
+  return `The folder for trying (${setup.folder}) is up to date with this: ${setup.label}, ${made.copy.files} files${unconfirmed ? `. It holds the product as of ${unconfirmed}: tell the user that in the note` : ''}.`;
 }
 
 function setupLines(ctx, setup) {
@@ -1988,8 +2279,14 @@ function copySetup(ctx, setup, dest, marker) {
       generated.push({ rel: plan.messages_path.trim(), content: messagesContent(loaded.languages, Object.fromEntries(Object.keys(loaded.texts).sort().filter((id) => !gone.has(id)).map((id) => [id, loaded.texts[id]]))) });
     }
   }
-  return { plan, ...copyWithout({ projectDir, rootDir, plan, missing: setup.off, dest, generated, marker }) };
+  const copy = copyWithout({ projectDir, rootDir, plan, missing: setup.off, dest, generated, marker });
+  if (copy.secrets.length) refuse(`No copy of ${ctx.slug} is made: ${copy.secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret, and a copy would carry ${copy.secrets.length > 1 ? 'them' : 'it'} along.\n- ${secretLines(copy.secrets).join('\n- ')}\n${SECRET_HELP}`);
+  return { plan, ...copy };
 }
+
+// What a copy holds, said so that nothing rides along unseen.
+const COPY_HOLDS = 'A copy holds only what the build plan names: the files under its code and test folders, and the single files listed under "project_files".';
+const COPY_HINT = `${COPY_HOLDS} If the product needs another file to be set up or tested (a package file at the top of the project, for example), the Solution Architect names it there: reopen the architecture.`;
 
 function requireBuilt(ctx, verb) {
   if (adopting(ctx.state)) refuse(`${ctx.slug} is being adopted. It can ${verb} once the adoption is finished.`);
@@ -2004,6 +2301,44 @@ function lastExports(ctx) {
   const out = new Map();
   for (const r of Array.isArray(all) ? all : []) if (r && typeof r.edition === 'string') out.set(r.edition, r);
   return out;
+}
+
+// ---------- the brief for the auditors ----------
+// At every hand-in the orchestrator writes down what it checked itself: that
+// the phases before stand, what the gap checker and the trace say, where the
+// design system stands, what a change reached. The auditors read it. They
+// run nothing, so an auditor that only reads needs no shell.
+const briefRel = (stageId, round, sprintId = null) => (sprintId ? `${sprintDir(sprintId)}/brief-r${round}.md` : `reports/${stageId}/brief-r${round}.md`);
+function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
+  const { state } = ctx;
+  const lines = [`# Brief for the auditors of ${phaseName(stageId)}${sprint ? `, sprint ${sprint.id}` : ''}, round ${round}`, '', `Written by the orchestrator at this hand-in (${now()}). Nobody edits it. It replaces the commands an auditor would run.`, ''];
+  lines.push('## The hand-in', '', `Fingerprint of the files handed in: ${handInMark(digest)}`, 'A report is of this round, and says so in its first heading. The QA Engineer\'s proof names this fingerprint ("hand_in").', '');
+  const ids = idsOf(state);
+  const before = ids.slice(0, ids.indexOf(stageId)).map((id, i) => ({ id, v: stageValidity(ctx.rootDir, ctx.solutionDir, state, i) }));
+  const off = before.filter((x) => !x.v.valid);
+  lines.push('## The phases before this one', '', off.length ? `NOT IN ORDER: ${off.map((x) => `${x.id} (${x.v.reason})`).join(', ')}. Stop and report this.` : before.length ? `Each is confirmed by the user and unchanged since: ${before.map((x) => x.id).join(', ')}.` : 'This is the first phase.', '');
+  if (stageId === 'spec' || stageId === 'process-found') { let checked = ''; try { checked = formatCheck(checkSpec(loadSpec(ctx.solutionDir))); } catch (e) { checked = e.message; } lines.push('## The gap checker', '', '```', checked, '```', ''); }
+  let trace = null;
+  try { trace = traceReport(ctx); } catch { /* no spec to trace yet */ }
+  if (trace) {
+    lines.push('## The trace: where each id of the spec shows up', '');
+    for (const [id, group] of Object.entries(trace.gaps)) lines.push(`${id === stageId ? '**' : ''}${id}: ${countGaps(group) ? 'gaps' : 'complete'}${id === stageId ? '** (this phase)' : ''}`, ...(countGaps(group) ? ['```', formatGaps(group), '```'] : []));
+    if (Object.keys(trace.unknown_ids).length) lines.push('', 'Ids used in files but not defined in the spec:', ...Object.entries(trace.unknown_ids).map(([area, list]) => `- ${area}: ${list.join(', ')}`));
+    if (Object.keys(trace.waived).length) lines.push('', `Not in code by decision of the build plan: ${Object.entries(trace.waived).map(([id, why]) => `${id} (${why})`).join('; ')}`);
+    if (stageId === 'build') lines.push('', `What a test must prove, id by id: ${trace.must_prove.join(', ') || 'nothing'}`);
+    lines.push('');
+  }
+  lines.push('## The design system', '', ...systemReport(ctx.rootDir).lines.map((l) => l.trimEnd()), '');
+  if (state.change) {
+    const c = state.change;
+    lines.push(`## Change ${c.n}`, '', ...c.reasons.map((r) => `- Why: ${r.reason} (${r.by}, at ${r.stage})`), `- What changed so far, by id: ${c.ids.join(', ') || 'nothing yet'}`, `- What depends on that in the spec: ${(c.reach || []).join(', ') || 'nothing'}`, ...(c.wide.length ? [`- Not tied to ids, so every later phase runs: ${c.wide.join('; ')}`] : []), ...c.steps.filter((x) => x.decision !== 'ran').map((x) => `- ${x.stage}: ${x.decision === 'carried' ? 'kept its confirmation' : `runs again because ${x.why}`}`), '');
+  }
+  lines.push('## Where the solution stands', '', ...stageRows(ctx).map((r) => `- ${r.phase}. ${r.title} (${r.id}): ${r.id === stageId ? `in audit, round ${round}` : r.label}`), '');
+  const open = openQuestions(state);
+  if (open.length) lines.push('## Open domain questions', '', ...open.map((q) => `- ${q.id} from ${q.from} at ${q.stage}: ${q.text}`), '');
+  const rel = briefRel(stageId, round, sprint && sprint.id);
+  writeFileAtomic(path.join(ctx.solutionDir, rel), lines.join('\n'));
+  return rel;
 }
 
 // ---------- commands ----------
@@ -2071,6 +2406,8 @@ const commands = {
     const missing = stage.required.filter((rel) => !exists(path.join(ctx.solutionDir, rel)));
     if (missing.length) refuse(`Stage "${stage.id}" is not complete. Missing: ${missing.join(', ')}.`);
     const notes = [];
+    const misquoted = notesProblems(ctx);
+    if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${NOTES_HELP}`);
     if (adopting(ctx.state)) adoptionGates(ctx, stage, notes);
     if (stage.id === 'spec' || stage.id === 'process-found') {
       const result = checkSpec(loadSpec(ctx.solutionDir));
@@ -2124,6 +2461,10 @@ const commands = {
       const plan = loadBuildPlan(ctx.solutionDir) || {};
       const projectDir = path.dirname(ctx.rootDir);
       for (const key of ['code_paths', 'test_paths']) for (const p of plan[key] || []) if (!listFiles(path.resolve(projectDir, p)).length) refuse(`"${p}" from the build plan holds no files yet.`);
+      const lacking = (Array.isArray(plan.project_files) ? plan.project_files : []).filter((p) => !exists(path.resolve(projectDir, p)));
+      if (lacking.length) refuse(`The build plan lists these under "project_files", and they are not there: ${lacking.join(', ')}. The product cannot be set up, tested or deployed without them.`);
+      const secrets = buildSecrets(ctx);
+      if (secrets.length) refuse(`The build cannot be handed in: ${secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret.\n- ${secretLines(secrets).join('\n- ')}\n${SECRET_HELP}`);
       if (planStandards(ctx, plan).guide) {
         const guide = path.resolve(projectDir, String(plan.deploy_guide || ''));
         if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to deploy: the deployment guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can put it on its hosting from the guide.`);
@@ -2133,7 +2474,7 @@ const commands = {
       if (off.length) refuse(`These files are not what the design system, the message wording and the settings produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand: screens take colours, type and spacing from the tokens file, every message from the messages file by its id, and every setting from the settings file by its id.`);
       const apart = extensionsProblems(ctx, { complete: true });
       if (apart.length) refuse(`The build is not ready: an extension does not stand apart from the shared code.\n- ${apart.join('\n- ')}`);
-      if (needsRunProof(ctx)) notes.push(`Before the ${roleTitle('tester')} audits, run: prove ${ctx.slug}. The orchestrator then runs the tests itself${(loadSpec(ctx.solutionDir).extensions || []).length ? ', in the project, in a copy without any extension, in a copy with each extension alone, and in a copy of every edition' : ''}. The ${roleTitle('tester')}'s pass is recorded only with that run.`);
+      notes.push(`Before the ${roleTitle('tester')} audits, run: prove ${ctx.slug}. The orchestrator then runs the tests itself, in a clean copy that holds only what the build plan names${(loadSpec(ctx.solutionDir).extensions || []).length ? ', then in a copy without any extension, in a copy with each extension alone, and in a copy of every edition' : ''}. The ${roleTitle('tester')}'s pass is recorded only with that run. If it says MORE TO RUN, run it again until it is done.`);
     }
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
@@ -2175,9 +2516,11 @@ const commands = {
       return;
     }
     saveState(ctx.solutionDir, ctx.state);
+    const brief = writeBrief(ctx, stage.id, { digest: st.digest, round: st.round });
     checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} handed to its auditors, round ${st.round}`);
     const due = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name));
-    console.log(`Stage "${stage.id}" submitted (round ${st.round}). Required audits, each by a fresh agent: ${whoAll(due)}.`);
+    console.log(`Stage "${stage.id}" submitted (round ${st.round}, hand-in ${handInMark(st.digest)}). Required audits, each by a fresh agent: ${whoAll(due)}.`);
+    console.log(`Give every auditor the brief the orchestrator wrote for this round, ${brief}: what it checked itself (the order of the phases, the gaps, the trace, the design system, what a change reached). Auditors that only read have no shell and work from it.`);
     if (st.audits.length) console.log(`Passed last round and carried, not audited again: ${st.audits.map((a) => a.agent).join(', ')}.`);
     for (const n of notes) console.log(n);
   },
@@ -2193,12 +2536,12 @@ const commands = {
     if (typeof opt.report !== 'string') refuse('An audit needs --report <file>: the auditor\'s written report.');
     const reportPath = path.resolve(ctx.solutionDir, opt.report);
     if (!isInside(path.join(ctx.solutionDir, 'reports'), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < MIN_REPORT_BYTES) refuse(`Report ${opt.report} must be a real report saved under reports/ in the solution folder.`);
-    if (st.submitted_at && fs.statSync(reportPath).mtimeMs < Date.parse(st.submitted_at) - 2000) refuse(`Report ${opt.report} is older than this submission. Each round is audited afresh and gets its own report.`);
     // The verdict and the counts are read from the report itself. What the
     // command says about them is only checked against it.
     const read = readAuditReport(fs.readFileSync(reportPath, 'utf8'));
     if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The auditor (${agent}) corrects its report. Nobody else edits it.`);
     if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}". Each auditor's audit is recorded from its own report.`);
+    if (read.round !== st.round) refuse(`Report ${opt.report} says it is of round ${read.round ?? '(none)'}, and "${stage.id}" is in round ${st.round}. Each round is audited afresh and gets its own report: its first heading ends with "round ${st.round}".`);
     const verdict = read.verdict;
     const counts = read.counts;
     for (const key of ['blocking', 'major', 'minor']) {
@@ -2244,8 +2587,8 @@ const commands = {
         const apart = extensionsProblems(ctx, { complete: true });
         if (apart.length) refuse(`The build cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
         if (agent === 'tester') {
-          const off = [...proofProblems(ctx, st.submitted_at, traceReport(ctx).must_prove), ...runProofProblems(ctx, st)];
-          if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe tester corrects it. Nobody else writes it.`);
+          const off = [...proofProblems(ctx, st.digest, traceReport(ctx).must_prove), ...runProofProblems(ctx, st.digest)];
+          if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe QA Engineer corrects it. Nobody else writes it.`);
         }
       }
     } else if (!counts.blocking && !counts.major) {
@@ -2341,6 +2684,7 @@ const commands = {
     }
     sealFiles(ctx.rootDir, ctx.solutionDir, stage.id);
     if (quoted) st.confirmed.message_turn = quoted.turn;
+    else st.confirmed.unchecked = true;
     let published = null;
     if (partOfStage(stage.id)) {
       if (st.system && st.system.publish) published = publishSystem(ctx, partOfStage(stage.id), opt.by);
@@ -2366,12 +2710,12 @@ const commands = {
     const page = writeReview(ctx, stage.id);
     if (page.error) console.log(page.error);
     const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by Startup when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: !adopting(ctx.state) && ctx.state.stages.build.status !== 'pending' });
-    console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' (Turn guard inactive: hooks are not running here.)' : ''}`);
+    console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' NOT CHECKED: no hook runs here and the user switched the check off for this project, so these words were recorded as given. Say so to the user.' : ''}`);
     if (committed) console.log(committed);
     if (stage.id === 'build') { const synced = syncRunFolder(ctx); if (synced) console.log(synced); }
     if (settled.length) console.log(`${settled.join('\n')}\nTell the user which phases did not run again and why, in plain words. They can ask for any of them to run all the same: reopen ${ctx.slug} <stage> --reason "..." --full`);
     if (lastStep) {
-      console.log(`${ctx.state.name || ctx.slug} is adopted. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the factory built: a change starts with start, reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the factory's standards (architecture/standards.md).`);
+      console.log(`${ctx.state.name || ctx.slug} is adopted. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the factory built: a change is asked for like any other (/startup:build), reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the factory's standards (architecture/standards.md).`);
       return;
     }
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
@@ -2406,6 +2750,7 @@ const commands = {
       console.log(`Change ${c.n}, started ${String(c.opened_at).slice(0, 10)} at "${c.root}"${c.closed_at ? `, finished ${String(c.closed_at).slice(0, 10)}` : ', still running'}`);
       for (const r of c.reasons) console.log(`  why: ${r.reason} (${r.by}, at ${r.stage})`);
       if (c.ids.length) console.log(`  what changed, by id: ${c.ids.join(', ')}`);
+      if ((c.reach || []).length) console.log(`  what depends on that in the spec, and was reached too: ${c.reach.join(', ')}`);
       if (c.wide.length) console.log(`  could not be tied to ids, so every later phase ran: ${c.wide.join('; ')}`);
       for (const x of c.steps) console.log(x.decision === 'carried' ? `  ${x.stage}: did not run again. ${x.evidence}` : x.decision === 'runs' ? `  ${x.stage}: ran again because ${x.why}` : `  ${x.stage}: reworked and confirmed${x.changed && x.changed.length ? ` (changed ${x.changed.join(', ')})` : ''}`);
     }
@@ -2468,7 +2813,7 @@ const commands = {
     const all = slugs.map((slug) => {
       try {
         const c = context(opt, slug);
-        return { slug, name: c.state.name, adopting: adopting(c.state), adopted: Boolean(c.state.adopted), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [] }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
+        return { slug, name: c.state.name, adopting: adopting(c.state), adopted: Boolean(c.state.adopted), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [], agreed: true, standing: null, tested: null }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
       } catch (e) {
         if (!(e instanceof Damaged)) throw e;
         return { slug, damaged: damagedMessage(ctx.rootDir, slug, e) };
@@ -2481,7 +2826,7 @@ const commands = {
       for (const r of s.stages) console.log(`  ${r.mark} ${r.phase}. ${`${r.title} (${r.id})`.padEnd(62)} ${r.label}`);
       console.log(`  Next: ${s.next.instruction.split('\n')[0]}`);
       if (s.change) console.log(`  Change ${s.change.n} is running${s.change.ids.length ? `: ${short(s.change.ids, 12)}` : ''} (see: changes ${s.slug})`);
-      if (s.editions.length > 1 || s.editions.some((e) => e.exported_release !== null)) for (const e of s.editions) console.log(`  Edition ${e.name || e.id}${e.for.length ? ` (for ${e.for.join(', ')})` : ''}: ${e.problems.length ? `needs correcting (${e.problems[0]})` : `${e.id === BASE ? 'the core alone' : e.extensions.length ? `extensions ${e.extensions.join(', ')}` : 'no extension'}${e.settings ? `; ${e.settings} setting(s) differ from the standard` : ''}`}; ${e.exported_release === null ? 'never exported' : e.behind ? `EXPORTED AT RELEASE ${e.exported_release}, the product is at release ${s.release}: its export misses what changed since` : `exported at release ${e.exported_release}, up to date`}`);
+      if (s.editions.length > 1 || s.editions.some((e) => e.exported_release !== null)) for (const e of s.editions) console.log(`  Edition ${e.name || e.id}${e.for.length ? ` (for ${e.for.join(', ')})` : ''}: ${e.problems.length ? `needs correcting (${e.problems[0]})` : `${e.id === BASE ? 'the core alone' : e.extensions.length ? `extensions ${e.extensions.join(', ')}` : 'no extension'}${e.settings ? `; ${e.settings} setting(s) differ from the standard` : ''}`}${e.standing ? `; ${e.standing.toUpperCase()} (edition ${s.slug} ${e.id} --by <name> --words "<their reply>")` : ''}${e.tested === false ? `; NOT TESTED SINCE IT OR THE PRODUCT CHANGED (prove ${s.slug})` : ''}; ${e.exported_release === null ? 'never exported' : e.behind ? `EXPORTED AT RELEASE ${e.exported_release}, the product is at release ${s.release}: its export misses what changed since` : `exported at release ${e.exported_release}, up to date`}`);
       if (s.questions.length) console.log(`  Open domain questions: ${s.questions.map((q) => q.id).join(', ')} (see: questions ${s.slug})`);
       if (pos[0]) { console.log('  Recent:'); for (const h of s.recent) console.log(`    ${h.at.slice(0, 16).replace('T', ' ')} ${h.event} ${h.stage} ${h.detail}`); }
     }
@@ -2489,32 +2834,9 @@ const commands = {
 
   system({ opt }) {
     const ctx = context(opt, null);
-    const latest = latestVersion(ctx.rootDir);
-    const index = readSystemIndex(ctx.rootDir);
-    const versions = publishedVersions(ctx.rootDir).map((n) => {
-      const e = index.versions.find((v) => v.version === n) || {};
-      return { version: n, kind: e.kind || '', solution: e.solution || '', summary: e.summary || '', changes: e.changes || [] };
-    });
-    const pins = solutions(ctx.rootDir).map((slug) => {
-      const dir = path.join(ctx.rootDir, slug);
-      const state = tryState(dir);
-      const kept = state && state.design_system_kept && state.design_system_kept.version === latest;
-      const parts = Object.fromEntries(PART_NAMES.map((part) => {
-        const lock = readPartLock(dir, part);
-        if (!lock) return [part, { version: null, status: 'not set yet' }];
-        if (lock.version > latest) return [part, { version: lock.version, status: `a draft, published when its ${part === 'rules' ? 'design direction' : 'visual design system stage'} is confirmed` }];
-        const cmp = comparePart(part, partDir(dir, part), versionDir(ctx.rootDir, latest, part));
-        return [part, { version: lock.version, status: cmp.kind === 'same' ? 'current' : cmp.kind === 'additive' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to take it or keep theirs` }];
-      }));
-      return { slug, ...parts };
-    });
-    const result = { folder: `${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}`, latest, versions, pins };
+    const { result, lines } = systemReport(ctx.rootDir);
     if (opt.json) { console.log(JSON.stringify(result, null, 2)); return; }
-    console.log(latest ? `Design system: latest published version is ${latest}, in ${result.folder}/v${latest}/ (rules/ and look/).` : 'Design system: nothing published yet. The first design direction builds version 1.');
-    for (const v of versions) console.log(`  version ${v.version}${v.kind ? ` (${v.kind})` : ''}${v.solution ? `, from ${v.solution}` : ''}${v.summary ? `: ${v.summary}` : ''}`);
-    const show = (p) => (p.version === null ? p.status : `version ${p.version} (${p.status})`);
-    for (const p of pins) console.log(`  ${p.slug}: rules ${show(p.rules)}; look ${show(p.look)}`);
-    console.log(`Each solution works on its own copy: the rules in <slug>/${SYSTEM_PARTS.rules.dir}/ (design direction), the look in <slug>/${SYSTEM_PARTS.look.dir}/ (visual design system). The orchestrator writes the pins and publishes a changed copy when the user confirms its stage.`);
+    lines.forEach((l) => console.log(l));
   },
 
   'keep-pin'({ pos, opt }) {
@@ -2673,8 +2995,7 @@ const commands = {
   // extensions also the core alone and the core with each extension alone.
   prove({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    if (!ctx.state || adopting(ctx.state)) refuse('Usage: prove <slug>, while its build is being worked on or audited.');
-    requireCurrent(ctx, 'build', 'be proven');
+    if (!ctx.state || adopting(ctx.state)) refuse('Usage: prove <slug>, while its build is being worked on or audited, or at any time after the user confirmed it.');
     prove(ctx);
   },
 
@@ -2735,7 +3056,7 @@ const commands = {
       if (opt.json) { console.log(JSON.stringify(result, null, 2)); return; }
       setupLines(ctx, setup).forEach((l) => console.log(l));
       console.log(`A copy of exactly this setup is in ${result.folder}/ (${copy.files} files${copy.leftOut.length ? `, without ${copy.leftOut.join(', ')}` : ''}). It is for trying only: nobody edits it, and it is made again each time${named ? '. This folder is remembered: it is brought up to date after every confirmed change to the product, and at every run' : ', and it is not saved to git'}.`);
-      console.log(result.tests ? (result.tests.ok ? 'Its tests pass in the copy.' : `Its tests FAIL in the copy: ${result.tests.line}`) : 'Its tests were not run.');
+      console.log(result.tests ? (result.tests.ok ? 'Its tests pass in the copy.' : `Its tests FAIL in the copy: ${result.tests.line}\n${COPY_HINT}`) : 'Its tests were not run.');
       console.log(`To try it, in that folder: ${result.tests ? '' : `${result.setup_command || '(no setup command in the build plan)'} , then `}${result.run_command || '(the build plan names no run_command: see the deployment guide)'}`);
       console.log(`Tell the user what they are trying, in these words: ${setup.label}.`);
       return;
@@ -2760,6 +3081,7 @@ const commands = {
     if (typeof opt.edition !== 'string' || !opt.edition.trim()) refuse(`An export is of one edition, exactly as it is recorded. Ask the user which: ${[BASE, ...listEditions(ctx.solutionDir)].join(', ')}. ${usage}`);
     const setup = readSetup(ctx, opt.edition.trim().toLowerCase());
     const how = typeof opt.to === 'string' && opt.to.trim() ? 'to' : null;
+    const standing = setup.edition === BASE || setup.problems.length ? null : editionStanding(ctx, setup.edition);
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
     const projectDir = path.dirname(ctx.rootDir);
     const repo = openRepo(ctx.rootDir);
@@ -2767,21 +3089,30 @@ const commands = {
     if (!how) {
       // Shown first, every time, so that the user sees exactly what leaves.
       setupLines(ctx, setup).forEach((l) => console.log(l));
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-export-show-'));
-      let copy;
-      try { copy = setup.problems.length ? null : copySetup(ctx, setup, tmp, null); } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-      if (copy) console.log(`  Files: ${copy.files}${copy.leftOut.length ? `, without the folders ${copy.leftOut.join(', ')}` : ', nothing left out'}. The factory's own folder (${ROOT_DIRNAME}/) is never part of an export.`);
+      const plan = loadBuildPlan(ctx.solutionDir) || {};
+      const holds = setup.problems.length ? null : productFiles(projectDir, ctx.rootDir, plan, setup.off);
+      if (holds && holds.secrets.length) console.log(`  NOT EXPORTABLE: ${holds.secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret, and an export would carry ${holds.secrets.length > 1 ? 'them' : 'it'} out of the project:\n${secretLines(holds.secrets).map((l) => `    ${l}`).join('\n')}\n  ${SECRET_HELP}`);
+      if (holds) {
+        const list = [...new Set([...holds.files, ...['settings_path', 'messages_path'].map((k) => (typeof plan[k] === 'string' ? plan[k].trim() : '')).filter(Boolean)])].sort();
+        console.log(`  ${COPY_HOLDS} Nothing else in the project leaves it: not the factory's own folder (${ROOT_DIRNAME}/), not another product, not a tool's settings.`);
+        console.log(`  Files: ${list.length}${holds.leftOut.length ? `, without the folders ${holds.leftOut.join(', ')}` : ''}. Every one of them:`);
+        for (const rel of list.slice(0, EXPORT_LIST_MAX)) console.log(`    ${rel}`);
+        if (list.length > EXPORT_LIST_MAX) { const by = new Map(); for (const rel of list.slice(EXPORT_LIST_MAX)) { const top = rel.split('/').slice(0, 2).join('/'); by.set(top, (by.get(top) || 0) + 1); } console.log(`    and ${list.length - EXPORT_LIST_MAX} more: ${[...by].map(([dir, n]) => `${n} under ${dir}`).join(', ')}`); }
+        for (const d of holds.declared) console.log(`  Looks like a secret and is exported all the same, by the build plan: ${d.rel} (${d.why}). The reason given: ${d.reason}`);
+      }
       const last = lastExports(ctx).get(setup.edition);
       console.log(`  Release ${ctx.state.releases || 0} of the product${last ? `; this edition was last exported at release ${last.release} on ${String(last.at).slice(0, 10)} (to the ${last.how} ${last.target})` : '; this edition has not been exported before'}.`);
       console.log('  What an export never holds: the factory\'s folder (notes, reports, the other editions, their names), local settings files such as .env, logs, databases, the folders of extensions this edition does not include, and the history of this repository.');
+      if (standing) console.log(`  NOT EXPORTABLE YET: this edition is ${standing}. Show them what it holds (above), and record their decision: edition ${ctx.slug} ${setup.edition} --by <name> --words "<their reply>"`);
       console.log(`  From: ${commit ? `commit ${commit}` : 'the files as they are (no git repository)'}${open ? `. NOT EXPORTABLE YET: ${phaseName(open.id)} is not confirmed, and only a product whose phases are all confirmed is exported` : ', every phase confirmed'}.`);
       ctx.state.export_shown = { digest: setup.digest, turn: readTurn(ctx.rootDir), at: now() };
       saveState(ctx.solutionDir, ctx.state);
-      console.log(`Show the user exactly this, in plain words, ask whether to export it and where to: a repository or a folder they added to the project and name. End your turn. Then: export ${ctx.slug} --edition ${setup.edition} --to <that folder, or the repository's address> --by <name> --words "<their reply>"`);
+      console.log(`Show the user exactly this, in plain words, with the list of files (whole when it is short, by folder with the count when it is long, and whole whenever they ask), ask whether to export it and where to: a repository or a folder they added to the project and name. End your turn. Then: export ${ctx.slug} --edition ${setup.edition} --to <that folder, or the repository's address> --by <name> --words "<their reply>"`);
       return;
     }
     if (setup.problems.length) refuse(`This edition cannot be exported as it stands:\n- ${setup.problems.join('\n- ')}`);
     if (open) refuse(`${phaseName(open.id)} (stage "${open.id}") is not confirmed. Only a product whose phases are all confirmed is exported: what leaves the project is what the user confirmed.`);
+    if (standing) refuse(`Edition "${setup.edition}" is ${standing}. What a client gets is the user's decision: show them what the edition holds and record it with: edition ${ctx.slug} ${setup.edition} --by <name> --words "<their reply>"`);
     const shown = ctx.state.export_shown;
     if (!shown || shown.digest !== setup.digest) refuse(`The user has not been shown this edition yet${shown ? ' (another one was shown, or it changed since)' : ''}. Run: export ${ctx.slug} --edition ${setup.edition} , show them what it prints, and ask.`);
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Exporting is the user\'s decision: --by <name> --words "<their reply>".');
@@ -2796,7 +3127,7 @@ const commands = {
       const tested = path.join(tmp, 'tested');
       const copy = copySetup(ctx, setup, tested, null);
       const r = runProduct(tested, copy.plan.setup_command, copy.plan.test_command);
-      if (!r.ok) refuse(`The tests fail in a copy of exactly this edition, so it is not exported: ${runLine(r)}`);
+      if (!r.ok) refuse(`The tests fail in a copy of exactly this edition, so it is not exported: ${runLine(r)}\n${COPY_HINT}`);
       // What leaves is a fresh copy: nothing a test run left behind goes with it.
       const clean = path.join(tmp, 'clean');
       copySetup(ctx, setup, clean, marker);
@@ -2815,6 +3146,107 @@ const commands = {
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, 'export recorded');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  },
+
+  // An edition as its file stands now, on the user's word.
+  edition({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    const id = String(pos[1] || '').toLowerCase();
+    if (!ctx.state || !id) refuse('Usage: edition <slug> <name> --by NAME --words "their reply"   (records the edition as its file stands, on the user\'s word)');
+    if (id === BASE) refuse(`"${BASE_NAME}" is the core alone, in every product. It has no file and nothing to decide.`);
+    const r = readEdition(ctx.solutionDir, id, loadSpec(ctx.solutionDir));
+    if (r.problems.length) refuse(`Edition "${id}" cannot be recorded as it stands:\n- ${r.problems.join('\n- ')}`);
+    if (editionAgreed(ctx, id)) { console.log(`Edition "${r.edition.name}" is already recorded as it stands, on ${ctx.state.editions[id].by}'s word.`); return; }
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('What an edition holds is the user\'s decision: --by <name> --words "<their reply>" (or --message <number>).');
+    requireHooks(ctx);
+    const quoted = requireUserWords(ctx, opt.words, null, 'decide what this edition holds');
+    ctx.state.editions = { ...(ctx.state.editions || {}), [id]: { digest: editionDigest(ctx.solutionDir, id), by: opt.by, words: opt.words.trim(), at: now(), ...(quoted ? { message_turn: quoted.turn } : { unchecked: true }) } };
+    log(ctx.state, 'edition', 'build', `${opt.by}: "${opt.words.trim().slice(0, 300)}" (${id}: ${r.edition.extensions.join(', ') || 'no extension'}; ${Object.keys(r.edition.settings).length} setting(s) of its own)`);
+    saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, `edition ${id} recorded on the user's word`);
+    const build = ctx.state.stages.build;
+    const built = build && build.status === 'confirmed' && stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, stageIndex('build')).valid;
+    console.log(`Edition "${r.edition.name}" is recorded as it stands: ${r.edition.extensions.length ? `extensions ${r.edition.extensions.join(', ')}` : 'no extension'}, ${Object.keys(r.edition.settings).length} setting(s) of its own. ${built ? `It has not been tested yet. Run now: prove ${ctx.slug}` : 'It is tested with the build: the orchestrator runs every edition in a copy of its own before the build can be confirmed.'}`);
+  },
+
+  // The user's latest messages, with the numbers a decision can be given by.
+  messages({ opt }) {
+    const ctx = context(opt, null);
+    const trusted = trustedMessages(ctx.rootDir);
+    if (trusted === null) { console.log('No message of the user is on record in this workspace: the hooks have not run here.'); return; }
+    if (trusted.problem) { console.log('The record of the user\'s messages was signed on another machine and cannot be checked here. Their next message starts a record that can.'); return; }
+    const n = Math.max(1, Math.min(50, parseInt(opt.last || '', 10) || 8));
+    const list = trusted.messages.slice(-n);
+    if (opt.json) { console.log(JSON.stringify(list.map((m) => ({ message: m.turn, at: m.at, text: m.text })), null, 2)); return; }
+    if (!list.length) { console.log('No message of the user is on record yet.'); return; }
+    for (const m of list) console.log(`message ${m.turn}, ${String(m.at).slice(0, 16).replace('T', ' ')} UTC${m.arrived ? ' (passed on to this session later)' : ''}: ${m.text.trim().replace(/\s+/g, ' ').slice(0, 400)}${m.text.trim().length > 400 ? '…' : ''}`);
+    console.log('A decision of theirs is recorded by quoting it (--words "...") or by its number (--message <n>).');
+  },
+
+  // The user has one of their messages taken out of what the project keeps.
+  strike({ pos, opt }) {
+    const ctx = context(opt, null);
+    const n = Number(pos[0]);
+    if (!Number.isInteger(n) || n < 1) refuse('Usage: strike <the number of the message> --by NAME --words "their request"   (see the numbers with: messages)');
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a message out is the user\'s decision: --by <name> --words "<their request>" (or --message <number>).');
+    requireHooks(ctx);
+    requireUserWords(ctx, opt.words, null, 'ask for this');
+    const dir = path.join(ctx.rootDir, WORDS_DIRNAME);
+    const heading = new RegExp(`^## [^\\n]*\\bmessage ${n}[ \\t]*$`, 'm');
+    let done = null;
+    for (const file of listFiles(dir)) {
+      const text = fs.readFileSync(file, 'utf8');
+      const at = text.search(heading);
+      if (at < 0) continue;
+      const bodyStart = text.indexOf('\n', at) + 1;
+      const next = text.slice(bodyStart).search(/^## /m);
+      const end = next < 0 ? text.length : bodyStart + next;
+      fs.writeFileSync(file, `${text.slice(0, bodyStart)}\n(Taken out on ${now().slice(0, 10)} at the user's request.)\n${next < 0 ? '' : '\n'}${text.slice(end)}`);
+      done = file;
+      break;
+    }
+    // The signed record keeps the number and the time, without the words.
+    const record = path.join(ctx.rootDir, MESSAGES_FILE);
+    const list = readMessages(ctx.rootDir);
+    if (list && list.some((m) => m.turn === n)) { writeFileAtomic(record, JSON.stringify(list.map((m) => (m.turn === n ? { turn: m.turn, at: m.at, text: '', struck: true } : m)), null, 2)); done = done || record; }
+    if (!done) refuse(`No message ${n} is kept in ${ROOT_DIRNAME}/${WORDS_DIRNAME}/. See the numbers with: messages`);
+    console.log(`Message ${n} is taken out of ${ROOT_DIRNAME}/${WORDS_DIRNAME}/ and of the record. Tell the user two things plainly: a confirmation that quoted it stands, with the words it quoted; and the earlier saves in the repository's history still hold the message, because the factory never rewrites history. Removing it from the history is a step for whoever administers the repository.`);
+    const repo = openRepo(ctx.rootDir);
+    if (repo && !switchedOff('STARTUP_COMMIT')) {
+      const rel = repo.rel(dir);
+      if (repo.git(['add', '-A', '--', rel]).status === 0) { const saved = commitAndPush(ctx.rootDir, repo, [rel], `A message taken out at the user's request (message ${n})`, 'Removed by Startup at the user\'s word.'); if (saved.line) console.log(saved.line); }
+    }
+  },
+
+  // The check of the user's words against their messages, for this project.
+  unchecked({ pos, opt }) {
+    const ctx = context(opt, null);
+    const now_ = readWorkspace(ctx.rootDir);
+    if (!pos[0]) { console.log(now_.unchecked ? `The check is switched OFF for this project since ${String(now_.unchecked.at).slice(0, 10)}: where no hook runs, the user's words are recorded as given and marked "not checked". To switch it on again: unchecked off` : 'The check is on: nothing is recorded in the user\'s name unless it is in a message of theirs.'); return; }
+    if (pos[0] !== 'on' && pos[0] !== 'off') refuse('Usage: unchecked [on|off]. "on" lets the factory record the user\'s words without checking them, where no hook runs. Only the user decides that.');
+    if (pos[0] === 'off') { delete now_.unchecked; writeJson(path.join(ctx.rootDir, WORKSPACE_FILE), now_); console.log('The check is on again: nothing is recorded in the user\'s name unless it is in a message of theirs.'); return; }
+    if (readTurn(ctx.rootDir) !== null || readMessages(ctx.rootDir) !== null) refuse('The hooks run in this workspace, so the user\'s words are checked and the check cannot be switched off. If a command was refused, read why: their next message usually settles it.');
+    writeJson(path.join(ctx.rootDir, WORKSPACE_FILE), { ...now_, unchecked: { at: now(), note: typeof opt.note === 'string' ? opt.note : '' } });
+    console.log('The check is switched OFF for this project. No hook runs here, so from now on the factory records what it is given as the user\'s words without checking it, and marks every such confirmation "not checked", in the status and on the review pages. This is the user\'s decision alone: if they did not ask for it in their own words, switch it on again now (unchecked off) and tell them.');
+  },
+
+  // The user says that a state file changed outside the orchestrator is right.
+  'accept-state'({ pos, opt }) {
+    const rootDir = workspaceRoot(opt);
+    const slug = pos[0];
+    if (!rootDir || !slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse('Usage: accept-state <slug> --by NAME --words "their reply"');
+    wordsByNumber(rootDir, opt);
+    const solutionDir = path.join(rootDir, slug);
+    const state = loadState(solutionDir, { verify: false });
+    if (!state) refuse(`No solution "${slug}" in ${rootDir}.`);
+    if (!Array.isArray(state.accepted_words)) state.accepted_words = [];
+    const ctx = { rootDir, solutionDir, state, slug };
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a state file that something else changed is the user\'s decision: --by <name> --words "<their reply>" (or --message <number>).');
+    requireHooks(ctx);
+    requireUserWords(ctx, opt.words, null, 'decide this');
+    log(state, 'state-accepted', idsOf(state)[0], `${opt.by}: "${opt.words.trim().slice(0, 300)}"`);
+    saveState(solutionDir, state);
+    console.log(`The state file of ${slug} is taken as it stands, on ${opt.by}'s word, and signed again. Run: status ${slug}`);
   },
 
   generate({ pos, opt }) {
@@ -2932,7 +3364,16 @@ const commands = {
     const ctx = context(opt, null);
     const repo = openRepo(ctx.rootDir);
     if (!repo) { console.log('This project is not a git repository, so there is nothing to bring in. The work is in this folder only.'); return; }
+    const before = String(repo.git(['rev-parse', '-q', '--verify', 'HEAD']).stdout || '').trim();
     const result = syncWork(ctx.rootDir, repo);
+    // A state file that newer saves from the product's branch brought in is
+    // another session's: it is taken as git holds it and signed here again.
+    const after = String(repo.git(['rev-parse', '-q', '--verify', 'HEAD']).stdout || '').trim();
+    if (before && after && before !== after) for (const slug of solutions(ctx.rootDir)) {
+      const rel = repo.rel(path.join(ctx.rootDir, slug, 'state.json'));
+      const clean = !String(repo.git(['status', '--porcelain', '--', rel]).stdout || '').trim();
+      if (clean && repo.git(['diff', '--quiet', before, after, '--', rel]).status !== 0) forgetStateSignature(path.join(ctx.rootDir, slug));
+    }
     console.log(result.line);
     if (!result.ok) { process.exitCode = 1; return; }
     const own = currentBranch(repo);
@@ -2975,7 +3416,7 @@ function stageRows(ctx) {
     const v = stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, i);
     let mark = ' ';
     let label = st.status.replace('_', ' ');
-    if (v.valid) { mark = 'x'; label = `${st.confirmed.as_found ? 'recorded as found, ' : ''}confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}${st.confirmed.carried ? `, kept through change ${st.confirmed.carried.change}` : ''}`; }
+    if (v.valid) { mark = 'x'; label = `${st.confirmed.as_found ? 'recorded as found, ' : ''}confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}${st.confirmed.unchecked ? ' (not checked against their messages)' : ''}${st.confirmed.carried ? `, kept through change ${st.confirmed.carried.change}` : ''}`; }
     else if (st.status === 'confirmed') { mark = '!'; label = v.reason === 'drift' ? 'changed after confirmation' : v.reason === 'system-changed' ? 'a newer design system changes what this was designed against: take it or keep this version' : 'must run again: upstream changed'; }
     else if (st.status === 'stale') { mark = '~'; label = st.previous && ctx.state.change && !ctx.state.change.wide.length ? 'waits for the change before it: runs again only if the change touches it' : 'must run again: upstream changed'; }
     else if (st.status === 'ready') { mark = '?'; label = stage.auditors.length ? 'audits passed, waiting for the user' : 'checked by the orchestrator, waiting for the user'; }
@@ -3022,14 +3463,15 @@ function nextStep(ctx, open, stage, st, base) {
     if (board && board.current) return sprintStep(ctx, board, base, release);
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
-    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once.${needsRunProof(ctx) ? ` After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself; the QA Engineer's pass is recorded only with that run).` : ''} If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
+    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself in a clean copy; the QA Engineer's pass is recorded only with that run). If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
     return { ...base, action: 'work', instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${failure}${reopened}${runsBecause(ctx, stage.id)}${adoptNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
   }
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
     const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
-    const proof = build && needsRunProof(ctx) && runProofProblems(ctx, st).length ? `First run: prove ${ctx.slug} (the orchestrator runs the tests itself). ` : '';
-    return { ...base, action: 'audit', waiting, carried, instruction: `${proof}Dispatch a fresh auditor for each of: ${whoAll(waiting)}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
+    const proof = build && runProofProblems(ctx, st.digest).length ? `First run: prove ${ctx.slug} (the orchestrator runs the tests itself, in a clean copy; when it says MORE TO RUN, run it again). ` : '';
+    const brief = briefRel(stage.id, st.round);
+    return { ...base, action: 'audit', waiting, carried, hand_in: handInMark(st.digest), brief, instruction: `${proof}Dispatch a fresh auditor for each of: ${whoAll(waiting)}. Give each the round (${st.round}), the fingerprint of this hand-in (${handInMark(st.digest)}) and the orchestrator's brief, ${brief}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
   }
   const waitingOn = openQuestions(ctx.state);
   if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) wait for the user.${questionsNote(ctx)}` };
@@ -3056,7 +3498,7 @@ function sprintStep(ctx, board, base, release) {
   const sprint = { id: row.id, n: row.n, total: board.total, name: row.name, covers: row.covers, status: row.status, round: row.status === 'checking' ? row.round : row.round + 1 };
   if (row.status === 'checking') {
     const waiting = SPRINT_CHECKERS.filter((a) => !row.checks.some((c) => c.agent === a));
-    return { ...base, action: 'sprint-check', sprint, waiting, instruction: `${sprintLabel(board, row)} is built and waits for its check. Dispatch a fresh checker for each of: ${whoAll(waiting)}. Tell each the slice (${row.id}) and its round (${row.round}): they check this slice, and that the slices before it still work. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${row.round}.md${release}` };
+    return { ...base, action: 'sprint-check', sprint, waiting, hand_in: handInMark(row.digest), brief: briefRel('build', row.round, row.id), instruction: `${sprintLabel(board, row)} is built and waits for its check. Dispatch a fresh checker for each of: ${whoAll(waiting)}. Tell each the slice (${row.id}), its round (${row.round}), the fingerprint of this hand-in (${handInMark(row.digest)}) and the orchestrator's brief (${briefRel('build', row.round, row.id)}): they check this slice, and that the slices before it still work. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${row.round}.md${release}` };
   }
   const failure = row.last_failure && row.last_failure.round === row.round ? ` This slice failed its check: give it the reports and have it answer every finding before anything else: ${row.last_failure.reports.join(', ')}.` : '';
   return { ...base, action: 'sprint-build', sprint, instruction: `${sprintLabel(board, row)}, round ${sprint.round}. Dispatch the ${who('builder')} for this slice only: everything in its covers list (${row.covers.join(', ') || 'see the build plan'}) and nothing else.${row.done_when ? ` Done when: ${row.done_when.replace(/[.\s]+$/, '')}.` : ''}${failure} It saves its sprint report as ${sprintDir(row.id)}/builder-r${sprint.round}.md.${release}\nWhen it reports done, run: sprint ${ctx.slug} submit` };
@@ -3077,6 +3519,10 @@ function earlierScreensNote(ctx, stageId) {
 const ALWAYS_REAUDIT = new Set(['domain-guardian', 'tester']);
 
 function damagedMessage(rootDir, slug, e) {
+  if (e instanceof Tampered) {
+    const file = String(e.message).split(' was changed by')[0];
+    return `The state file of ${slug || 'this solution'} was changed by something other than the orchestrator (${file}): its signature does not hold. Nothing goes on from a state nobody can vouch for. Tell the user. To put it back as the last save holds it: git checkout -- <that file> in the project (a state file the orchestrator wrote on this machine is taken again). If newer work was pulled in by hand, run: sync. If the user says the file is right as it stands: accept-state ${slug || '<slug>'} --by <name> --words "<their reply>". Its files stay closed until then, and the other solutions are not affected.`;
+  }
   const file = String(e.message).split(' cannot be read')[0].split(' is not a factory')[0];
   const bak = `${file}.bak`;
   return `The state file of ${slug || 'this solution'} is damaged: ${e.message}. ${exists(bak) ? `A copy from just before the last change is beside it: copy ${bak} over ${file} with a shell command, then run status.` : 'No earlier copy is beside it. Put it back from version control.'} Tell the user. Its files stay closed until then, and the other solutions are not affected.`;
@@ -3163,6 +3609,13 @@ const HELP = `startup orchestrator
   audit <slug> <stage> --agent A --report reports/F
         (verdict, target and counts are read from the report)
   confirm <slug> <stage> --by NAME --words "their reply, quoted word for word"
+        (everywhere --words is asked for, --message N takes the user's message of that number instead: see "messages")
+  messages [--last N] [--json]       what the user wrote, by number, as it was recorded
+  strike <n> --by NAME --words "their reply"
+                                     the user takes one of their recorded messages back: its text is removed from the record
+  unchecked [on|off]                 only where the hooks cannot run: the user's words are recorded without being checked, and every confirmation says so
+  accept-state <slug> --by NAME --words "their reply"
+                                     a state file changed outside the orchestrator is taken as it stands, on the user's word
   reopen <slug> <stage> --reason "..." [--kind core|setting|extension|usability|defect] [--by NAME --words "their words"] [--full]
                                      change a confirmed stage; a later stage runs again only if the change touches it (--full: all of them)
   changes <slug> [--json]            every change: what changed by id, which phases ran again and why, which kept their confirmation and on what evidence
@@ -3172,7 +3625,11 @@ const HELP = `startup orchestrator
   export <slug> --edition NAME       show exactly what the edition holds, before the user is asked
   export <slug> --edition NAME --to FOLDER-OR-ADDRESS --by NAME --words "their reply"
                                      the source code of the edition as recorded, in a repository or a folder of its own; one that holds an older release of it is updated
-  prove <slug>                       the orchestrator runs the tests itself: the whole product, the core alone, each extension with what it needs, every edition
+  edition <slug> <name> --by NAME --words "their reply"
+                                     the user agrees to what an edition holds, as it is written now; asked again when it changes
+  prove <slug>                       the orchestrator runs the tests itself, in a clean copy that holds only what an export would hold:
+                                     the whole product, the core alone, each extension with what it needs, every edition. At any time
+                                     once the build is handed in; after "MORE TO RUN" it is run again and goes on where it stopped
   adopt <slug> --name "Name"         record an existing product as found, in five steps that change no file of it
   adopt <slug> undo --by NAME --words "their reply"
                                      take an adoption away again, with everything it added

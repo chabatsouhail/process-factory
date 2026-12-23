@@ -4,6 +4,9 @@
 // none of those ids, and whose own files did not change, is carried without
 // running again. A change that cannot be tied to an id is "wide": it reaches
 // everything after it. Nothing here guesses: when in doubt, the change is wide.
+// The code of the build is read differently ("byFile"): a line of code often
+// names no id, so a passage without one counts for every id its file names,
+// and a file that names none changes nothing another phase was made from.
 // No dependencies beyond Node itself.
 
 export const ID_PATTERN = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
@@ -120,7 +123,7 @@ function textChange(oldText, newText, markdown) {
 
 // What changed between two sets of files, each a Map of relative path -> Buffer.
 // Returns { ids, wide: [reasons], files: { added, changed, removed } }.
-export function changeBetween(before, after) {
+export function changeBetween(before, after, { byFile = false } = {}) {
   const ids = new Set();
   const wide = [];
   const files = { added: [], changed: [], removed: [] };
@@ -138,7 +141,8 @@ export function changeBetween(before, after) {
       result = /\.json$/i.test(rel) ? jsonChange(oldText, newText) : textChange(oldText, newText, /\.(md|markdown)$/i.test(rel));
     }
     for (const id of result.ids) ids.add(id);
-    if (result.wide) wide.push(`${rel}: ${result.wide}`);
+    if (result.wide && byFile) { if (!isBinary(a) && !isBinary(b)) for (const id of idsIn(`${a === null ? '' : a.toString('utf8')}\n${b === null ? '' : b.toString('utf8')}`)) ids.add(id); }
+    else if (result.wide) wide.push(`${rel}: ${result.wide}`);
   }
   return { ids: [...ids].sort(), wide, files };
 }

@@ -15,11 +15,21 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 
 // Every file of the product: the project's files outside the factory
 // workspace, without what tools and runs leave behind.
+// A folder named vendor, dist, build or coverage is left out at the top of
+// the project, where tools put their output. Deeper down the name is also an
+// ordinary word (a module for insurance coverage, a build of a product): it
+// is part of the product there, unless the project's git repository does not
+// hold it, which is how a tool's output inside a package is told apart.
+const OUTPUT_NAMES = new Set(['vendor', 'dist', 'build', 'coverage']);
 export function productFiles(projectDir, rootDir) {
   const out = new Map();
-  for (const file of listFiles(projectDir)) {
+  const r = spawnSync('git', ['ls-files', '-z', '--cached'], { cwd: projectDir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const tracked = r.status === 0 ? new Set(r.stdout.split('\0').filter(Boolean)) : null;
+  for (const file of listFiles(projectDir, { topOnly: true })) {
     if (isInside(rootDir, file) || isRuntimeFile(file)) continue;
-    out.set(slash(path.relative(projectDir, file)), file);
+    const rel = slash(path.relative(projectDir, file));
+    if (tracked && !tracked.has(rel) && rel.split('/').slice(1, -1).some((seg) => OUTPUT_NAMES.has(seg))) continue;
+    out.set(rel, file);
   }
   return out;
 }

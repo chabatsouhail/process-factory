@@ -18,14 +18,17 @@ If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` insid
 ## Steps
 
 1. **Ask which edition**, unless the user named it. `Base` is the core alone with the standard settings. An export is always of an edition as recorded, never of a trial setup from `/startup:run`: a new combination is saved as an edition through `/startup:build` first.
-2. **Show it first:** `export <slug> --edition <name>`. The orchestrator prints what the edition holds, the extensions and folders left out, the settings, the release of the product, when and where this edition was last exported, and whether every phase is confirmed.
-3. **Tell the user exactly that, in plain words, and ask two things:** whether to export it, and where to. The destination is a repository or a folder that they added to this project and name. End your turn.
+2. **Show it first:** `export <slug> --edition <name>`. The orchestrator prints what the edition holds, the extensions and folders left out, the settings, the release of the product, when and where this edition was last exported, whether every phase is confirmed, and **every file the export will hold**, by name (by folder, with counts, above 400 files). It also prints any file it would refuse as a secret, and any file the build plan declares not to be one, with the reason. A line that starts with NOT EXPORTABLE says what must happen first.
+3. **Tell the user exactly that, in plain words, and ask two things:** whether to export it, and where to. Give them the list of files, or the folders with their counts when it is long, and name every file declared not to be a secret: what leaves is their decision. The destination is a repository or a folder that they added to this project and name. End your turn.
 4. **With their reply**, run the second command with their words verbatim. `--to` is the folder of that repository or folder as it appears in this session, or a repository's address.
 5. **Tell them what the orchestrator answered**, in its words: first export, updated from which release, already up to date, pushed or not pushed, or why it was refused.
 
 ## What the orchestrator does
 
 - It exports only a product whose phases are all confirmed, and only after the tests pass in a copy of exactly that edition.
+- It exports only an edition the user agreed to in their own words, as it is written now (`edition <slug> <name> --by --words`, through `/startup:build`). Base needs no agreement: it is the core alone.
+- **Only the product leaves.** An export holds the code folders, the test folders and the single files the build plan names under `project_files`, and nothing else from the project: not another solution, not a document or a script that lies beside the code, not a file nobody named.
+- **It refuses a secret.** A file that looks like a private key, a key store, a credentials file or a text with a token in it stops the export, with its name. The fix is in the product, through `/startup:build`: the secret moves into the local settings. It is never to export anyway.
 - A repository and a folder follow the same rules. In a repository the export is one new commit on top, pushed when the repository has a remote; nothing is ever forced.
 - What the destination holds decides what happens:
 

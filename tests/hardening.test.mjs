@@ -289,9 +289,12 @@ test('the build: proof of the tests, what the lock covers, and the release it re
   ws.must('submit', 'demo', 'build');
   ws.write('demo/reports/build/tester-r1.md', REPORT('build', 'tester'));
   const tester = () => ws.run('audit', 'demo', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r1.md');
-  const old = new Date(Date.now() - 60000);
-  fs.utimesSync(path.join(ws.root, 'demo/reports/build/proof.json'), old, old);
-  assert.match(tester().out, /proof\.json is older than this submission/);
+  // The orchestrator runs the tests itself, of every product, with or without extensions.
+  assert.match(tester().out, /run-proof\.json is missing\. Run: prove demo/);
+  assert.match(ws.must('prove', 'demo'), /PASSED: the whole product/);
+  // A proof says which hand-in it proves: one of another hand-in proves nothing here.
+  writeProof(ws, 'demo', prove, { hand_in: '0123456789ab' });
+  assert.match(tester().out, /proof\.json does not prove this hand-in\. It says "hand_in": "0123456789ab"/);
   writeProof(ws, 'demo', prove);
   assert.ok(tester().ok);
   for (const a of ['code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
@@ -418,6 +421,7 @@ test('the build commit holds the locked files and never a local settings file', 
   passSprints(ws, 'demo');
   ws.must('submit', 'demo', 'build');
   writeProof(ws, 'demo', prove);
+  ws.must('prove', 'demo');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'build', a);
   ws.say('Yes, confirmed.');
   const out = ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');

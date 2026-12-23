@@ -29,7 +29,7 @@ Design findings follow the same scale. A brand fact nobody stated, or a refusal 
 - **fail**: at least one blocking or major finding that the maker of this stage can fix inside this stage.
 - **upstream**: at least one finding whose cause is in an earlier, confirmed stage. Name the earliest stage that must change. The orchestrator reopens it and every stage from there runs again. Use this whenever the honest fix is upstream. Never ask a maker to paper over an upstream fault downstream.
 
-The orchestrator reads your verdict, its target and your counts from your report, not from whoever records the audit. It refuses a report without the "Verdict:" and "Findings:" lines below, a report whose counts differ from the findings it lists, a report that does not name you in its first heading, a pass that carries blocking or major findings, a report older than the submission, and a build pass while any system rule, transition or exception is missing from code or tests.
+The orchestrator reads your verdict, its target and your counts from your report, not from whoever records the audit. It refuses a report without the "Verdict:" and "Findings:" lines below, a report whose counts differ from the findings it lists, a report that does not name you in its first heading, a pass that carries blocking or major findings, a report whose first heading does not say "round <n>" with the round at hand, and a build pass while any system rule, transition or exception is missing from code or tests.
 
 ## A sprint of the build
 

@@ -11,7 +11,8 @@ export const TURN_FILE = '.turn';
 // confirmation must quote one of these.
 export const MESSAGES_FILE = '.messages.json';
 export const MESSAGES_KEPT = 500;
-export const MESSAGE_MAX_CHARS = 4000;
+// A message is kept whole up to this length, so that a note that quotes it can be checked against it.
+export const MESSAGE_MAX_CHARS = 40000;
 // One orchestrator command at a time changes a workspace.
 export const LOCK_FILE = '.lock';
 // What the user confirmed, kept per stage: a list of its files with their
@@ -300,6 +301,51 @@ export function isRuntimeFile(file) {
   if (/^\.env(\..+)?$/i.test(name)) return !/\.(example|sample|dist|template)$/i.test(name);
   return /\.(log|pid|db|sqlite3?)$/i.test(name) || /\.(db|sqlite3?)-(journal|wal|shm)$/i.test(name);
 }
+// ---------- secrets ----------
+// A file that looks like a key, a token or a password store never belongs in
+// a product's code: it would be committed, copied and exported with it. A
+// file is judged by its name, then by what it holds. Returns the reason, or
+// null. The build plan may list a file that only looks like one (a public
+// test fixture) under "not_secrets", with the reason, which the user sees.
+const SECRET_NAMES = [
+  [/^id_(rsa|dsa|ecdsa|ed25519)$/i, 'a private SSH key by its name'],
+  [/\.(key|p12|pfx|jks|keystore|ppk)$/i, 'a key store by its name'],
+  [/^\.(netrc|pgpass|htpasswd)$/i, 'a password file by its name'],
+  [/^(credentials|secrets?|service[-_]?account[\w.-]*)\.(json|ya?ml|toml|ini|txt)$/i, 'a credentials file by its name'],
+];
+const SECRET_CONTENT = [
+  [/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/, 'a private key'],
+  [/_authToken\s*=\s*[^\s$]/, 'a registry token'],
+  [/^\s*(?:_auth|_password)\s*=\s*\S/m, 'a registry password'],
+  [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS access key'],
+  [/\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b/, 'a GitHub token'],
+  [/\bxox[abprs]-[A-Za-z0-9-]{20,}\b/, 'a Slack token'],
+  [/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/, 'an API key'],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, 'a Google API key'],
+  [/"private_key"\s*:\s*"[^"]{40,}/, 'a service account key'],
+];
+const SECRET_SCAN_BYTES = 512 * 1024;
+export function secretReason(file) {
+  const name = path.basename(file);
+  for (const [pattern, why] of SECRET_NAMES) if (pattern.test(name)) return why;
+  let head;
+  try {
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(SECRET_SCAN_BYTES);
+    const n = fs.readSync(fd, buf, 0, SECRET_SCAN_BYTES, 0);
+    fs.closeSync(fd);
+    head = buf.subarray(0, n).toString('latin1');
+  } catch { return null; }
+  for (const [pattern, why] of SECRET_CONTENT) if (pattern.test(head)) return `it holds ${why}`;
+  return null;
+}
+// The files of a build plan's "not_secrets", as absolute paths with their reasons.
+export function declaredNotSecret(projectDir, plan) {
+  const out = new Map();
+  for (const x of Array.isArray(plan && plan.not_secrets) ? plan.not_secrets : []) if (x && typeof x.path === 'string' && x.path.trim()) out.set(path.resolve(projectDir, x.path.trim()), String(x.reason || '').trim());
+  return out;
+}
+
 export function outsideBuildLock(art, file) {
   return inIgnored(art, file) || inSpecTests(art, file) || isRuntimeFile(file);
 }
@@ -326,6 +372,14 @@ export function writeJson(file, data) {
 
 // Only one orchestrator command at a time changes a workspace. Returns the
 // function that gives the lock back, or null when it stayed taken too long.
+const LOCK_MAX_AGE_MS = 4 * 60 * 60 * 1000;
+function lockHolderAlive(file) {
+  let pid;
+  try { pid = parseInt(fs.readFileSync(file, 'utf8'), 10); } catch { return false; }
+  if (!Number.isInteger(pid) || pid <= 0) return Date.now() - fs.statSync(file).mtimeMs < 5000; // being written this moment
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
 export function acquireLock(rootDir, waitMs = 240000) {
   const file = path.join(rootDir, LOCK_FILE);
   const until = Date.now() + waitMs;
@@ -338,9 +392,11 @@ export function acquireLock(rootDir, waitMs = 240000) {
       return () => { try { fs.rmSync(file, { force: true }); } catch { /* already gone */ } };
     } catch (e) {
       if (e.code !== 'EEXIST') return () => {}; // a folder that cannot be written: nothing to protect
-      // A command that died left its lock behind. A command that saves to a
-      // slow remote can hold it for minutes, so only an old lock is taken over.
-      try { if (Date.now() - fs.statSync(file).mtimeMs > 600000) fs.rmSync(file, { force: true }); } catch { /* gone meanwhile */ }
+      // A command that died left its lock behind. A command that runs a
+      // product's tests can hold it for a long time, so the lock is taken over
+      // only when the command that wrote it is no longer running, or when
+      // the lock is older than any command can run.
+      try { if (!lockHolderAlive(file) || Date.now() - fs.statSync(file).mtimeMs > LOCK_MAX_AGE_MS) fs.rmSync(file, { force: true }); } catch { /* gone meanwhile */ }
       if (Date.now() > until) return null;
       Atomics.wait(pause, 0, 0, 40);
     }
@@ -444,8 +500,11 @@ export function stageArtifacts(rootDir, solutionDir, stageId) {
   if (stageId !== 'build') return { base: solutionDir, rels: stage.artifacts };
   const plan = loadBuildPlan(solutionDir);
   const list = (v) => (Array.isArray(v) ? v.filter((p) => typeof p === 'string' && p.trim()) : []);
-  const rels = plan ? [...list(plan.code_paths), ...list(plan.test_paths)] : [];
-  return { base: projectDir, rels, testRels: plan ? list(plan.test_paths) : [], ignoreRels: plan ? list(plan.ignore_paths) : [] };
+  // The folders of the code and the tests, and the single files outside
+  // them that the product cannot be set up, tested or deployed without.
+  const fileRels = plan ? list(plan.project_files) : [];
+  const rels = plan ? [...list(plan.code_paths), ...list(plan.test_paths), ...fileRels] : [];
+  return { base: projectDir, rels, fileRels, testRels: plan ? list(plan.test_paths) : [], ignoreRels: plan ? list(plan.ignore_paths) : [] };
 }
 
 // The survey of an adoption, or null.
@@ -477,13 +536,47 @@ export function specTestsDigest(rootDir, solutionDir) {
 // A state file that cannot be read. One damaged solution must not take the
 // others down with it, nor switch the guard off.
 export class Damaged extends Error {}
+// A state file that reads well but was not written by the orchestrator.
+export class Tampered extends Damaged {}
 
-export function loadState(solutionDir) {
+// The orchestrator signs every state file it writes, with a key of its own
+// that lives outside the project, beside the key of the message record. On a
+// machine that has signed a solution's state before, a state file whose
+// signature does not hold was changed by something else, and is refused. A
+// machine that sees a solution for the first time (a new session in the
+// cloud, a fresh clone) takes the state that git holds and signs from then on.
+const STATE_KEY = 'state-key';
+function stateKey(create) {
+  const file = path.join(keyDir(), STATE_KEY);
+  const read = () => { try { return fs.readFileSync(file, 'utf8').trim() || null; } catch { return null; } };
+  const existing = read();
+  if (existing || !create) return existing;
+  try {
+    fs.mkdirSync(keyDir(), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' });
+  } catch { /* another command made it first, or the folder cannot be written */ }
+  return read();
+}
+export const stateMarker = (solutionDir) => path.join(keyDir(), 'states', sha256(path.resolve(solutionDir)).slice(0, 24));
+const signState = (key, state) => crypto.createHmac('sha256', key).update(JSON.stringify(state)).digest('hex');
+// After this copy took newer work from the product's branch, the state files
+// are another machine's: they are taken as they are and signed here again.
+export function forgetStateSignature(solutionDir) {
+  try { fs.rmSync(stateMarker(solutionDir), { force: true }); } catch { /* nothing to forget */ }
+}
+
+export function loadState(solutionDir, { verify = true } = {}) {
   const file = path.join(solutionDir, 'state.json');
   if (!exists(file)) return null;
   let state;
   try { state = readJson(file); } catch (e) { throw new Damaged(`${file} cannot be read (${e.message})`); }
   if (!state || typeof state !== 'object' || !state.stages || typeof state.stages !== 'object') throw new Damaged(`${file} is not a factory state file`);
+  const sig = state._sig;
+  delete state._sig;
+  if (verify && exists(stateMarker(solutionDir))) {
+    const key = stateKey(false);
+    if (key && sig !== signState(key, state)) throw new Tampered(`${file} was changed by something other than the orchestrator`);
+  }
   // A solution started on an older pipeline gains the stages added since.
   // Every later stage that was mid-cycle goes back to stale, so it runs again
   // after the new stage, with its audits and the user's confirmation. Later
@@ -527,7 +620,10 @@ export function saveState(solutionDir, state) {
   const file = path.join(solutionDir, 'state.json');
   // The state as it was before this command, to go back to if the file is ever damaged.
   try { if (exists(file)) { JSON.parse(fs.readFileSync(file, 'utf8')); fs.copyFileSync(file, `${file}.bak`); } } catch { /* keep the older good copy */ }
-  writeJson(file, state);
+  delete state._sig;
+  const key = stateKey(true);
+  writeJson(file, key ? { ...state, _sig: signState(key, state) } : state);
+  if (key) { try { const mark = stateMarker(solutionDir); fs.mkdirSync(path.dirname(mark), { recursive: true }); fs.writeFileSync(mark, `${path.resolve(solutionDir)}\n`); } catch { /* a home folder that cannot be written: nothing is checked here */ } }
 }
 
 // Chain value of a confirmed stage: binds its artifacts to everything upstream.
@@ -744,6 +840,16 @@ export function keyDir() {
 export function readKey() {
   try { return fs.readFileSync(path.join(keyDir(), 'key'), 'utf8').trim() || null; } catch { return null; }
 }
+// The key is made the first time something of the user's is kept on this machine.
+export function ensureKey() {
+  const existing = readKey();
+  if (existing) return existing;
+  try {
+    fs.mkdirSync(keyDir(), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(keyDir(), 'key'), crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' });
+  } catch { /* another session made it first, or the folder cannot be written */ }
+  return readKey();
+}
 export function signMessage(key, m) {
   return crypto.createHmac('sha256', key).update(`${m.turn}\n${m.at}\n${m.text}`).digest('hex');
 }
@@ -810,8 +916,13 @@ export function readAuditReport(text) {
     if (m[2].trim()) titles.push(m[2].trim());
   }
   const target = verdicts[0] ? (verdicts[0][2].match(/target:\s*([a-z-]+)/i) || [])[1] || null : null;
+  // The round a report is of, from its first heading. A report of an earlier
+  // round is never taken for this one, wherever the file comes from.
+  const round = heading.match(/\bround\s+(\d+)\b/i);
+  if (!round) problems.push('its first heading does not say the round ("# <Stage> audit by <auditor>, round <n>")');
   return {
     problems,
+    round: round ? Number(round[1]) : null,
     agent: by ? by[1].toLowerCase() : null,
     verdict: verdicts[0] ? verdicts[0][1].toLowerCase() : null,
     target: target ? target.toLowerCase() : null,

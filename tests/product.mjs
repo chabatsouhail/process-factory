@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  EXAMPLE_SPEC, ALL_COVERS, msgId, record, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
+  EXAMPLE_SPEC, ALL_COVERS, msgId, record, handIn, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
 } from './helpers.mjs';
 
 const EXTENSIONS = [
@@ -45,6 +45,7 @@ function writeProduct(ws, slug, coreIds) {
     const mine = [EXT_RULE[x.id], ...messages.filter((m) => owner(m.covers[0]) === x.id).map((m) => m.id)];
     ws.project(`app/extensions/${FOLDER[x.id]}/index.js`, mine.map((id) => `// ${id}`).join('\n') + '\n');
     ws.project(`tests/extensions/${FOLDER[x.id]}/spec-tests/spec.test.js`, TEST_FILE([EXT_RULE[x.id]]));
+    ws.project(`tests/extensions/${FOLDER[x.id]}/data.test.js`, `const test = require('node:test');\ntest('${x.id} keeps its data when it is switched off and on again', () => {});\n`);
   }
   ws.must('generate', slug);
 }
@@ -55,7 +56,7 @@ function writeRunningProof(ws, slug) {
   const core = ids.filter((id) => !owner(id));
   ws.project('tests/spec-tests/spec.test.js', TEST_FILE(core));
   const where = (id) => (owner(id) ? `tests/extensions/${FOLDER[owner(id)]}/spec-tests/spec.test.js` : 'tests/spec-tests/spec.test.js');
-  ws.write(`${slug}/reports/build/proof.json`, { command: 'node --test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: where(id), test: `${id} holds` })) });
+  ws.write(`${slug}/reports/build/proof.json`, { hand_in: handIn(ws, slug), command: 'node --test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: where(id), test: `${id} holds` })) });
 }
 
 // A product with three extensions, in a git repository, confirmed up to and

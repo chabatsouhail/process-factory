@@ -7,15 +7,17 @@
 //           a machine
 //   edit    keep the file tools out of locked stages, out of stages whose
 //           turn has not come, and out of the orchestrator's own records
+//   bash    keep shell commands away from the orchestrator's own records:
+//           the state files, the locks, the record of the user's messages
+//           and the keys that sign them
 // It fails open on an error of its own, with one exception: a solution whose
 // state file cannot be read stays closed, and the others stay guarded.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import {
   ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, adopting, netPath, NET_STEP, ADOPTION_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
-  keyDir, readKey, signMessage, signedMarker,
+  ensureKey, signMessage, signedMarker, STAGE_IDS, ADOPT_IDS,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
 
@@ -27,18 +29,6 @@ function deny(reason) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
 }
 
-// The workspaces a session folder belongs to: the one at or above it, or,
-// when the session was opened above the project, those up to three levels below.
-function ensureKey() {
-  const existing = readKey();
-  if (existing) return existing;
-  try {
-    fs.mkdirSync(keyDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(keyDir(), 'key'), crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' });
-  } catch { /* another session made it first, or the folder cannot be written */ }
-  return readKey();
-}
-
 // Turns that Claude Code starts by itself also reach this hook. They are not
 // the user writing, so they are neither counted nor kept.
 const NOT_THE_USER = /^\s*<(task-notification|system-reminder)\b/i;
@@ -46,14 +36,26 @@ const NOT_THE_USER = /^\s*<(task-notification|system-reminder)\b/i;
 // In a claude.ai project, what the person writes reaches the session inside an
 // envelope, beside words of other sessions. Only the person's own parts are
 // theirs; an envelope without any is not the user writing.
+// Each part is one message of theirs. A message that another session passes
+// on was written earlier than it arrives here: when the envelope says when,
+// that time is kept, so that an old "yes" cannot confirm what was shown later.
 const ENVELOPE = /<coordinator-relay>|<wake\b[^>]*>/i;
-function theUsersWords(prompt) {
-  if (!ENVELOPE.test(prompt)) return prompt;
+function writtenAt(tag, arrived) {
+  const m = tag.match(/\b(?:at|ts|time|sent[-_]at|written[-_]at|timestamp|created[-_]at)="([^"]+)"/i);
+  if (!m) return arrived;
+  const raw = m[1].trim();
+  const ms = /^\d{10}(\.\d+)?$/.test(raw) ? Number(raw) * 1000 : /^\d{13}$/.test(raw) ? Number(raw) : Date.parse(raw);
+  // A time that cannot be read, or one in the future, says nothing.
+  return Number.isFinite(ms) && ms > 0 && ms <= Date.parse(arrived) ? new Date(ms).toISOString() : arrived;
+}
+function theUsersMessages(prompt, arrived) {
+  if (!ENVELOPE.test(prompt)) return [{ text: prompt, at: arrived }];
   const parts = [];
-  for (const m of prompt.matchAll(/<cited\b[^>]*\bauthor="user"[^>]*>([\s\S]*?)<\/cited>/gi)) parts.push(m[1]);
-  for (const m of prompt.matchAll(/<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")[^>]*>([\s\S]*?)<\/message>/gi)) parts.push(m[1]);
   const plain = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
-  return parts.map(plain).filter(Boolean).join('\n\n');
+  const take = (m) => parts.push({ index: m.index, text: plain(m[2]), at: writtenAt(m[1], arrived) });
+  for (const m of prompt.matchAll(/(<cited\b[^>]*\bauthor="user"[^>]*>)([\s\S]*?)<\/cited>/gi)) take(m);
+  for (const m of prompt.matchAll(/(<message\b(?=[^>]*\bfrom="human")(?=[^>]*\btrust="principal")[^>]*>)([\s\S]*?)<\/message>/gi)) take(m);
+  return parts.filter((x) => x.text).sort((a, b) => a.index - b.index).map(({ text, at }) => ({ text, at }));
 }
 
 // The user's words, word for word, in a file of the project that is saved to
@@ -70,9 +72,9 @@ function keepWords(root, n, at, words) {
 }
 
 function onPrompt(input) {
-  const whole = theUsersWords(typeof input.prompt === 'string' ? input.prompt : '');
-  const text = whole.slice(0, MESSAGE_MAX_CHARS);
-  if (!text.trim() || NOT_THE_USER.test(text)) return;
+  const arrived = new Date().toISOString();
+  const written = theUsersMessages(typeof input.prompt === 'string' ? input.prompt : '', arrived).filter((m) => m.text.trim() && !NOT_THE_USER.test(m.text));
+  if (!written.length) return;
   const key = ensureKey();
   for (const root of rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
     try {
@@ -88,11 +90,16 @@ function onPrompt(input) {
         fs.mkdirSync(path.dirname(signedMarker(root)), { recursive: true });
         fs.writeFileSync(signedMarker(root), `${root}\n`);
       }
-      const entry = { turn: n, at: new Date().toISOString(), text };
-      if (key) entry.sig = signMessage(key, entry);
-      writeFileAtomic(path.join(root, MESSAGES_FILE), JSON.stringify(kept.concat(entry).slice(-MESSAGES_KEPT), null, 2));
-      fs.writeFileSync(file, String(n));
-      try { keepWords(root, n, entry.at, whole); } catch { /* the signed record above is what counts */ }
+      const entries = written.map((m, i) => {
+        const entry = { turn: n + i, at: m.at, text: m.text.slice(0, MESSAGE_MAX_CHARS) };
+        // A message that was passed on keeps the moment it reached this session too.
+        if (m.at !== arrived) entry.arrived = arrived;
+        if (key) entry.sig = signMessage(key, entry);
+        return entry;
+      });
+      writeFileAtomic(path.join(root, MESSAGES_FILE), JSON.stringify(kept.concat(entries).slice(-MESSAGES_KEPT), null, 2));
+      fs.writeFileSync(file, String(n + entries.length - 1));
+      entries.forEach((entry, i) => { try { keepWords(root, entry.turn, entry.at, written[i].text); } catch { /* the signed record above is what counts */ } });
     } catch { /* fail open for this workspace */ }
   }
 }
@@ -124,8 +131,8 @@ function onEdit(input) {
       deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/factory.mjs review <slug> <stage>');
       return;
     }
-    if ((segments[1] === ADOPTION_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json') {
-      deny('This file is the orchestrator\'s own record of what it compared or ran. Nobody edits it. It is written again by the command that made it (adopt, submit, prove).');
+    if ((segments[1] === ADOPTION_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json' || (segments[1] === 'reports' && /^brief-r\d+\.md$/.test(base))) {
+      deny('This file is the orchestrator\'s own record of what it compared, checked or ran. Nobody edits it. It is written again by the command that made it (adopt, submit, sprint submit, prove).');
       return;
     }
     if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {
@@ -205,10 +212,37 @@ function onEdit(input) {
   }
 }
 
+// A shell command can write anywhere, so the file guard above does not see
+// it. A command that names one of the orchestrator's own records is refused,
+// unless it only reads. What those records hold is also given by the
+// orchestrator's own commands.
+const STAGE_NAMES = [...STAGE_IDS, ...ADOPT_IDS].join('|');
+const OWN_RECORDS = [
+  [/\bstate\.json\b/, 'a state file'],
+  [/\.messages\.json\b|(?:^|[\s\/"'=])\.turn\b/, 'the record of the user\'s messages'],
+  [new RegExp(`\\b${WORDS_DIRNAME}\\/`), 'the user\'s words'],
+  [new RegExp(`\\b${LOCKS_DIRNAME}\\/(?:${STAGE_NAMES})\\b|\\b${ROOT_DIRNAME}\\/[\\w-]+\\/${LOCKS_DIRNAME}\\b`), 'the copy of what the user confirmed'],
+  [/\.claude\/startup\b|\bSTARTUP_HOME\b/, 'the keys that sign the records'],
+  [/\brun-proof\.json\b|\bbaseline\.json\b|\bexports\.json\b|\bbrief-r\d+\.md\b/, 'a record the orchestrator wrote of what it ran or checked'],
+  [/\bSTARTUP_(?:RUN|COMMIT|PUSH|RUN_TIMEOUT)\s*=/, 'a switch of the orchestrator'],
+];
+function onBash(input) {
+  const command = String((input.tool_input || {}).command || '');
+  if (!command.trim()) return;
+  if (!rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()).length) return;
+  const hit = OWN_RECORDS.find(([pattern]) => pattern.test(command));
+  if (!hit) return;
+  // Reading is harmless: a command that only reads, and sends nothing into a file, may name them.
+  const readOnly = /^\s*(?:cat|head|tail|less|wc|ls|stat|file|grep|rg|jq|diff|git\s+(?:diff|log|show|status|ls-files|blame))\b/.test(command) && !/[>;&|`$]|\btee\b/.test(command);
+  if (readOnly && hit[1] !== 'the keys that sign the records' && hit[1] !== 'a switch of the orchestrator') return;
+  deny(`This command names ${hit[1]}, which belongs to the Startup orchestrator. No shell command writes, moves, deletes or copies it, and its switches are the user's to set. To see where a product stands: node scripts/factory.mjs status <slug> --json (or changes, questions, sprint). To change a stage: begin, submit, audit, confirm, reopen, restore. Run the orchestrator's command on its own, without naming these files.`);
+}
+
 try {
   const mode = process.argv[2];
   const input = readInput();
   if (mode === 'prompt') onPrompt(input);
   else if (mode === 'edit') onEdit(input);
+  else if (mode === 'bash') onBash(input);
 } catch { /* fail open */ }
 process.exit(0);

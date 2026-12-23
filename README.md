@@ -4,7 +4,7 @@ A software factory for domain software, built on the Process Approach Model. You
 
 A product that exists keeps changing, and the factory is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be adopted without changing a file of it.
 
-It is a Claude Code plugin: eight skills, fifteen agents, two hooks and one orchestrator script, packaged together. This is version 0.10.0.
+It is a Claude Code plugin: eight skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.11.0.
 
 ## How it works
 
@@ -148,7 +148,7 @@ A product is never finished. Whatever comes after the first release, you say it 
 
 **Run.** `/startup:run` asks which edition you want to try and remembers it until you change it. It makes a copy of exactly that edition, tests it, and tells you what you are running and how to start it. Say "run locally" to have the edition in a folder on your computer: the folder is remembered and brought up to date after every confirmed change made through the build. If the project already lives on your computer, it runs from there. Only if you ask, an extension can be turned on or off for one trial, which changes no edition. Files you changed by hand in a trial folder are listed before they are overwritten.
 
-**Export.** `/startup:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Only a product whose phases are all confirmed is exported, and only after its tests pass in a copy of that edition. The export holds none of the factory's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
+**Export.** `/startup:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Before you are asked, you see every file the export will hold. Only a product whose phases are all confirmed is exported, only an edition you agreed to in your own words, and only after its tests pass in a copy of that edition. The export holds the product and nothing else from the project: the code folders, the test folders and the single files the build plan names. A file that looks like a secret (a private key, a credentials file, a token in a text) stops the export. It holds none of the factory's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
 
 | The destination holds | What export does |
 | --- | --- |
@@ -255,7 +255,7 @@ scripts/
   review.mjs                   makes the review page of each phase from its files
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
   spec.mjs                     the spec gap checker and the spec.md generator
-  guard.mjs                    the hook script: locks and phase order for file edits, counts your messages and saves your words
+  guard.mjs                    the hook script: locks and phase order for file edits, shell commands that would write to the factory's records, counts your messages and saves your words
   lib.mjs                      shared code: the phases, the roles and their titles
 hooks/hooks.json               wires guard.mjs into Claude Code
 tests/                         tests of the orchestrator and the guard: node --test tests/*.test.mjs
@@ -294,6 +294,17 @@ The code itself is written in your project, outside `factory/`, in the folders t
 
 ## Updating the plugin
 
+- **Version 0.11 closes the 21 findings of the audit of version 0.10.** What you will notice:
+  - **The tests of every build are run by the orchestrator, in a clean copy.** Before the QA Engineer's pass counts, `prove` installs and tests the product in a folder that holds only what the build plan names. A product with extensions is run several times (whole, core alone, each extension, each edition). This takes as long as the tests take; on a large product it runs in parts and goes on where it stopped.
+  - **The build plan names the whole product.** Files at the top of the project that the product needs (`package.json`, a lock file) are listed under `project_files`. They are locked, saved and exported with the build. A product built before this version gets them at its next change, which reopens the architecture.
+  - **No secret leaves.** A file that looks like a secret is never saved to git by the factory, never copied for a trial and never exported, and the build is refused while one lies in the code.
+  - **A change follows the spec down to the code.** A change to an entity, an actor, an outcome or a workflow now reruns every phase that holds something depending on it, not only the phases whose files spell the same id. More phases run again after such a change than before.
+  - **An edition is yours to agree to.** A new or changed edition is shown to you and recorded with your words (`edition`), then tested (`prove`), at any time, also on a finished product. Until both are done, the status says so and the edition cannot be exported.
+  - **Your words are checked, or the record says they were not.** If the hooks do not run in a session, a confirmation is refused instead of being taken on trust. You can switch the check off (`unchecked on`); every confirmation made that way is marked. A long reply can be quoted by its number (`--message`), and a message you want gone from the record is removed with `strike` (earlier saves in the repository's history still hold it).
+  - **Quotations in the notes are checked.** A line that starts with `>` in `notes/` must be something you wrote; anything else is written as plain text with its source.
+  - **The state file is signed.** A state file changed by anything but the orchestrator closes its solution until you say what to do, and the hooks refuse shell commands that write to the factory's records. The auditors that only read no longer have a shell: they read a brief the orchestrator writes at every hand-in.
+  - **Every extension that keeps data** needs a test that proves the data is still there after the extension was switched off and on again.
+  - A local folder used for trying is brought up to date after every sprint, marked as not confirmed yet.
 - **Version 0.10 renames the plugin** from `process-factory` to `startup`. The commands are now `/startup:build`, `/startup:run`, `/startup:export`, `/startup:adopt` and `/startup:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under the old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `STARTUP_PUSH`, `STARTUP_COMMIT`, `STARTUP_RUN`, `STARTUP_RUN_TIMEOUT` and `STARTUP_HOME`, and the key that signs your messages moves to `~/.claude/startup/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
 - **From version 0.8 to 0.9** the command `start` became `build`, and the command `learn` is gone: say the same things to `/startup:build`. What you confirmed stands. A product whose spec has settings gets a settings file named in its build plan at its first change after the update, so that change reopens the architecture. The "Reusable catalog" heading in `profile.md` is no longer used and can be deleted. The orchestrator's command for taking a newer design system version is now `take-version`.
 
@@ -337,7 +348,7 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 
 ## Good to know
 
-- The hooks stop Claude Code's file tools from editing locked or not-yet-open stages. A shell command could still change a file; the orchestrator notices that through its file digests, names the files, and refuses to go on until you choose: `restore <slug> <stage>` puts them back as you confirmed them, reopening the stage keeps the change.
+- The hooks stop Claude Code's file tools from editing locked or not-yet-open stages, and refuse shell commands that write to the factory's own records (the state files, the record of your messages, the locks, the proofs). A shell command could still change a file of a phase; the orchestrator notices that through its file digests, names the files, and refuses to go on until you choose: `restore <slug> <stage>` puts them back as you confirmed them, reopening the stage keeps the change.
 - You can open Claude Code in the project folder or up to three folders above it. Your messages are counted either way, and the orchestrator's commands find the project from there.
 - **In a claude.ai project** (a cloud session on a GitHub repository) each thread works on a machine of its own, which is given back after a while, and usually on a branch of its own. That is what saving after every step to one branch per product is for: a new thread brings that branch in with `sync` and carries on, unconfirmed work included, and a thread that ends mid-phase loses at most the agent run that was under way. If the thread is not allowed to push to the product's branch, the work goes to the thread's own branch and you are told: bring that branch into the product's branch before another thread goes on. The signed record of your messages and its key stay on the machine and are never pushed, so on a new machine the factory asks for your confirmation again where it was waiting for one. Your message reaches a thread inside an envelope with words of other sessions: only your own part is kept as yours. All of this has been tested with the scripts and with real git repositories, not yet in a live project thread.
 - The copies of confirmed phases live in `factory/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that phase. The history is in git: every step is one commit, named after the solution and what happened, and every confirmation is a commit named after the solution, the phase and who confirmed it. The commits use your own git name. Saving never holds the work back: if the project is not a git repository, or git refuses, or the push fails, the orchestrator says so plainly and carries on, and the next save pushes what was left behind.
@@ -351,7 +362,8 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - When a confirmed build is reopened, the release you confirmed is kept, and the QA Engineer must prove that data made with it survives the upgrade.
 - The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the Project Manager, and the quoted words stay in the record for anyone to read.
 - An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A Project Manager that rewrote an auditor's report would not be caught by the script.
-- If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and says so when it cannot verify that you wrote the confirmation yourself.
+- If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and refuses a confirmation, because it cannot verify that you wrote it. Enable the hooks, or tell the Project Manager to go on without the check (`unchecked on`): every confirmation is then marked "not checked against their messages".
+- The state file is signed with a key that stays on the machine, outside the project. On a new machine (a new cloud thread) the state that comes from the product's branch is taken as it is and signed there. The signature stops an agent from editing the state in passing; it does not stop someone who sets out to forge it with access to your home folder.
 - The QA Engineer keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite, and are locked with the build once you confirm it.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test folder; anything else is listed under `ignore_paths` in the build plan.
 - Two solutions in one project never share a code or test folder. The orchestrator refuses an architecture whose folders overlap another solution's.
