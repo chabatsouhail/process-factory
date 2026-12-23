@@ -217,6 +217,6 @@ test('the commands the user has are build, run, export, adopt and status, and no
   const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   for (const file of [...read('skills'), ...read('agents'), ...read('scripts'), 'README.md']) {
     const text = fs.readFileSync(path.join(PLUGIN, file), 'utf8');
-    assert.doesNotMatch(text.replace(/`\/process-factory:(start|learn)` is (now|gone)[^.]*\./g, ''), /process-factory:(start|learn|client)\b|start skill|clients\/|writeZip|\.zip\b(?!`\.| and select|\. It then)/, `${file} still speaks of a command or a file that is gone`);
+    assert.doesNotMatch(text, /(startup|process-factory):(start|learn|client)\b|process[- ]factory(?!` to)|start skill|clients\/|writeZip|\.zip\b(?!`\.| and select|\. It then)/, `${file} still speaks of a command or a file that is gone`);
   }
 });

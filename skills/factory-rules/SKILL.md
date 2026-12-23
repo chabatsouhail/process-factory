@@ -1,6 +1,6 @@
 ---
 name: factory-rules
-description: "The working rules of the process-factory pipeline that every maker and auditor agent follows. It covers the nine stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a factory workspace (a folder named factory with a spec.json per solution)."
+description: "The working rules of the startup pipeline that every maker and auditor agent follows. It covers the nine stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a factory workspace (a folder named factory with a spec.json per solution)."
 ---
 
 # Factory rules

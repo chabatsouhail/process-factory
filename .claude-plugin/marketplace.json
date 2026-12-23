@@ -1,12 +1,12 @@
 {
-  "name": "process-factory-marketplace",
-  "description": "Marketplace file for installing the process-factory plugin straight from its repository.",
+  "name": "startup-marketplace",
+  "description": "Marketplace file for installing the startup plugin straight from its repository.",
   "owner": {
-    "name": "process-factory"
+    "name": "startup"
   },
   "plugins": [
     {
-      "name": "process-factory",
+      "name": "startup",
       "source": "./",
       "description": "A software factory for domain software, built on the Process Approach Model."
     }

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: "Solution Architect of the process factory. Maker of the architecture stage, and of the survey and the architecture as found when an existing product is adopted: locks the stack, data model, state machines, operations, permissions and the build plan, cut into the slices that the build runs as sprints, from the confirmed spec and design. Dispatched by the process-factory build skill, not for direct use."
+description: "Solution Architect of Startup. Maker of the architecture stage, and of the survey and the architecture as found when an existing product is adopted: locks the stack, data model, state machines, operations, permissions and the build plan, cut into the slices that the build runs as sprints, from the confirmed spec and design. Dispatched by the startup build skill, not for direct use."
 model: fable
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash, WebSearch, WebFetch

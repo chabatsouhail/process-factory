@@ -1,12 +1,12 @@
 ---
 name: run
-description: "Try a process-factory product: pick the edition to try (Base, or any edition of the product), which is then remembered until it is changed, and get a copy of exactly that edition, tested, with the commands to start it. Also \"run locally\": puts the edition in a folder on the user's computer and keeps it up to date after every change made through the build. For testing only: it changes neither the product nor any edition. Use when the user wants to run, try, start, demo or test the product or one of its editions."
+description: "Try a startup product: pick the edition to try (Base, or any edition of the product), which is then remembered until it is changed, and get a copy of exactly that edition, tested, with the commands to start it. Also \"run locally\": puts the edition in a folder on the user's computer and keeps it up to date after every change made through the build. For testing only: it changes neither the product nor any edition. Use when the user wants to run, try, start, demo or test the product or one of its editions."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
-# Process factory: run
+# Startup: run
 
-Lets the user try the product as one of its editions. It is for trying only. It changes no code, no edition and no confirmation. A change to the product always goes through `/process-factory:build`.
+Lets the user try the product as one of its editions. It is for trying only. It changes no code, no edition and no confirmation. A change to the product always goes through `/startup:build`.
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" run <slug>
@@ -14,7 +14,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" run <slug> --edition <name>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" run <slug> --copy [--to <folder>]
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `process-factory` plugin folder. Run `sync` first in a new session.
+If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `startup` plugin folder. Run `sync` first in a new session.
 
 ## What an edition is
 
@@ -39,10 +39,10 @@ The orchestrator writes only into an empty folder or one an earlier run made. If
 
 ## One extension more or less, for a trial
 
-Only when the user asks to try the edition with an extension turned on or off: `run <slug> --on X-01` or `--off X-02`. That holds for trying only and changes no edition. The orchestrator refuses a combination the spec rules out (an extension without one it needs, two that cannot be used together): tell the user why. A trial setup cannot be exported. If the user wants to keep the combination, it is saved as an edition through `/process-factory:build` first.
+Only when the user asks to try the edition with an extension turned on or off: `run <slug> --on X-01` or `--off X-02`. That holds for trying only and changes no edition. The orchestrator refuses a combination the spec rules out (an extension without one it needs, two that cannot be used together): tell the user why. A trial setup cannot be exported. If the user wants to keep the combination, it is saved as an edition through `/startup:build` first.
 
 ## Never
 
-- Never edit a copy made for trying, and never fix anything there. What the trial shows goes to `/process-factory:build` in the user's words.
+- Never edit a copy made for trying, and never fix anything there. What the trial shows goes to `/startup:build` in the user's words.
 - Never turn an extension on or off unless the user asked for it in this conversation.
 - Never say what is running from memory: say what the orchestrator printed this time.

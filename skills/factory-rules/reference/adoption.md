@@ -1,6 +1,6 @@
 # Adopting an existing product
 
-A product that was built without the factory is brought in by recording it **as found**: what it does today, written down with the same care as a product designed here, plus a set of tests that hold today's behaviour. Nothing of the product is changed. After the last step the product stands exactly like one the factory built: nine confirmed phases, each marked "recorded as found", and every later change goes through `/process-factory:build`.
+A product that was built without the factory is brought in by recording it **as found**: what it does today, written down with the same care as a product designed here, plus a set of tests that hold today's behaviour. Nothing of the product is changed. After the last step the product stands exactly like one the factory built: nine confirmed phases, each marked "recorded as found", and every later change goes through `/startup:build`.
 
 ## What holds in every step
 
@@ -107,7 +107,7 @@ Maker: the Implementation Manager. Auditor: the Release Manager.
 
 The user's confirmation of step 5 completes the adoption. The orchestrator seals the nine phases as confirmed, "recorded as found", and the product counts as one finished release. From here:
 
-- A change starts with `/process-factory:build`, is sorted, reopens the earliest phase it touches, and reruns only what it touches.
+- A change starts with `/startup:build`, is sorted, reopens the earliest phase it touches, and reruns only what it touches.
 - What a change touches leaves the "as found" slice and gets a slice of its own: it is designed, built, checked and held to the factory's standards like new work. What it does not touch stays as found.
 - An item still "from the code" that a change touches is put to the user first, and their words are recorded.
 - The orchestrator runs the tests itself, the safety net among them, before the QA Engineer's pass is recorded (`prove <slug>`).

@@ -1,6 +1,6 @@
 ---
 name: architecture-auditor
-description: "Principal Architect of the process factory. Auditor of the architecture stage: checks that the data model, state machines, operations, permissions and build plan realize the whole confirmed spec, respect the stated technology, and can be built one slice, one sprint, at a time. Dispatched by the process-factory build skill, not for direct use."
+description: "Principal Architect of Startup. Auditor of the architecture stage: checks that the data model, state machines, operations, permissions and build plan realize the whole confirmed spec, respect the stated technology, and can be built one slice, one sprint, at a time. Dispatched by the startup build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch

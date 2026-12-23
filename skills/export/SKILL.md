@@ -1,10 +1,10 @@
 ---
 name: export
-description: "Deliver the source code of one edition of a process-factory product into a repository or a folder of its own: exactly what the edition holds, tested first, without the factory's notes, the other editions or unused extensions. An empty destination gets its first export; one that holds an older release of the same edition is updated. Use when the user wants to export, deliver, hand over or ship the source code of the product or of an edition, to a client's repository or to a local folder."
+description: "Deliver the source code of one edition of a startup product into a repository or a folder of its own: exactly what the edition holds, tested first, without the factory's notes, the other editions or unused extensions. An empty destination gets its first export; one that holds an older release of the same edition is updated. Use when the user wants to export, deliver, hand over or ship the source code of the product or of an edition, to a client's repository or to a local folder."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
-# Process factory: export
+# Startup: export
 
 Gives the source code of one edition, exactly as the edition is recorded, to a place of its own. It never changes the product.
 
@@ -13,11 +13,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" export <slug> --edition <name>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" export <slug> --edition <name> --to <folder or address> --by "<their name>" --words "<their reply, verbatim>"
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `process-factory` plugin folder. Run `sync` first in a new session.
+If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `startup` plugin folder. Run `sync` first in a new session.
 
 ## Steps
 
-1. **Ask which edition**, unless the user named it. `Base` is the core alone with the standard settings. An export is always of an edition as recorded, never of a trial setup from `/process-factory:run`: a new combination is saved as an edition through `/process-factory:build` first.
+1. **Ask which edition**, unless the user named it. `Base` is the core alone with the standard settings. An export is always of an edition as recorded, never of a trial setup from `/startup:run`: a new combination is saved as an edition through `/startup:build` first.
 2. **Show it first:** `export <slug> --edition <name>`. The orchestrator prints what the edition holds, the extensions and folders left out, the settings, the release of the product, when and where this edition was last exported, and whether every phase is confirmed.
 3. **Tell the user exactly that, in plain words, and ask two things:** whether to export it, and where to. The destination is a repository or a folder that they added to this project and name. End your turn.
 4. **With their reply**, run the second command with their words verbatim. `--to` is the folder of that repository or folder as it appears in this session, or a repository's address.
@@ -50,5 +50,5 @@ The orchestrator says so and writes nothing. Tell the user how to add it: in a C
 
 - Never export without showing first and without the user's own reply to that.
 - Never choose the destination for the user, and never create a repository unless they ask you to.
-- Never edit an exported copy. A fix is made in the product through `/process-factory:build` and exported again; files changed by hand in the destination stop the next export.
+- Never edit an exported copy. A fix is made in the product through `/startup:build` and exported again; files changed by hand in the destination stop the next export.
 - Never retry a refused export with other wording, and never force a push.

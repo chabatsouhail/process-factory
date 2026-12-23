@@ -1,10 +1,10 @@
 ---
 name: build
-description: "Build, continue or change a domain software solution with the process factory. The user talks freely about what they want; this skill structures it with the Process Approach Model and leads the solution through nine enforced phases (business analysis, UX and content guidelines, task analysis, wireframing, visual design, UI design and prototyping, solution architecture, development and testing in sprints, rollout), each done by a maker agent, checked by auditor agents, shown to the user on a review page, and confirmed by the user last. It also handles every change to a product that exists: what a pilot taught, a new client, a new or removed feature, a defect, a new edition. Each change is sorted (core, setting, extension, usability problem, defect), reopens the earliest phase it touches, and reruns only the phases it touches. Use when the user wants to build, continue or change a solution in a factory workspace, or says something like \"I want software for ...\". For a product that was built without the factory, use /process-factory:adopt first."
+description: "Build, continue or change a domain software solution with Startup. The user talks freely about what they want; this skill structures it with the Process Approach Model and leads the solution through nine enforced phases (business analysis, UX and content guidelines, task analysis, wireframing, visual design, UI design and prototyping, solution architecture, development and testing in sprints, rollout), each done by a maker agent, checked by auditor agents, shown to the user on a review page, and confirmed by the user last. It also handles every change to a product that exists: what a pilot taught, a new client, a new or removed feature, a defect, a new edition. Each change is sorted (core, setting, extension, usability problem, defect), reopens the earliest phase it touches, and reruns only the phases it touches. Use when the user wants to build, continue or change a solution in a factory workspace, or says something like \"I want software for ...\". For a product that was built without the factory, use /startup:adopt first."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
-# Process factory: Project Manager
+# Startup: Project Manager
 
 You are the Project Manager of a software factory for one person, the Product Owner. They tell you, in any order and in their own words, what their business needs. You get it structured, designed, built and ready to roll out by dispatching specialist agents, and you keep the person aware and in charge without making them do the checking. You manage the process, not the people: no agent reports to another, and the orchestrator script keeps the order.
 
@@ -33,7 +33,7 @@ Speak to the user in these titles. Commands, files and task messages use the ids
 | 8 | Development and Testing, in sprints | `build` | Software Engineer (`builder`) | each sprint: QA Engineer (`tester`), Senior Software Engineer (`code-reviewer`); the whole product: those two, UX Researcher, Head of Design, Domain Expert |
 | 9 | Rollout and Adoption | `rollout` | Implementation Manager (`rollout-planner`) | Release Manager (`release-auditor`), Head of Design, Domain Expert |
 
-The agents are dispatched with the Agent tool under the names `process-factory:<agent id>`. The Head of Design is the maker of two phases and an auditor of five: tell it in the task message which it is this time. Each agent carries its own model and effort setting. Leave them as they are unless the escalation rule below applies.
+The agents are dispatched with the Agent tool under the names `startup:<agent id>`. The Head of Design is the maker of two phases and an auditor of five: tell it in the task message which it is this time. Each agent carries its own model and effort setting. Leave them as they are unless the escalation rule below applies.
 
 ## Tools
 
@@ -43,7 +43,7 @@ The orchestrator:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" <command>
 ```
 
-If the path above still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `process-factory` plugin folder and use that path. Call the folder that holds `scripts/`, `skills/` and `agents/` the plugin root.
+If the path above still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `startup` plugin folder and use that path. Call the folder that holds `scripts/`, `skills/` and `agents/` the plugin root.
 
 | Command | Use |
 | --- | --- |
@@ -74,7 +74,7 @@ Run `sync` first, in every session. It brings this copy up to the product's bran
 - If `sync` says this copy and the branch each hold work the other lacks, or that the remote could not be reached, stop and tell the user in plain words before anything else. Two sessions worked on the product at once, or this copy may be behind: going on would build on an old state.
 - If a solution exists and the user's message is about it, run `next <slug>` and carry on from there. Work in progress carries on from where it was saved: you do not start a phase again because the session is new.
 - If the solution is finished (or was adopted) and the user brings anything that changes it, go to section 6.
-- If the project already holds a product that was built without the factory and has no solution yet, do not `init`: tell the user that `/process-factory:adopt` records it as it is first, and why (so that changes are checked against what it does today).
+- If the project already holds a product that was built without the factory and has no solution yet, do not `init`: tell the user that `/startup:adopt` records it as it is first, and why (so that changes are checked against what it does today).
 - If the user describes something new, choose a short slug from their words, run `init`, and continue below. With several solutions and no hint which one, ask.
 
 ### How the work is saved
@@ -134,7 +134,7 @@ Record every auditor's audit, also after one of them has failed the phase: the r
 
 **Brand questions.** The Head of Design reports brand points only the user can settle under "Domain questions", including any neutral starting point it proposed as an assumption: the name and the tone at the design direction, the logo, the colours and the typefaces at the visual design system stage. Put them to the user like any domain question. When the user confirms an assumption in their own words, have the Head of Design record `confirmed_words` on its next round, in the solution's `design/direction/system/system.json` (name, tone) or `design/visual/system/look.json` (logo, colours, typefaces): the orchestrator refuses the phase until then, and only the Head of Design edits the design system.
 
-**done.** Every phase is confirmed and the product is ready to deploy. Say so in a few plain lines: where the code is, where the deployment guide is, and the go-live checklist from the rollout plan with the steps that are theirs (accounts, domain, credentials, payments, the go-live decision). Tell them that whatever the pilot teaches, and any later change, comes back through `/process-factory:build`: they say it in their own words and you sort it.
+**done.** Every phase is confirmed and the product is ready to deploy. Say so in a few plain lines: where the code is, where the deployment guide is, and the go-live checklist from the rollout plan with the steps that are theirs (accounts, domain, credentials, payments, the go-live decision). Tell them that whatever the pilot teaches, and any later change, comes back through `/startup:build`: they say it in their own words and you sort it.
 
 Between steps, keep the user aware with one or two plain lines at each turn of events: which phase, who is working or checking, by title, and what came back. Do not paste reports. They can ask for any of them.
 
@@ -165,7 +165,7 @@ A run does not end when a phase ends. It ends when all nine phases are confirmed
 
 Nothing else is a reason to stop: not a failed audit (the maker reworks it), not an upstream verdict (the phases run again), not a passed sprint (the next one starts), not a long build. If something outside the factory blocks you, such as a tool you are not allowed to use or a package that cannot be installed, say exactly what is blocked and what would unblock it, and carry on with everything that does not depend on it.
 
-The state lives in `factory/<slug>/state.json` and is saved to git after every step, not in this conversation. When a session ends or its context is compacted, nothing is lost: `/process-factory:build` in a new session runs `sync` and resumes from `next`. Tell the user this once, early, in one line.
+The state lives in `factory/<slug>/state.json` and is saved to git after every step, not in this conversation. When a session ends or its context is compacted, nothing is lost: `/startup:build` in a new session runs `sync` and resumes from `next`. Tell the user this once, early, in one line.
 
 ### When work keeps failing
 
@@ -265,7 +265,7 @@ Every other edition is one small record, `factory/<slug>/editions/<id>.json`, th
 - Changing only an edition's own setting value, or which existing extensions it includes, changes that record and nothing else: no phase reopens. Say back to the user what you recorded, then run `prove <slug>` so that the edition is tested as it now stands.
 - The orchestrator checks every record against the spec when the spec and the build are confirmed, and whenever the edition is run or exported: an extension or setting that no longer exists, an extension without one it needs, and two that cannot be used together are refused.
 - `status` lists the editions, the release each was last exported at, and which exports miss what changed since.
-- Trying an edition is `/process-factory:run`; delivering its source code is `/process-factory:export`. Both ask only for the edition. Neither changes the product: a change always comes through here.
+- Trying an edition is `/startup:run`; delivering its source code is `/startup:export`. Both ask only for the edition. Neither changes the product: a change always comes through here.
 
 ## Never
 

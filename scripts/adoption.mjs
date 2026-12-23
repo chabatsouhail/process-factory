@@ -63,7 +63,7 @@ export function runCommand(command, cwd, timeoutSeconds) {
 }
 
 export const runTimeout = () => {
-  const n = parseInt(process.env.PROCESS_FACTORY_RUN_TIMEOUT || '', 10);
+  const n = parseInt(process.env.STARTUP_RUN_TIMEOUT || '', 10);
   return Number.isFinite(n) && n > 0 ? n : 900;
 };
 

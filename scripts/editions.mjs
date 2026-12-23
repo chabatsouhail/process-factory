@@ -250,7 +250,7 @@ export function deliver({ target, projectDir, source, product, edition, release,
   if (!repository) return { ok: true, kind, dir, line: `${was}Exported to the folder ${dir} (${allFiles(dir).length} files).` };
   let r = git(dir, ['add', '-A', '-f', '.']);
   if (r.status !== 0) return refuse(`git could not take the files in that repository (${why(r).slice(0, 200)}).`);
-  r = git(dir, ['-c', 'user.name=process-factory', '-c', 'user.email=process-factory@localhost', 'commit', '-q', '-m', title]);
+  r = git(dir, ['-c', 'user.name=startup', '-c', 'user.email=startup@localhost', 'commit', '-q', '-m', title]);
   if (r.status !== 0) return refuse(`git refused the commit in that repository (${why(r).slice(0, 200)}).`);
   const sha = out(git(dir, ['rev-parse', '--short', 'HEAD']));
   const remotes = out(git(dir, ['remote'])).split('\n').filter(Boolean);

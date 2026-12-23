@@ -1,10 +1,10 @@
 ---
 name: status
-description: "Show where a process-factory solution stands, in plain words - which phase it is in (or which step of an adoption), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
+description: "Show where a startup solution stands, in plain words - which phase it is in (or which step of an adoption), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
-# Process factory: status
+# Startup: status
 
 Report where things stand. Change nothing: this skill runs only the read-only commands.
 
@@ -19,7 +19,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" system
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" branch
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `process-factory` plugin folder.
+If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `startup` plugin folder.
 
 Speak in the titles the user knows: the phase by its number and title (phase 3, Task Analysis and Information Architecture), each role by its title (UX Designer, QA Engineer). `status` and `next` print both the titles and the ids.
 
@@ -37,4 +37,4 @@ Then tell the user, in this order and in plain words:
 
 Say honestly how things were checked: before phase 8 on paper, from phase 8 on by tests that run.
 
-Keep it short. Use the user's words for things, not ids. Offer the review pages and the report files by name if they want detail, and say that `/process-factory:build` carries the work on, and takes any change they want, in their own words; `/process-factory:run` lets them try an edition, and `/process-factory:export` delivers one.
+Keep it short. Use the user's words for things, not ids. Offer the review pages and the report files by name if they want detail, and say that `/startup:build` carries the work on, and takes any change they want, in their own words; `/startup:run` lets them try an edition, and `/startup:export` delivers one.

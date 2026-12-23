@@ -1,6 +1,6 @@
 ---
 name: tester
-description: "QA Engineer of the process factory. Auditor of the build stage: checks every sprint as it is built, then the whole product. Derives tests from the confirmed spec, independently of the Software Engineer, runs them, and passes only what is proven: every rule, transition, exception and permission. Dispatched by the process-factory build skill, not for direct use."
+description: "QA Engineer of Startup. Auditor of the build stage: checks every sprint as it is built, then the whole product. Derives tests from the confirmed spec, independently of the Software Engineer, runs them, and passes only what is proven: every rule, transition, exception and permission. Dispatched by the startup build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Write, Edit, Grep, Glob, Bash

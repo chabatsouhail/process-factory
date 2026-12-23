@@ -1,10 +1,10 @@
-# Process factory
+# Startup
 
 A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
 
 A product that exists keeps changing, and the factory is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be adopted without changing a file of it.
 
-It is a Claude Code plugin: six skills, fifteen agents, two hooks and one orchestrator script, packaged together. This is version 0.9.0.
+It is a Claude Code plugin: eight skills, fifteen agents, two hooks and one orchestrator script, packaged together. This is version 0.10.0.
 
 ## How it works
 
@@ -92,7 +92,7 @@ Phases 1 to 7 and 9 are each one piece of work. The build is different: a fault 
 - **Your words, at once.** Every message you send is appended, word for word, to `factory/user-words/<date>.md` and saved before any agent has run.
 - **One branch per product.** Every session saves to the same branch, whatever branch its own copy has checked out: the repository's default branch, or the one you name with `node scripts/factory.mjs branch <name>`. A new session or a new thread starts by bringing that branch in, and carries on from where the work stands, confirmed or not. A save pushes the commits of the copy it is made in, so keep a session's copy to the product: other work committed there goes to the product's branch with it.
 - **When a session may not push to that branch**, the work is pushed to the session's own branch instead and you are told, so that it is on the server either way. Two sessions that both changed the product are never merged by the factory: you are told, and nothing goes on until it is settled.
-- Set `PROCESS_FACTORY_PUSH=off` to keep the commits local, or `PROCESS_FACTORY_COMMIT=off` to switch both off.
+- Set `STARTUP_PUSH=off` to keep the commits local, or `STARTUP_COMMIT=off` to switch both off.
 
 ### A run goes all the way
 
@@ -129,7 +129,7 @@ Every solution in a workspace shares one design system, in two parts. The **rule
 
 ### Changes, extensions and editions
 
-A product is never finished. Whatever comes after the first release, you say it to `/process-factory:build` in your own words, and the Project Manager sorts it:
+A product is never finished. Whatever comes after the first release, you say it to `/startup:build` in your own words, and the Project Manager sorts it:
 
 | Kind | What it is | Where it goes |
 | --- | --- | --- |
@@ -146,9 +146,9 @@ A product is never finished. Whatever comes after the first release, you say it 
 
 **Editions.** An edition is a named list of extensions and setting values: for one client, for several, or a package such as "Basic" or "Pro". Every product, new or adopted, has the edition **Base** from the start: the core alone with the standard settings. Base cannot be renamed, deleted or given extensions, and no other edition can take its name. Before you confirm a build, the orchestrator itself runs the tests of the whole product, of the core without any extension, of each extension with only what it needs, and of every edition as recorded.
 
-**Run.** `/process-factory:run` asks which edition you want to try and remembers it until you change it. It makes a copy of exactly that edition, tests it, and tells you what you are running and how to start it. Say "run locally" to have the edition in a folder on your computer: the folder is remembered and brought up to date after every confirmed change made through the build. If the project already lives on your computer, it runs from there. Only if you ask, an extension can be turned on or off for one trial, which changes no edition. Files you changed by hand in a trial folder are listed before they are overwritten.
+**Run.** `/startup:run` asks which edition you want to try and remembers it until you change it. It makes a copy of exactly that edition, tests it, and tells you what you are running and how to start it. Say "run locally" to have the edition in a folder on your computer: the folder is remembered and brought up to date after every confirmed change made through the build. If the project already lives on your computer, it runs from there. Only if you ask, an extension can be turned on or off for one trial, which changes no edition. Files you changed by hand in a trial folder are listed before they are overwritten.
 
-**Export.** `/process-factory:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Only a product whose phases are all confirmed is exported, and only after its tests pass in a copy of that edition. The export holds none of the factory's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
+**Export.** `/startup:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Only a product whose phases are all confirmed is exported, and only after its tests pass in a copy of that edition. The export holds none of the factory's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
 
 | The destination holds | What export does |
 | --- | --- |
@@ -159,13 +159,13 @@ A product is never finished. Whatever comes after the first release, you say it 
 | Another product or edition, or other files | Refuses. |
 | Files changed there by hand | Stops and lists them. |
 
-`/process-factory:status` shows, for each edition, the release it was last exported at and whether that export misses a later change.
+`/startup:status` shows, for each edition, the release it was last exported at and whether that export misses a later change.
 
 After each change `changes <slug>` shows what changed, which phases ran again and why, and which kept their confirmation and on what evidence.
 
 ### A product that was built elsewhere
 
-`/process-factory:adopt` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the adoption adds the `factory/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the factory built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the factory's standards only where a change touches it. A clean adoption is about 17 agent runs, 20 to 25 with rework.
+`/startup:adopt` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the adoption adds the `factory/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the factory built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the factory's standards only where a change touches it. A clean adoption is about 17 agent runs, 20 to 25 with rework.
 
 ### Technology
 
@@ -178,14 +178,14 @@ Requires Claude Code and Node.js 18 or later. Nothing else is installed.
 **Try it for one session**
 
 ```
-claude --plugin-dir /path/to/process-factory
+claude --plugin-dir /path/to/startup
 ```
 
-The path can be the unzipped folder or `process-factory.zip`.
+The path can be the unzipped folder or `startup.zip`.
 
 **Add it to your account**
 
-On claude.ai, open Customize > Plugins, choose Add > Upload plugin and select `process-factory.zip`. It then reaches Claude Code as a synced plugin the next time you start a session signed in to the same account (`/reload-plugins` loads it into a running session).
+On claude.ai, open Customize > Plugins, choose Add > Upload plugin and select `startup.zip`. It then reaches Claude Code as a synced plugin the next time you start a session signed in to the same account (`/reload-plugins` loads it into a running session).
 
 **Install it from a Git repository**
 
@@ -193,7 +193,7 @@ Put this folder in a repository. It already holds a marketplace file, so in Clau
 
 ```
 /plugin marketplace add <owner>/<repo>
-/plugin install process-factory@process-factory-marketplace
+/plugin install startup@startup-marketplace
 ```
 
 ## Use
@@ -201,18 +201,18 @@ Put this folder in a repository. It already holds a marketplace file, so in Clau
 Open Claude Code in the folder of the project you want to build in, then:
 
 ```
-/process-factory:build
+/startup:build
 ```
 
 and say what you want, in any order. Add more whenever it comes to mind. You never have to follow the phases yourself.
 
 | Command | What it does |
 | --- | --- |
-| `/process-factory:build` | Start a new solution, carry on with one, or change one that exists: what a pilot taught, a new client, a new or removed feature, a defect. This is the Project Manager. |
-| `/process-factory:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
-| `/process-factory:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
-| `/process-factory:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
-| `/process-factory:adopt` | Bring a product that was built without the factory under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
+| `/startup:build` | Start a new solution, carry on with one, or change one that exists: what a pilot taught, a new client, a new or removed feature, a defect. This is the Project Manager. |
+| `/startup:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
+| `/startup:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
+| `/startup:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
+| `/startup:adopt` | Bring a product that was built without the factory under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
 The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
 
@@ -294,7 +294,8 @@ The code itself is written in your project, outside `factory/`, in the folders t
 
 ## Updating the plugin
 
-- **From version 0.8 to 0.9** `/process-factory:start` is now `/process-factory:build`, and `/process-factory:learn` is gone: say the same things to `/process-factory:build`. What you confirmed stands. A product whose spec has settings gets a settings file named in its build plan at its first change after the update, so that change reopens the architecture. The "Reusable catalog" heading in `profile.md` is no longer used and can be deleted. The orchestrator's command for taking a newer design system version is now `take-version`.
+- **Version 0.10 renames the plugin** from `process-factory` to `startup`. The commands are now `/startup:build`, `/startup:run`, `/startup:export`, `/startup:adopt` and `/startup:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under the old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `STARTUP_PUSH`, `STARTUP_COMMIT`, `STARTUP_RUN`, `STARTUP_RUN_TIMEOUT` and `STARTUP_HOME`, and the key that signs your messages moves to `~/.claude/startup/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
+- **From version 0.8 to 0.9** the command `start` became `build`, and the command `learn` is gone: say the same things to `/startup:build`. What you confirmed stands. A product whose spec has settings gets a settings file named in its build plan at its first change after the update, so that change reopens the architecture. The "Reusable catalog" heading in `profile.md` is no longer used and can be deleted. The orchestrator's command for taking a newer design system version is now `take-version`.
 
 **If a solution is nearly finished, finish it before you update.** An update that adds a stage makes every later stage of a running solution run again, and its code stays locked until the rerun reaches the build.
 
@@ -332,7 +333,7 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - The brand facts: name, logo, colours, typefaces, tone.
 - The confirmations. One per phase, on its review page.
 - The usability test with real operators. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
-- Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and bring back what they teach through `/process-factory:build`.
+- Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and bring back what they teach through `/startup:build`.
 
 ## Good to know
 
@@ -342,7 +343,7 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - The copies of confirmed phases live in `factory/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that phase. The history is in git: every step is one commit, named after the solution and what happened, and every confirmation is a commit named after the solution, the phase and who confirmed it. The commits use your own git name. Saving never holds the work back: if the project is not a git repository, or git refuses, or the push fails, the orchestrator says so plainly and carries on, and the next save pushes what was left behind.
 - The review pages are made for reading in a browser. Comments you note on a page are kept in that browser until you copy them into the chat; they reach the factory only when you paste them.
 - What you write is kept twice. `factory/user-words/` holds it word for word, for people to read, and is saved to git. `factory/.messages.json` holds the last 500 messages, signed, so that confirmations can be checked; `factory/.gitignore` keeps that file, the counter and the lock out of git. Solutions created before version 0.5 do not have that file: add it, or keep those files out of your commits yourself.
-- The key that signs your messages is in `~/.claude/process-factory/` (or the folder named in `PROCESS_FACTORY_HOME`). It stops a file written into the project from passing as your message. It does not stop a program that deliberately reads the key from your home folder: the factory guards against shortcuts, not against an attacker on your machine. On another machine the key differs, so a confirmation there needs a message written there.
+- The key that signs your messages is in `~/.claude/startup/` (or the folder named in `STARTUP_HOME`). It stops a file written into the project from passing as your message. It does not stop a program that deliberately reads the key from your home folder: the factory guards against shortcuts, not against an attacker on your machine. On another machine the key differs, so a confirmation there needs a message written there.
 - Claude Code can start a turn on its own, for example when a background task ends. The factory leaves out the ones it can recognize, and never accepts a confirmation in the turn in which the audits passed. This has been tested with the scripts, not yet in a live run.
 - If one solution's state file is damaged, that solution is closed and the others carry on. The state from before the last change is kept beside it as `state.json.bak`.
 - Several commands can run at the same moment: the orchestrator makes them take turns, so no audit is lost.

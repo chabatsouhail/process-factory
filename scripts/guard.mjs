@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Hook guard for process-factory. Two jobs, both silent unless they block:
+// Hook guard for startup. Two jobs, both silent unless they block:
 //   prompt  count the user's messages and keep their words, signed, so a
 //           stage can only be confirmed with words the user actually wrote
 //           since its audits passed; and save those words to the project the
@@ -64,7 +64,7 @@ function keepWords(root, n, at, words) {
   const cut = words.length > WORDS_MAX_CHARS;
   const body = cut ? `${words.slice(0, WORDS_MAX_CHARS)}\n\n(Cut here: the message was ${words.length} characters long.)` : words;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (!exists(file)) fs.writeFileSync(file, `# What the user wrote on ${at.slice(0, 10)}\n\nKept word for word by the process factory, the moment each message arrived. Nobody edits this file.\n`);
+  if (!exists(file)) fs.writeFileSync(file, `# What the user wrote on ${at.slice(0, 10)}\n\nKept word for word by Startup, the moment each message arrived. Nobody edits this file.\n`);
   fs.appendFileSync(file, `\n## ${at.slice(11, 19)} UTC, message ${n}\n\n${body.trim()}\n`);
   saveFileNow(root, file, `The user wrote (message ${n})`);
 }
@@ -117,7 +117,7 @@ function onEdit(input) {
     const segments = path.relative(root, target).split(path.sep);
     const inLocks = segments[1] === LOCKS_DIRNAME;
     if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER || base === LOCK_FILE || inLocks || (segments.length === 1 && base === WORKSPACE_FILE)) {
-      deny('This file belongs to the process-factory orchestrator. Change stages only through scripts/factory.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
+      deny('This file belongs to the startup orchestrator. Change stages only through scripts/factory.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
       return;
     }
     if (segments[1] === REVIEW_DIRNAME) {

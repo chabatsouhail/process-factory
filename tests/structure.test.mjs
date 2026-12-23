@@ -29,7 +29,7 @@ test('every role of the pipeline has its agent, its title and a model that fits 
     assert.ok(ROLES[id], `${id} has no title`);
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(text.includes(ROLES[id]), `agents/${id}.md never says it is the ${ROLES[id]}`);
-    assert.ok(fm.description.startsWith(`${ROLES[id]} of the process factory`), `the description of ${id} starts with its title, so the user sees who is working`);
+    assert.ok(fm.description.startsWith(`${ROLES[id]} of Startup`), `the description of ${id} starts with its title, so the user sees who is working`);
     // What it says it does is what the pipeline gives it.
     const makes = STAGES.filter((s) => s.maker === id).map((s) => s.id);
     const audits = STAGES.filter((s) => s.auditors.includes(id)).map((s) => s.id);
@@ -329,7 +329,7 @@ function product() {
     g(home, 'clone', '-q', remote, dir);
     identity(dir);
     g(dir, 'checkout', '-q', '-b', `claude/${name}`);
-    const env = { ...process.env, PROCESS_FACTORY_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-')) };
+    const env = { ...process.env, STARTUP_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-')) };
     const run = (...args) => { const r = spawnSync(process.execPath, [FACTORY, ...args], { cwd: home, encoding: 'utf8', env }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
     const must = (...args) => { const r = run(...args); assert.ok(r.ok, `factory ${args.join(' ')} failed:\n${r.out}`); return r.out; };
     const say = (prompt) => spawnSync(process.execPath, [GUARD, 'prompt'], { cwd: home, input: JSON.stringify({ cwd: home, prompt }), encoding: 'utf8', env });
