@@ -192,10 +192,82 @@ export const roleTitle = (id) => ROLES[id] || id;
 export const who = (id) => (ROLES[id] ? `${ROLES[id]} (agent "${id}")` : `"${id}"`);
 export const whoAll = (ids) => ids.map(who).join(', ');
 
+// Adopting a product that was not built here. Five steps record it "as
+// found": what it is, how it works, how it looks, how it is built and how it
+// is run today. Nothing of the product is changed. When the last step is
+// confirmed, the nine phases above stand confirmed as found, and the product
+// goes on like one the factory built.
+export const ADOPT_STEPS = [
+  {
+    id: 'survey',
+    title: 'Survey',
+    steps: 'what the product is, what it is made of, whether it starts and its tests run',
+    maker: 'architect',
+    auditors: [], // the orchestrator checks it itself: it runs the product's own tests
+    artifacts: ['adoption/survey.json', 'adoption/survey.md'],
+    required: ['adoption/survey.json', 'adoption/survey.md'],
+  },
+  {
+    id: 'process-found',
+    title: 'Process as found',
+    steps: '1 Process research, 2 User research, read from the code and from what the user says',
+    maker: 'spec-writer',
+    auditors: ['spec-auditor', 'domain-guardian', 'code-reviewer'],
+    artifacts: ['spec.json'],
+    required: ['spec.json'],
+  },
+  {
+    id: 'design-found',
+    title: 'Design as found',
+    steps: '3 to 8, recorded from the screens that exist: nothing is redrawn',
+    maker: 'design-lead',
+    makers: ['design-lead', 'solution-designer'],
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
+    artifacts: ['design'],
+    required: [
+      'design/direction/as-found.md', 'design/tasks.md', 'design/information-architecture.md',
+      'design/wireframes/as-found.md', 'design/visual/as-found.md', 'design/prototype/as-found.md',
+    ],
+  },
+  {
+    id: 'architecture-found',
+    title: 'Architecture as found and safety net',
+    steps: '9 Technical architecture as it stands, and tests that hold today\'s behaviour',
+    maker: 'architect',
+    makers: ['architect', 'tester'],
+    auditors: ['architecture-auditor', 'code-reviewer', 'domain-guardian'],
+    artifacts: ['architecture'], // and the safety net, in the product, at the survey's net_path
+    required: ['architecture/architecture.md', 'architecture/data-model.md', 'architecture/build-plan.json', 'architecture/standards.md'],
+  },
+  {
+    id: 'rollout-found',
+    title: 'Rollout as found',
+    steps: '11 to 13 as they stand: where it runs, who uses it, what guides exist',
+    maker: 'rollout-planner',
+    auditors: ['release-auditor'],
+    artifacts: ['rollout'],
+    required: ['rollout/as-found.md'],
+  },
+];
+// Where an adoption keeps its own records, inside the solution folder.
+export const ADOPTION_DIRNAME = 'adoption';
+export const NET_STEP = 'architecture-found';
+
 export const STAGE_IDS = STAGES.map((s) => s.id);
-export const stageIndex = (id) => STAGE_IDS.indexOf(id);
+export const ADOPT_IDS = ADOPT_STEPS.map((s) => s.id);
+// A solution is on one pipeline at a time: the adoption steps while it is
+// being adopted, the nine phases otherwise. No id is used by both.
+export const pipelineOf = (state) => (state && state.pipeline === 'adopt' ? ADOPT_STEPS : STAGES);
+export const idsOf = (state) => pipelineOf(state).map((s) => s.id);
+export const adopting = (state) => Boolean(state && state.pipeline === 'adopt');
+const pipelineHolding = (id) => (ADOPT_IDS.includes(id) ? ADOPT_STEPS : STAGES);
+// The place of a stage in its own pipeline, and its definition.
+export const stageIndex = (id) => pipelineHolding(id).findIndex((s) => s.id === id);
+export const stageDef = (id) => pipelineHolding(id).find((s) => s.id === id) || null;
+export const makersOf = (stage) => (Array.isArray(stage.makers) && stage.makers.length ? stage.makers : [stage.maker]);
 // "Phase 3 of 9, Task Analysis and Information Architecture"
-export const phaseName = (id) => `Phase ${stageIndex(id) + 1} of ${STAGES.length}, ${STAGES[stageIndex(id)].title}`;
+export const phaseName = (id) => `${ADOPT_IDS.includes(id) ? 'Adoption step' : 'Phase'} ${stageIndex(id) + 1} of ${pipelineHolding(id).length}, ${stageDef(id).title}`;
+export const phaseWord = (id) => (ADOPT_IDS.includes(id) ? 'adoption step' : 'phase');
 
 // Folders the factory does not read. The first list is never read, wherever
 // it sits. The second holds names that are also ordinary words (a module for
@@ -361,13 +433,30 @@ export function loadBuildPlan(solutionDir) {
 // Where a stage keeps its artifacts: { base, rels }. Build artifacts live in
 // the project itself, at the paths the build plan names.
 export function stageArtifacts(rootDir, solutionDir, stageId) {
-  const stage = STAGES[stageIndex(stageId)];
+  const stage = stageDef(stageId);
+  const projectDir = path.dirname(rootDir);
+  if (stageId === NET_STEP) {
+    // The architecture as found, and the safety net the QA Engineer adds to the product.
+    const net = netPath(solutionDir);
+    const own = stage.artifacts.map((rel) => path.relative(projectDir, path.join(solutionDir, rel)).split(path.sep).join('/'));
+    return { base: projectDir, rels: net ? [...own, net] : own };
+  }
   if (stageId !== 'build') return { base: solutionDir, rels: stage.artifacts };
   const plan = loadBuildPlan(solutionDir);
-  const projectDir = path.dirname(rootDir);
   const list = (v) => (Array.isArray(v) ? v.filter((p) => typeof p === 'string' && p.trim()) : []);
   const rels = plan ? [...list(plan.code_paths), ...list(plan.test_paths)] : [];
   return { base: projectDir, rels, testRels: plan ? list(plan.test_paths) : [], ignoreRels: plan ? list(plan.ignore_paths) : [] };
+}
+
+// The survey of an adoption, or null.
+export function readSurvey(solutionDir) {
+  try { const data = readJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey.json')); return data && typeof data === 'object' && !Array.isArray(data) ? data : null; } catch { return null; }
+}
+// The one folder of the product an adoption may add to: the safety net.
+export function netPath(solutionDir) {
+  const survey = readSurvey(solutionDir);
+  const net = survey && typeof survey.net_path === 'string' ? survey.net_path.trim().replace(/\\/g, '/').replace(/\/+$/, '') : '';
+  return net && !net.startsWith('/') && !net.split('/').includes('..') && path.basename(net) === AUDIT_TESTS_DIRNAME ? net : null;
 }
 
 export function currentDigest(rootDir, solutionDir, stageId) {
@@ -400,12 +489,13 @@ export function loadState(solutionDir) {
   // after the new stage, with its audits and the user's confirmation. Later
   // stages already confirmed become invalid by themselves, because their
   // upstream chain now passes through the new stage.
-  const added = STAGE_IDS.filter((id) => !state.stages[id]);
+  const ids = idsOf(state);
+  const added = ids.filter((id) => !state.stages[id]);
   for (const id of added) state.stages[id] = emptyStage();
   if (added.length) {
     const first = Math.min(...added.map(stageIndex));
-    for (let i = first + 1; i < STAGE_IDS.length; i++) {
-      const st = state.stages[STAGE_IDS[i]];
+    for (let i = first + 1; i < ids.length; i++) {
+      const st = state.stages[ids[i]];
       if (['in_progress', 'submitted', 'ready'].includes(st.status)) {
         st.status = 'stale';
         st.audits = [];
@@ -416,7 +506,7 @@ export function loadState(solutionDir) {
   }
   // A phase that gained an auditor while it waited for the user is not ready
   // any more: the new auditor reports first. Confirmed phases stand.
-  for (const stage of STAGES) {
+  for (const stage of pipelineOf(state)) {
     const st = state.stages[stage.id];
     if (st.status !== 'ready') continue;
     const missing = stage.auditors.filter((name) => !(st.audits || []).some((a) => a.agent === name && a.digest === st.digest));
@@ -443,7 +533,7 @@ export function saveState(solutionDir, state) {
 // Chain value of a confirmed stage: binds its artifacts to everything upstream.
 export function chainOf(state, idx) {
   if (idx < 0) return 'root';
-  const st = state.stages[STAGE_IDS[idx]];
+  const st = state.stages[idsOf(state)[idx]];
   if (!st.confirmed) return null;
   return sha256(`${st.confirmed.base}:${st.confirmed.digest}`);
 }
@@ -608,7 +698,7 @@ export function partPinHolds(rootDir, solutionDir, state, part) {
 // solution was designed against, and the user has not yet chosen between
 // adopting it and keeping the older version.
 export function stageValidity(rootDir, solutionDir, state, idx) {
-  const id = STAGE_IDS[idx];
+  const id = idsOf(state)[idx];
   const st = state.stages[id];
   if (st.status !== 'confirmed' || !st.confirmed) return { valid: false, reason: st.status };
   const upstream = chainOf(state, idx - 1);
@@ -623,9 +713,10 @@ export function stageValidity(rootDir, solutionDir, state, idx) {
 
 // The first stage that is not valid is the only stage that may be worked on.
 export function firstOpenStage(rootDir, solutionDir, state) {
-  for (let i = 0; i < STAGES.length; i++) {
+  const ids = idsOf(state);
+  for (let i = 0; i < ids.length; i++) {
     const v = stageValidity(rootDir, solutionDir, state, i);
-    if (!v.valid) return { index: i, id: STAGE_IDS[i], reason: v.reason };
+    if (!v.valid) return { index: i, id: ids[i], reason: v.reason };
   }
   return null;
 }

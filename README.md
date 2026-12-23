@@ -2,7 +2,9 @@
 
 A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
 
-It is a Claude Code plugin: six skills, fifteen agents, two hooks and one orchestrator script, packaged together. This is version 0.8.0.
+A product that exists keeps changing, and the factory is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be adopted without changing a file of it.
+
+It is a Claude Code plugin: six skills, fifteen agents, two hooks and one orchestrator script, packaged together. This is version 0.9.0.
 
 ## How it works
 
@@ -40,15 +42,17 @@ Every phase runs the same cycle: **work, submit, audit, your review and confirma
 
 You are the Product Owner, and the conversation you talk to is the Project Manager. Inside the plugin each phase and each role keeps a short id that files and commands use (`spec`, `design-direction`, `tasks`, `wireframes`, `visual-system`, `prototype`, `architecture`, `build`, `rollout`; the agents are listed further down). You never need them.
 
-Ten things are enforced by a script and hooks, not left to the model's good will:
+Thirteen things are enforced by a script and hooks, not left to the model's good will:
 
 - **Phase order.** Only the first phase that is not yet confirmed can be worked on. Files of later phases cannot be written, and files of confirmed phases are locked.
 - **Strong audit gates.** A phase passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the Project Manager says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the Domain Expert and the QA Engineer every time; an auditor who passed is not dispatched again in that rework.
 - **The build runs in sprints.** The build cannot be handed to its auditors until every slice of the build plan has been built and passed by both of its checkers, in order. A sprint passes only with the QA Engineer's proof: a file that names, for every rule, state change and exception the slice covers, the test that proves it, from a run made after the slice was handed in.
-- **Upstream changes rerun everything after them.** When an auditor finds that an earlier phase must change, that phase is reopened and every phase from there runs again, in order, with its audits and your confirmation. Nothing in between is skipped. The one exception is a new look of the design system, described below.
+- **A change reruns what it touches, and a skipped phase is shown to be untouched.** When a confirmed phase is reopened, by you or by an auditor, it runs again in full. After you confirm it, the orchestrator compares it with the copy of what you confirmed before, item by item, and looks at each later phase in order. A phase keeps its confirmation only when its files are byte for byte what you confirmed, none of them names anything that changed, nothing that was added is missing from it, and the orchestrator's own checks on it still pass. It prints that evidence, and you are told. The first phase that fails one of these runs again in full, and what it changes is carried on. A change that cannot be tied to numbered items reaches every later phase. You can have any kept phase run all the same.
+- **An extension cannot break the core.** Every extension lives in folders of its own. The spec check refuses a core that depends on an extension; the orchestrator refuses a build in which shared code names one; and before the QA Engineer's pass counts, the orchestrator runs the tests itself on the whole product, on a copy without any extension, and on a copy with each extension alone.
+- **An adoption changes nothing of the product.** The orchestrator lists every file with its fingerprint before the first step and compares before and after every step. The hooks refuse edits to the product from the first minute.
 - **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a phase whose copy differs.
 - **The review page is the work itself.** The orchestrator makes the page of each phase from that phase's files and from the auditors' reports. No agent writes it, and the hooks let nobody edit it.
-- **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you adopt a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
+- **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you take a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
 - **No question about your business gets lost.** Every domain question an agent raises in a report is kept in a register. A phase cannot be confirmed while one is open, and only your own reply closes it. A point the Project Manager closes without asking you is shown to you with its reason when you confirm.
 - **Nothing is lost.** When the project is a git repository, the orchestrator commits and pushes the work after every step: each hand-in, each audit, each sprint, each confirmation. Work you have not confirmed is saved too and says so in its title. What you write is saved the moment you send it. Only the factory's own paths are committed, never a local settings file, never what else you have staged, and nothing is ever forced.
 - **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed phase. When a confirmed file changes outside the factory it names the files and, if you say so, restores them exactly.
@@ -121,7 +125,47 @@ Every solution in a workspace shares one design system, in two parts. The **rule
 - The UX Designer draws the tasks and the wireframes inside those rules, and the UI Designer applies the look to them in the prototype. The Head of Design audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the Head of Design approves it there.
 - The Head of Design changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
 - **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
-- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: adopt it or keep the older version, which the solution still holds in full. Adopting a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
+- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: take it or keep the older version, which the solution still holds in full. Taking a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
+
+### Changes, extensions and editions
+
+A product is never finished. Whatever comes after the first release, you say it to `/process-factory:build` in your own words, and the Project Manager sorts it:
+
+| Kind | What it is | Where it goes |
+| --- | --- | --- |
+| Core | Every client needs it. | The shared product. |
+| Setting | The same behaviour with a value that differs by client. | A setting with a standard value; an edition's own value in that edition's record. |
+| Extension | An optional part: some clients use it, the product works without it. | Folders of its own, apart from the shared code. |
+| Usability problem | People can do the task but stall or err. | The design. |
+| Defect | The product does not do what the spec says. | The code. |
+
+- **An extension is named after what it does, not after a client.** One client may use it, several, or none yet. It lives in folders of its own. An extension can say that it needs another one, or that it cannot be used with another one. Turning one off hides what it stored and never deletes it.
+- **A removal is sorted the same way.** Removed for everyone, it leaves the product. When only some clients must not have a core feature, it moves out of the core into an extension: the others keep it. If the rest of the core depends on it, you are told what would break before anything changes. An extension that an edition still includes cannot be deleted.
+- **A bug fix or a core feature is made once**, in the shared code, for every edition.
+- **A change reruns only the phases it touches.** The orchestrator compares what you confirmed before and after, id by id, and for every later phase it either runs it again and says why, or keeps its confirmation and prints the evidence. You can have any kept phase run all the same.
+
+**Editions.** An edition is a named list of extensions and setting values: for one client, for several, or a package such as "Basic" or "Pro". Every product, new or adopted, has the edition **Base** from the start: the core alone with the standard settings. Base cannot be renamed, deleted or given extensions, and no other edition can take its name. Before you confirm a build, the orchestrator itself runs the tests of the whole product, of the core without any extension, of each extension with only what it needs, and of every edition as recorded.
+
+**Run.** `/process-factory:run` asks which edition you want to try and remembers it until you change it. It makes a copy of exactly that edition, tests it, and tells you what you are running and how to start it. Say "run locally" to have the edition in a folder on your computer: the folder is remembered and brought up to date after every confirmed change made through the build. If the project already lives on your computer, it runs from there. Only if you ask, an extension can be turned on or off for one trial, which changes no edition. Files you changed by hand in a trial folder are listed before they are overwritten.
+
+**Export.** `/process-factory:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Only a product whose phases are all confirmed is exported, and only after its tests pass in a copy of that edition. The export holds none of the factory's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
+
+| The destination holds | What export does |
+| --- | --- |
+| Nothing | The first export. |
+| The same edition, an older release | Updates it. |
+| The same edition, the same content | Says it is up to date and touches nothing. |
+| The same edition, a newer release | Stops and tells you. |
+| Another product or edition, or other files | Refuses. |
+| Files changed there by hand | Stops and lists them. |
+
+`/process-factory:status` shows, for each edition, the release it was last exported at and whether that export misses a later change.
+
+After each change `changes <slug>` shows what changed, which phases ran again and why, and which kept their confirmation and on what evidence.
+
+### A product that was built elsewhere
+
+`/process-factory:adopt` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the adoption adds the `factory/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the factory built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the factory's standards only where a change touches it. A clean adoption is about 17 agent runs, 20 to 25 with rework.
 
 ### Technology
 
@@ -157,16 +201,18 @@ Put this folder in a repository. It already holds a marketplace file, so in Clau
 Open Claude Code in the folder of the project you want to build in, then:
 
 ```
-/process-factory:start
+/process-factory:build
 ```
 
 and say what you want, in any order. Add more whenever it comes to mind. You never have to follow the phases yourself.
 
 | Command | What it does |
 | --- | --- |
-| `/process-factory:start` | Start a new solution or carry on with one. This is the Project Manager. |
+| `/process-factory:build` | Start a new solution, carry on with one, or change one that exists: what a pilot taught, a new client, a new or removed feature, a defect. This is the Project Manager. |
+| `/process-factory:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
+| `/process-factory:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
 | `/process-factory:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
-| `/process-factory:learn` | Feed back what a pilot or a new client taught: sort it (core, config or extension for a change to the product, or a usability problem, or a defect), reopen the earliest stage it touches, update the reusable catalog, promote proven components into the design system. |
+| `/process-factory:adopt` | Bring a product that was built without the factory under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
 The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
 
@@ -177,9 +223,11 @@ What you will be asked for: answers to questions about your business and your br
 ```
 .claude-plugin/plugin.json     the manifest
 skills/
-  start/                       the Project Manager: intake, dispatching, sprints, questions, review pages, your confirmations
+  build/                       the Project Manager: intake, dispatching, sprints, questions, review pages, your confirmations, every change, and the editions
+  run/                         trying an edition, also in a folder on your computer
+  export/                      delivering an edition's source code to a repository or folder of its own
   status/                      plain status report
-  learn/                       the productization loop after rollout
+  adopt/                       adopting a product that was built without the factory
   process-spec/                how to write the process spec: method, format, a worked example
   design-system/               the shared design system and the design direction: method and file formats
   factory-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
@@ -200,7 +248,10 @@ agents/                        the file name is the agent's id; its title is wha
   code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, server-side enforcement, security, error handling
   release-auditor              Release Manager: the last check of the whole chain: ready to deploy, ready for operators
 scripts/
-  factory.mjs                  the orchestrator: order, audit gates, sprints, confirmations, reruns, traceability
+  factory.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, adoption, traceability
+  change.mjs                   compares two versions of a phase's files and names what changed, id by id
+  adoption.mjs                 the orchestrator's own checks during an adoption: untouched files, the survey, origins
+  editions.mjs                 the editions, the product copied as one edition, and exporting it
   review.mjs                   makes the review page of each phase from its files
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
   spec.mjs                     the spec gap checker and the spec.md generator
@@ -214,13 +265,16 @@ In your project, the factory keeps its work in one folder:
 
 ```
 factory/
-  profile.md                   your standing technology defaults, your brand facts and the reusable catalog
+  profile.md                   your standing technology defaults and your brand facts
   workspace.json               the branch every session saves to (owned by the orchestrator)
   user-words/                  everything you wrote, word for word, one file per day
   design-system/versions/      the published versions of the shared design system; written only by the orchestrator
   <solution>/
     notes/                     your words about the business, verbatim, and the results of tests with real users
     spec.json, spec.md         the process spec and its readable version
+    editions/                  one small record per edition: the extensions it includes, the settings that differ
+    run.json, exports.json     the edition chosen for trying, and the record of every export
+    adoption/                  only for an adopted product: the survey and the record of its files as they were
     design/direction/          interaction principles, content guide, message catalog, and this solution's own
                                copy of the rules of the design system (system/) with its pin
     design/visual/             component inventory, visual direction, and this solution's own copy of the look
@@ -239,6 +293,8 @@ factory/
 The code itself is written in your project, outside `factory/`, in the folders the build plan names.
 
 ## Updating the plugin
+
+- **From version 0.8 to 0.9** `/process-factory:start` is now `/process-factory:build`, and `/process-factory:learn` is gone: say the same things to `/process-factory:build`. What you confirmed stands. A product whose spec has settings gets a settings file named in its build plan at its first change after the update, so that change reopens the architecture. The "Reusable catalog" heading in `profile.md` is no longer used and can be deleted. The orchestrator's command for taking a newer design system version is now `take-version`.
 
 **If a solution is nearly finished, finish it before you update.** An update that adds a stage makes every later stage of a running solution run again, and its code stays locked until the rerun reaches the build.
 
@@ -268,7 +324,7 @@ The Project Manager runs on whatever model your session uses. It coordinates man
 
 When a phase or a sprint keeps failing, the Project Manager raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
+A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. A change costs what it touches: the reopened phase, each later phase the orchestrator cannot show untouched, and in the build only the sprints whose slices hold something that changed, plus the audit of the whole product. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
@@ -276,7 +332,7 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - The brand facts: name, logo, colours, typefaces, tone.
 - The confirmations. One per phase, on its review page.
 - The usability test with real operators. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
-- Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and `/process-factory:learn` brings back what they teach.
+- Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and bring back what they teach through `/process-factory:build`.
 
 ## Good to know
 

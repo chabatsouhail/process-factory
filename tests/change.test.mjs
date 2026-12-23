@@ -1,0 +1,222 @@
+// A change reruns only what it touches, and an existing product is adopted
+// without changing a file of it.
+// Run from the plugin root: node --test tests/*.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { workspace, record, nextOf, passAndConfirm, denied, PLUGIN } from './helpers.mjs';
+import { product, settle, git, TEST_FILE } from './product.mjs';
+import { SURVEY, existingProduct, specAsFound, adoptAll } from './adopted.mjs';
+import { REPORT } from './helpers.mjs';
+
+const confirmNow = (ws, slug, stage) => {
+  for (const a of nextOf(ws, slug).waiting) record(ws, slug, stage, a);
+  ws.say('Yes, confirmed.');
+  return ws.run('confirm', slug, stage, '--by', 'Tester', '--words', 'Yes, confirmed.');
+};
+
+test('a change reruns the phases it touches and keeps the others, each with its evidence', () => {
+  const ws = workspace();
+  product(ws, { until: 'rollout' });
+  ws.say('Cancelling must be possible until the day before.');
+  // The kind of change and the user's words are part of the record.
+  assert.match(ws.run('reopen', 'demo', 'spec', '--kind', 'nonsense', '--reason', 'x').out, /REFUSED/);
+  ws.must('reopen', 'demo', 'spec', '--kind', 'core', '--reason', 'the cancel rule changes', '--by', 'Tester', '--words', 'Cancelling must be possible until the day before.');
+  ws.must('begin', 'demo', 'spec');
+  const spec = ws.read('demo/spec.json');
+  spec.rules.find((r) => r.id === 'R-05').statement = 'An approved request can be cancelled until the day before its start date.';
+  ws.write('demo/spec.json', spec);
+  ws.must('submit', 'demo', 'spec');
+  const first = confirmNow(ws, 'demo', 'spec').out;
+  assert.match(first, /What changed in "spec", by id: R-05\./);
+  assert.match(first, /\(stage "design-direction"\) runs again: its files name what changed: R-05/);
+  const said = settle(ws);
+  for (const kept of ['tasks', 'wireframes', 'visual-system', 'prototype', 'rollout']) assert.match(said, new RegExp(`\\(stage "${kept}"\\) does not run again: its \\d+ file\\(s\\) are byte for byte what Tester confirmed on [-0-9]+ \\(fingerprint [0-9a-f]{12}\\), none of them names any of the 1 id\\(s\\) that changed`), `${kept} keeps its confirmation, on evidence`);
+  for (const again of ['architecture', 'build']) assert.match(said, new RegExp(`\\(stage "${again}"\\) runs again: its files name what changed: R-05`));
+  assert.equal(nextOf(ws, 'demo').action, 'done');
+  const state = ws.read('demo/state.json');
+  assert.equal(state.releases, 2, 'the build ran again, so the product is one release further');
+  // The record of the change says all of it afterwards.
+  const record_ = ws.must('changes', 'demo');
+  assert.match(record_, /Change 1, started [-0-9]+ at "spec", finished/);
+  assert.match(record_, /why: \[core\] the cancel rule changes \(the user: "Cancelling must be possible until the day before\."\)/);
+  assert.match(record_, /tasks: did not run again\. its 2 file\(s\) are byte for byte/);
+  assert.match(record_, /build: ran again because its files name what changed: R-05/);
+
+  // A phase that is looked at again and not changed touches nothing.
+  ws.must('reopen', 'demo', 'architecture', '--reason', 'a second look');
+  ws.must('begin', 'demo', 'architecture');
+  ws.must('submit', 'demo', 'architecture');
+  const none = confirmNow(ws, 'demo', 'architecture').out;
+  assert.match(none, /What changed in "architecture", by id: nothing\./);
+  assert.match(none, /\(stage "build"\) does not run again/);
+  assert.match(none, /\(stage "rollout"\) does not run again/);
+  assert.equal(ws.read('demo/state.json').releases, 2);
+
+  // The user can have every later phase run all the same.
+  ws.must('reopen', 'demo', 'architecture', '--reason', 'run it all', '--full');
+  ws.must('begin', 'demo', 'architecture');
+  ws.must('submit', 'demo', 'architecture');
+  assert.match(confirmNow(ws, 'demo', 'architecture').out, /every later phase was asked to run again[^]*\(stage "build"\) runs again/);
+  assert.match(settle(ws), /\(stage "rollout"\) runs again/);
+
+  // A change that cannot be tied to an id reaches every later phase.
+  ws.must('reopen', 'demo', 'tasks', '--reason', 'the wording of a task');
+  ws.must('begin', 'demo', 'tasks');
+  ws.write('demo/design/tasks.md', '# Tasks\n\nA paragraph that names no id at all.\n');
+  ws.must('submit', 'demo', 'tasks');
+  const wide = confirmNow(ws, 'demo', 'tasks').out;
+  assert.match(wide, /cannot be tied to ids alone[^]*so every phase after it runs again/);
+  assert.match(wide, /\(stage "wireframes"\) runs again/);
+});
+
+test('something added to the spec makes every phase that lacks it run again', () => {
+  const ws = workspace();
+  product(ws, { until: 'rollout' });
+  ws.say('Add a rule for part-time staff.');
+  ws.must('reopen', 'demo', 'spec', '--kind', 'core', '--reason', 'a rule for part-time staff', '--by', 'Tester', '--words', 'Add a rule for part-time staff.');
+  ws.must('begin', 'demo', 'spec');
+  const spec = ws.read('demo/spec.json');
+  spec.rules.push({ id: 'R-09', statement: 'Part-time staff ask in half days.', kind: 'validation', applies_to: ['S-01'], enforced_by: 'system', variability: 'core', source: 'HR officer' });
+  ws.write('demo/spec.json', spec);
+  ws.must('submit', 'demo', 'spec');
+  const out = confirmNow(ws, 'demo', 'spec').out;
+  assert.match(out, /What changed in "spec", by id: R-09/);
+  assert.match(out, /\(stage "design-direction"\) runs again/, 'a rule that can refuse needs its message');
+  assert.doesNotMatch(out, /design-direction"\) does not run again/);
+});
+
+test('adopt: five steps record a product as found, no file of it changes, and it can be taken away again', () => {
+  const ws = workspace();
+  existingProduct(ws);
+  const before = git(ws.dir, 'ls-files').stdout;
+  // Work that is not committed would be lost in the comparison: refused.
+  ws.project('src/draft.js', '// not committed\n');
+  assert.match(ws.run('adopt', 'leave', '--name', 'Leave desk').out, /REFUSED/);
+  fs.rmSync(path.join(ws.dir, 'src/draft.js'));
+  assert.match(ws.must('adopt', 'leave', '--name', 'Leave desk'), /3 file\(s\) of the product are on record with their fingerprints, at commit [0-9a-f]{12}[^]*Five steps: survey > process-found > design-found > architecture-found > rollout-found/);
+  assert.match(ws.run('adopt', 'second', '--name', 'Second').out, /REFUSED/, 'one product per adoption');
+
+  // The edit guard locks the product from the first minute.
+  const edit = (file) => ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, file) } });
+  assert.ok(denied(edit('src/leave.js')), 'the product is locked');
+  assert.ok(denied(edit('factory/leave/adoption/baseline.json')), 'and so is the record of it');
+
+  // Step 1: the survey says what is true, and the orchestrator runs the product to check.
+  ws.must('begin', 'leave', 'survey');
+  ws.write('leave/adoption/survey.md', '# Survey\n');
+  ws.write('leave/adoption/survey.json', { ...SURVEY, test_command: 'node -e "process.exit(1)"' });
+  assert.match(ws.run('submit', 'leave', 'survey').out, /REFUSED/, 'a survey that says the tests pass when they do not is refused');
+  ws.write('leave/adoption/survey.json', { ...SURVEY, secrets: [{ name: 'API_KEY', where: '.env', used_for: 'sk-live-4f9a8b7c6d5e4f3a2b1c' }] });
+  assert.match(ws.run('submit', 'leave', 'survey').out, /REFUSED[^]*secret/i, 'a secret is named, never copied');
+  ws.write('leave/adoption/survey.json', SURVEY);
+  // A file of the product that changed stops the step.
+  fs.appendFileSync(path.join(ws.dir, 'src/leave.js'), '// improved\n');
+  assert.match(ws.run('submit', 'leave', 'survey').out, /REFUSED[^]*src\/leave\.js/);
+  git(ws.dir, 'checkout', '--', 'src/leave.js');
+  const surveyed = ws.must('submit', 'leave', 'survey');
+  assert.match(surveyed, /passed the orchestrator's own checks/);
+  assert.match(surveyed, /about 17 agent runs[^]*The user can stop here/);
+  assert.equal(nextOf(ws, 'leave').action, 'confirm', 'no auditor: the orchestrator checked it by running');
+  ws.say('Yes, go on.');
+  ws.must('confirm', 'leave', 'survey', '--by', 'Tester', '--words', 'Yes, go on.');
+
+  // Step 2: every fact says where it comes from, and the file and line are real.
+  ws.must('begin', 'leave', 'process-found');
+  const spec = specAsFound();
+  ws.say(spec.goal.confirmed_words);
+  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
+  const wrong = specAsFound();
+  wrong.rules[0].evidence = [{ file: 'src/leave.js', line: 4000 }];
+  ws.write('leave/spec.json', wrong);
+  assert.match(ws.run('submit', 'leave', 'process-found').out, /REFUSED[^]*R-01/);
+  delete wrong.rules[0].origin;
+  ws.write('leave/spec.json', wrong);
+  assert.match(ws.run('submit', 'leave', 'process-found').out, /REFUSED[^]*R-01/);
+  ws.write('leave/spec.json', spec);
+  assert.match(ws.must('submit', 'leave', 'process-found'), /item\(s\) are marked "from the code", each with the file and line it was read from/);
+  passAndConfirm(ws, 'leave', 'process-found');
+
+  // Step 3: the design is described, nothing is redrawn.
+  ws.must('begin', 'leave', 'design-found');
+  for (const f of ['direction/as-found.md', 'visual/as-found.md', 'tasks.md', 'information-architecture.md', 'wireframes/as-found.md', 'prototype/as-found.md']) ws.write(`leave/design/${f}`, `# ${f}\n`);
+  ws.must('submit', 'leave', 'design-found');
+  passAndConfirm(ws, 'leave', 'design-found');
+
+  // Step 4: the architecture as it stands, and the safety net, the one place that is added to.
+  ws.must('begin', 'leave', 'architecture-found');
+  assert.ok(denied(edit('src/leave.js')), 'the product stays locked');
+  assert.ok(!denied(edit('test/spec-tests/net.test.js')), 'the safety net can be written now');
+  for (const f of ['architecture.md', 'data-model.md', 'standards.md']) ws.write(`leave/architecture/${f}`, `# ${f}\n`);
+  const ids = [];
+  for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
+  for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
+  for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
+  const plan = { stack: 'node', code_paths: ['src'], test_paths: ['test'], test_command: 'node --test', run_command: 'node src/leave.js', setup_command: 'node -e 0', slices: [{ id: 'SL-01', name: 'the product as found', covers: ids, depends_on: [], done_when: 'it exists', as_found: true }], not_in_code: [] };
+  ws.write('leave/architecture/build-plan.json', plan);
+  const prove = JSON.parse(ws.must('trace', 'leave', '--json')).must_prove;
+  ws.project('test/spec-tests/net.test.js', `const test = require('node:test');\nconst assert = require('node:assert');\ntest('${prove[0]} holds', () => { assert.fail('not what the product does'); });\n`);
+  assert.match(ws.run('submit', 'leave', 'architecture-found').out, /REFUSED/, 'a safety net that fails on the untouched product is refused');
+  ws.project('test/spec-tests/net.test.js', TEST_FILE(prove.slice(1)));
+  assert.match(ws.run('submit', 'leave', 'architecture-found').out, new RegExp(`REFUSED[^]*${prove[0]}`), 'every rule, transition and exception has its test');
+  ws.project('test/spec-tests/net.test.js', TEST_FILE(prove));
+  ws.must('submit', 'leave', 'architecture-found');
+  passAndConfirm(ws, 'leave', 'architecture-found');
+
+  // Step 5, and the product stands like one the factory built.
+  ws.must('begin', 'leave', 'rollout-found');
+  ws.write('leave/rollout/as-found.md', '# Rollout as found\n');
+  ws.must('submit', 'leave', 'rollout-found');
+  assert.match(passAndConfirm(ws, 'leave', 'rollout-found'), /adopted/i);
+  const state = ws.read('leave/state.json');
+  assert.ok(state.adopted);
+  assert.equal(state.releases, 1, 'the existing code counts as one finished release');
+  for (const s of ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout']) { assert.equal(state.stages[s].status, 'confirmed'); assert.equal(state.stages[s].confirmed.as_found, true); }
+  assert.equal(nextOf(ws, 'leave').action, 'done');
+  assert.match(ws.must('status', 'leave'), /recorded as found, confirmed by Tester/);
+  assert.equal(git(ws.dir, 'diff', '--stat', 'HEAD', '--', 'src', 'test/leave.test.js').stdout, '', 'no file of the product changed');
+  // Base exists from the start, and the adopted product can be tried.
+  assert.match(ws.must('run', 'leave'), /so it is Base/);
+
+  // One command takes the adoption away again, on the user's word.
+  assert.match(ws.run('adopt', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
+  ws.say('Take it away.');
+  ws.must('adopt', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.');
+  assert.ok(!fs.existsSync(path.join(ws.root, 'leave')) && !fs.existsSync(path.join(ws.dir, 'test/spec-tests')));
+  assert.equal(git(ws.dir, 'ls-files', 'src', 'test').stdout, before.split('\n').filter((f) => /^(src|test)\//.test(f)).join('\n') + '\n');
+});
+
+test('after an adoption a change goes through the build, and the safety net must still pass', () => {
+  const ws = workspace();
+  adoptAll(ws);
+  ws.say('The balance check lets one day too many through. Fix it.');
+  ws.must('reopen', 'leave', 'build', '--kind', 'defect', '--reason', 'the balance check is off by one', '--by', 'Tester', '--words', 'The balance check lets one day too many through. Fix it.');
+  assert.match(ws.must('begin', 'leave', 'build'), /No slice of the build plan needs building\. The Software Engineer makes the change/);
+  assert.ok(!denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, 'src/leave.js') } })), 'the product can be changed now, through the build');
+  fs.appendFileSync(path.join(ws.dir, 'src/leave.js'), '// R-01 corrected\n');
+  assert.match(ws.must('submit', 'leave', 'build'), /Before the QA Engineer audits, run: prove leave/);
+  // The change broke something the product did before: the orchestrator's own run shows it, and the QA Engineer cannot pass.
+  const net = path.join(ws.dir, 'test/spec-tests/net.test.js');
+  const held = fs.readFileSync(net, 'utf8');
+  fs.writeFileSync(net, `${held}test('what the product did before', () => { throw new Error('no longer'); });\n`);
+  assert.match(ws.run('prove', 'leave').out, /FAILED: the whole product[^]*REFUSED: The build is not proven/);
+  ws.write('leave/reports/build/tester-r2.md', REPORT('build', 'tester').replace('round 1', 'round 2'));
+  assert.match(ws.run('audit', 'leave', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r2.md').out, /REFUSED[^]*The orchestrator's own run failed for the whole product/);
+  fs.writeFileSync(net, held);
+  assert.match(ws.must('prove', 'leave'), /PASSED: the whole product/);
+  // An adoption that has been changed since can no longer be taken away.
+  ws.say('Take it away.');
+  assert.match(ws.run('adopt', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
+});
+
+test('the commands the user has are build, run, export, adopt and status, and nothing else', () => {
+  const skills = fs.readdirSync(path.join(PLUGIN, 'skills')).sort();
+  assert.deepEqual(skills, ['adopt', 'build', 'design-system', 'export', 'factory-rules', 'process-spec', 'run', 'status']);
+  for (const s of ['adopt', 'build', 'export', 'run', 'status']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
+  const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+  for (const file of [...read('skills'), ...read('agents'), ...read('scripts'), 'README.md']) {
+    const text = fs.readFileSync(path.join(PLUGIN, file), 'utf8');
+    assert.doesNotMatch(text.replace(/`\/process-factory:(start|learn)` is (now|gone)[^.]*\./g, ''), /process-factory:(start|learn|client)\b|start skill|clients\/|writeZip|\.zip\b(?!`\.| and select|\. It then)/, `${file} still speaks of a command or a file that is gone`);
+  }
+});

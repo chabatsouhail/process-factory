@@ -27,7 +27,7 @@ A stage is a phase of the work. The user sees its title and the title of each ro
 
 The user is the Product Owner: they give the domain knowledge, answer every domain question, and confirm every phase. The lead conversation is the Project Manager: it runs the orchestrator, dispatches the agents and speaks with the user. No agent manages another. The orchestrator keeps the order.
 
-Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the Domain Expert and the QA Engineer every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, that stage is reopened and every stage from there on runs its full cycle again, in order. Nothing in between is skipped, even when a stage turns out to need no change. One case is lighter by design: a solution that adopts a design system version whose look alone changed keeps its design direction, tasks, wireframes and visual design system stage, and runs again from the prototype.
+Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the Domain Expert and the QA Engineer every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, or the user asks for a change, that stage is reopened and runs its full cycle again. What happens to the stages after it is decided by the orchestrator alone: see "A change reruns what it touches" below. A solution that takes a design system version whose look alone changed keeps its design direction, tasks, wireframes and visual design system stage, and runs again from the prototype.
 
 **The build runs in sprints** inside that cycle, one per slice of the confirmed build plan. The Software Engineer builds a slice, the QA Engineer and the Senior Software Engineer check it, and a fail is fixed before the next slice starts. The user gets a short note after each sprint and confirms nothing until the end. After the last sprint all five auditors of the build check the whole product once, and then the user confirms. The detail is in the build section of `stages.md`.
 
@@ -43,7 +43,7 @@ What each stage must produce is in [reference/stages.md](reference/stages.md). H
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" <command>
 ```
 
-Only the Project Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `reopen`, `adopt`, `keep-pin`, `answer`, `restore`, `review`, `save`, `sync` and `branch`. Agents never run them and never edit `state.json`. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `sprint <slug>` (the board), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens and the message wording into their work.
+Only the Project Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `reopen`, `prove`, `adopt`, `take-version`, `keep-pin`, `answer`, `restore`, `review`, `save`, `sync` and `branch`. Agents never run them and never edit `state.json`. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `changes`, `sprint <slug>` (the board), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens and the message wording into their work.
 
 Every agent starts with:
 
@@ -69,6 +69,13 @@ factory/
                              (usability-results-<date>.md)
     spec.json                the process spec, source of truth
     spec.md                  generated from spec.json for reading
+    editions/<id>.json       one record per edition: the extensions it includes and the setting
+                             values that differ from the standard. Written by the Project Manager.
+                             The edition Base (the core alone) has no file.
+    run.json, exports.json   what is chosen for trying, and every export. The orchestrator's.
+    run/                     the copy the orchestrator makes for trying. Hands off.
+    adoption/                only for a product that was adopted: the survey, and the
+                             orchestrator's own records (baseline.json, *-check.json). Hands off those.
     design/direction/        interaction.md, content-guide.md, messages.json (which messages exist)
     design/direction/system/ this solution's own copy of the rules of the design system:
                              system.json, patterns.md, content-guide.md. The Head of Design changes
@@ -162,7 +169,36 @@ shows what is not yet traced anywhere. An id in a file that the spec does not de
 | Exceptions | Real alternate paths with their own screens, states and tests |
 | Config | Settings with defaults, changeable without code |
 
-Variability decides where a thing lives: **core** is built once and fixed, **config** is a setting, an **extension** is isolated so it can be left out of the next implementation. Standardize the invariant, configure the variation, customize only what is truly distinctive. Configure what the platform or framework already does before writing new code.
+Variability decides where a thing lives: **core** is built once and is the same for every client, **config** is a setting with a standard value, an **extension** is an optional part that lives apart so the product works without it. Standardize the invariant, configure the variation, and make an extension only of what some clients must be able to do without. Configure what the platform or framework already does before writing new code.
+
+## Extensions and editions
+
+One product serves several clients. What differs between them is held in two ways only: setting values, and extensions.
+
+- **An extension is an optional part of the product, named after what it does** ("Carrier labels", `X-01`), never after a client. One client may use it, several, or none yet. A core feature that one client must not have is moved out of the core into an extension: the clients that had it keep it, that client leaves it out.
+- **In the spec** every extension is listed under `extensions`, and every item that belongs to one says so (`"extension": "X-01"`). The core never depends on an extension. An extension depends on another only when it says so (`requires`), and it may say that it cannot be used with another (`excludes`). The spec check refuses everything else, and it checks that the spec is whole without any extension and with each one and only what it needs.
+- **In the code** every extension has one code folder and one tests folder of its own, named in the build plan. Everything of the extension is there and nowhere else. Shared code never names an extension, its ids or its folder: it offers a place to plug in and takes whatever extensions are present. The orchestrator refuses a sprint or a build that breaks this.
+- **In the tests** what belongs to an extension is proven by tests in that extension's tests folder, and the core by tests outside every extension's folder. The orchestrator then runs the tests itself (`prove`): on the whole product, on a copy without any extension, on a copy with each extension and only what it needs, and on a copy of every edition as recorded. A copy is the product without the folders of the extensions that are left out, with the settings file holding that copy's values. That run is what shows an extension cannot break the core.
+- **Turning an extension off hides what it stored and never deletes it.** An extension keeps its data in its own tables, files or fields. A product that runs without the extension leaves them alone, and shows them again when the extension is back. No migration, start-up step or clean-up removes an absent extension's data. The Solution Architect designs it so, the Software Engineer builds it so, and the Senior Software Engineer checks it.
+- **An edition is a named list of extensions and setting values**, for one client, for several, or a package such as "Basic". Each has one record, `editions/<id>.json`. The Project Manager writes it from the user's words. Agents read it and never edit it. The edition **Base** exists in every product and is the core alone with the standard settings; no other edition may take that name.
+- **Settings reach the code through one generated file.** The build plan names it (`settings_path`). The orchestrator writes it with the standard value of every setting, and writes an edition's values into a copy made for that edition. The code reads settings from that file and nowhere else, and nobody edits it by hand.
+
+## A change reruns what it touches
+
+When a confirmed stage is reopened, a **change** starts. After the user confirms the reopened stage again, the orchestrator compares its files with the confirmed copy it kept, item by item, and collects the ids that were added, changed or removed. Then it looks at each later stage, in order:
+
+- A stage **keeps its confirmation** only when all of this holds: its files are byte for byte what the user confirmed; none of them names an id that changed; nothing that was added is missing from it (the trace); and the orchestrator's own checks on it still pass (the build plan against the spec, the generated files, the separation of extensions, the design system pin). The orchestrator records the evidence, and the user is told.
+- The first stage that fails one of these **runs again in full**: maker, every auditor, the user's confirmation. What it changes is added to the change, and the stages after it are looked at the same way.
+- A change that cannot be tied to ids (text outside any numbered item, a picture, a file that is not text) reaches every later stage.
+- In the build, the sprints whose slices cover nothing that changed stand. The whole product is still audited once, and the QA Engineer runs everything.
+
+For you as an agent this means: when your stage runs again in a change, your task message says why and which ids changed. **As a maker, rework what the change touches and leave the rest exactly as the user confirmed it**: an edit you make elsewhere widens the change for every stage after you. Say in your report what you changed and why. **As an auditor, check the whole stage** as always: the change may have broken something it does not name. Nobody but the orchestrator decides that a stage is untouched. `changes <slug>` shows the record.
+
+## Adopting an existing product
+
+A product built without the factory is recorded as found, in five steps, before it is changed: `survey`, `process-found`, `design-found`, `architecture-found`, `rollout-found`. When your task message names one of these stages, read [reference/adoption.md](reference/adoption.md) before anything else and follow it. In short: you record what is there and change no file of the product; every fact read from the code names its file and line; what looks wrong is listed as "intended or bug?" and never fixed; a secret is named, never copied.
+
+After an adoption the product's nine stages stand confirmed "as found". What a change touches gets a slice of its own and is held to every standard of this document. What it does not touch stays as found: the trace does not ask old screens for messages, or old code for ids, until a change reaches them. The safety-net tests of the adoption are part of the product's tests and must pass after every change.
 
 ## Design direction, visual design system and the shared design system
 
@@ -172,7 +208,7 @@ The Head of Design sets the rules in two stages, on top of a design system share
 
 **Nothing is retyped.** `factory.mjs generate <slug>` writes `design/prototype/tokens.css` at the prototype stage, and the files the build plan names under `tokens_path` and `messages_path` at the build stage. The orchestrator refuses a prototype, a sprint or a build whose copy differs from what it generates. Nobody edits those files by hand: change the tokens or the wording at their source, then generate again.
 
-**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the screens that use it, why nothing in the system serves, and whether another solution would plausibly reuse it. A token added at the prototype goes in `design/prototype/tokens.json`. The Head of Design approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution; `/process-factory:learn` can promote it into the shared system later. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
+**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the screens that use it, why nothing in the system serves, and whether another solution would plausibly reuse it. A token added at the prototype goes in `design/prototype/tokens.json`. The Head of Design approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution. It can be promoted into the shared system later, as a change to the stage that owns that part of the system. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
 
 Brand facts (name, logo, colours, typefaces, tone) are the user's, like business facts. Nobody guesses one. The name and the tone are settled at the design direction; the logo, the colours and the typefaces at the visual design system stage.
 

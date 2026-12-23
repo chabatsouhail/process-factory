@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, STAGES, STAGE_IDS, findRoot, rootsFor, exists, loadState, stageArtifacts,
+  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, adopting, netPath, NET_STEP, ADOPTION_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   keyDir, readKey, signMessage, signedMarker,
 } from './lib.mjs';
@@ -124,6 +124,14 @@ function onEdit(input) {
       deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/factory.mjs review <slug> <stage>');
       return;
     }
+    if ((segments[1] === ADOPTION_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json') {
+      deny('This file is the orchestrator\'s own record of what it compared or ran. Nobody edits it. It is written again by the command that made it (adopt, submit, prove).');
+      return;
+    }
+    if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {
+      deny('This belongs to the orchestrator: the edition chosen for trying, the copy made to try it, and the exports. A copy is made again each time, so an edit there is lost and never reaches the product. Change the product in its own code, through the build, and the choice with: node scripts/factory.mjs run <slug> --edition <name>');
+      return;
+    }
     if (segments[0] === WORDS_DIRNAME) {
       deny('This folder holds what the user wrote, word for word, kept by the hook the moment each message arrived. Nobody edits it. What the user says about the business also goes, verbatim, in the solution\'s notes/ folder.');
       return;
@@ -153,8 +161,19 @@ function onEdit(input) {
     if (!state) continue;
     let open;
     try { open = firstOpenStage(root, solutionDir, state); } catch { continue; }
-    for (let i = 0; i < STAGES.length; i++) {
-      const id = STAGE_IDS[i];
+    // While a product is adopted, no file of it changes. The one place that
+    // is added to is the safety net, while its step is being worked on.
+    if (adopting(state) && !isInside(root, target) && isInside(path.dirname(root), target)) {
+      const net = netPath(solutionDir);
+      const netOpen = net && isInside(path.resolve(path.dirname(root), net), target) && open && open.id === NET_STEP && state.stages[NET_STEP].status === 'in_progress';
+      if (!netOpen) {
+        deny(`${slug} is being adopted: an adoption records the product as it is and changes no file of it. ${net ? `The only place it adds to is the safety net, ${net}/, while the step "${NET_STEP}" is in progress.` : 'Nothing of the product is written.'} What looks wrong is listed as "intended or bug?" for the user, never fixed here.`);
+        return;
+      }
+    }
+    const ids = idsOf(state);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       const art = stageArtifacts(root, solutionDir, id);
       const { base, rels } = art;
       if (!rels.some((rel) => isInside(path.resolve(base, rel), target))) continue;

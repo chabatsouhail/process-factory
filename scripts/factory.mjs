@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, stageIndex, sha256, readJson, writeJson, exists,
+  ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, ADOPT_STEPS, pipelineOf, idsOf, adopting, stageDef, makersOf, phaseWord, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, rootsFor, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
   chainOf, stageValidity, firstOpenStage, readTurn, readMessages, findQuoted, readAuditReport, isInside, SKIP_DIRS,
   DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, VISUAL_STAGE, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_PARTS, PART_NAMES, partOfStage,
@@ -14,16 +14,26 @@ import {
   publishedVersions, latestVersion, readSystemIndex, readManifest, readPartLock, comparePart, compareSystems, partPinHolds,
   LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords,
   SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
+  ADOPTION_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
 } from './lib.mjs';
-import { checkSpec, renderSpec, emptySpec, specIds } from './spec.mjs';
+import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
 import { renderReview, renderReviewIndex } from './review.mjs';
+import { changeBetween, idsIn } from './change.mjs';
+import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './adoption.mjs';
+import os from 'node:os';
+import {
+  EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, targetProblem, deliver, RUN_MARKER, EXPORT_MARKER,
+} from './editions.mjs';
 
 const MAX_ROUNDS_BEFORE_ESCALATION = 3;
 const MIN_DEPLOY_GUIDE_CHARS = 300;
 const MIN_REPORT_BYTES = 200;
 // Tokens only this solution needs, written at the visual design system stage.
 const SOLUTION_TOKENS = 'design/visual/tokens.json';
+
+// What sort of change a reopening is, as the Project Manager sorted it.
+const CHANGE_KINDS = ['core', 'setting', 'extension', 'usability', 'defect'];
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -123,9 +133,12 @@ function loadSpec(solutionDir) {
   try { return readJson(file); } catch (e) { refuse(`spec.json is not valid JSON: ${e.message}`); }
 }
 
-function requireStage(id) {
-  if (!STAGE_IDS.includes(id)) refuse(`Unknown stage "${id}". Stages in order: ${STAGE_IDS.join(' > ')}.`);
-  return STAGES[stageIndex(id)];
+// A stage of the pipeline this solution is on: the nine phases, or the five
+// steps of an adoption while it is being adopted.
+function requireStage(ctx, id) {
+  const ids = idsOf(ctx.state);
+  if (!ids.includes(id)) refuse(`Unknown stage "${id}". ${adopting(ctx.state) ? `${ctx.slug} is being adopted. Its steps in order` : 'Stages in order'}: ${ids.join(' > ')}.`);
+  return stageDef(id);
 }
 
 // The one stage that may be worked on now. Everything else is refused.
@@ -164,9 +177,9 @@ function systemChangedMessage(ctx) {
   const on = parts.length ? Math.min(...parts.map((p) => p.lock.version)) : '?';
   const listed = `${what.slice(0, 8).join('; ')}${what.length > 8 ? `; and ${what.length - 8} more` : ''}`;
   const reach = rules
-    ? 'Interaction patterns, content rules, the name, the tone or the languages changed, so adopting it reruns this solution from the design direction on.'
-    : 'Only the look changed, so adopting it reruns this solution from the prototype stage on. Its design direction, tasks, wireframes and visual design system stage stand.';
-  return `Design system version ${latest} is published. It changes or removes things that ${ctx.slug} was designed against (version ${on}): ${listed}. ${reach} The user decides: "adopt ${ctx.slug} --by <name> --words \"<their reply>\"", or "keep-pin ${ctx.slug} --by <name> --words \"<their reply>\"" to stay on version ${on}. ${ctx.slug} waits until they do.`;
+    ? 'Interaction patterns, content rules, the name, the tone or the languages changed, so taking it reruns this solution from the design direction on.'
+    : 'Only the look changed, so taking it reruns this solution from the prototype stage on. Its design direction, tasks, wireframes and visual design system stage stand.';
+  return `Design system version ${latest} is published. It changes or removes things that ${ctx.slug} was designed against (version ${on}): ${listed}. ${reach} The user decides: "take-version ${ctx.slug} --by <name> --words \"<their reply>\"", or "keep-pin ${ctx.slug} --by <name> --words \"<their reply>\"" to stay on version ${on}. ${ctx.slug} waits until they do.`;
 }
 
 function driftMessage(ctx, stageId) {
@@ -226,6 +239,13 @@ function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
   let r = git(['add', '-A', '--', ...whole]);
   if (r.status !== 0) return fail(r);
   const paths = [...whole];
+  // During an adoption the one thing added to the product is the safety net.
+  const net = ctx.solutionDir && ctx.state && adopting(ctx.state) ? netPath(ctx.solutionDir) : null;
+  if (net && exists(path.join(project, net))) {
+    r = git(['add', '-A', '--', net]);
+    if (r.status !== 0) return fail(r);
+    paths.push(net);
+  }
   if (withBuild && ctx.solutionDir) {
     const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
     const dirs = art.rels.map((x) => rel(path.resolve(art.base, x))).filter((x) => x && !x.startsWith('..') && exists(path.join(project, x)));
@@ -261,10 +281,12 @@ function runPendingSave() {
   pendingSave = null;
   try {
     const name = (ctx.state && ctx.state.name) || ctx.slug || 'factory';
-    const built = Boolean(ctx.state && ctx.state.stages && ctx.state.stages.build.status !== 'pending');
+    const built = Boolean(ctx.state && ctx.state.stages && ctx.state.stages.build && ctx.state.stages.build.status !== 'pending');
     const line = saveWork(ctx, `${name}: ${what} (not confirmed)`, `Saved by the process factory so that no work is lost${ctx.slug ? ` (solution "${ctx.slug}")` : ''}. The user has not confirmed this work yet.`, { quiet: true, withBuild: built });
-    if (line) console.log(line);
-  } catch (e) { console.log(`Not saved to git: ${e.message}`); }
+    // With --json the answer on standard output stays one JSON document.
+    const say = process.argv.includes('--json') ? console.error : console.log;
+    if (line) say(line);
+  } catch (e) { (process.argv.includes('--json') ? console.error : console.log)(`Not saved to git: ${e.message}`); }
 }
 
 const lockDir = (solutionDir, stageId) => path.join(solutionDir, LOCKS_DIRNAME, stageId);
@@ -346,7 +368,9 @@ const sprintDir = (id) => `reports/build/sprints/${id}`;
 
 function sprintBoard(ctx) {
   const plan = loadBuildPlan(ctx.solutionDir) || {};
-  const slices = (Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && typeof x === 'object' && /^SL-\d{2,}$/.test(String(x.id || '')));
+  // The code of a product that was adopted counts as built: its slice, marked
+  // as found, is never built again. Only what a change adds gets a sprint.
+  const slices = (Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && typeof x === 'object' && /^SL-\d{2,}$/.test(String(x.id || '')) && !x.as_found);
   const st = ctx.state.stages.build;
   const kept = st.sprints && typeof st.sprints === 'object' ? st.sprints : {};
   const rows = slices.map((x, i) => {
@@ -390,10 +414,9 @@ function sprintSubmit(ctx) {
   if (!digest) refuse('The code and test folders of the build plan hold no files yet, so there is no sprint to hand in.');
   if (row.status === 'checking' && digest === row.digest) refuse(`${sprintLabel(board, row)} is already handed in and waits for its checks: ${whoAll(SPRINT_CHECKERS.filter((a) => !row.checks.some((c) => c.agent === a)))}.`);
   if (row.status === 'building' && row.last_failure && digest === row.digest) refuse(`Nothing in the code or the tests changed since ${sprintLabel(board, row)} failed its check (${row.last_failure.reports.join(', ')}). The ${who('builder')} fixes the findings first.`);
-  const plan = loadBuildPlan(ctx.solutionDir) || {};
-  if (!plan.tokens_path || !plan.messages_path) refuse(`The confirmed build plan names no ${!plan.tokens_path ? 'tokens_path' : 'messages_path'}. Reopen the architecture to add it: reopen ${ctx.slug} architecture --reason "name tokens_path and messages_path in the build plan"`);
+  requireStandards(ctx);
   const off = generatedProblems(ctx, 'build');
-  if (off.length) refuse(`These files are not what the design system and the message wording produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand.`);
+  if (off.length) refuse(`These files are not what the design system, the message wording and the settings produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand.`);
   const rec = sprintRecord(ctx, row.id);
   const round = rec.round + 1;
   const report = `${sprintDir(row.id)}/builder-r${round}.md`;
@@ -436,13 +459,15 @@ function sprintCheck(ctx, opt) {
   let target = null;
   if (verdict === 'upstream') {
     if (!read.target) refuse(`Report ${opt.report} gives an upstream verdict without naming the stage: "Verdict: upstream (target: <stage>)".`);
-    target = requireStage(read.target);
+    target = requireStage(ctx, read.target);
     if (target.id === 'build') { verdict = 'fail'; target = null; }
   }
   if (verdict === 'pass') {
     if (counts.blocking || counts.major) refuse(`A pass with ${counts.blocking} blocking and ${counts.major} major finding(s) is not a pass. The verdict is fail, or upstream if an earlier stage must change.`);
     const duties = sliceDuties(ctx, row);
     if (countGaps(duties.gaps)) refuse(`The sprint cannot pass while what its slice covers is not traceable in code and tests:\n${formatGaps(duties.gaps)}\nEach id appears in the code and in a test, or the confirmed build plan lists it under not_in_code with a reason.`);
+    const apart = extensionsProblems(ctx);
+    if (apart.length) refuse(`The sprint cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
     if (agent === 'tester') {
       const off = proofProblems(ctx, rec.submitted_at, duties.mustProve);
       if (off.length) refuse(`The ${roleTitle('tester')}'s pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe ${roleTitle('tester')} corrects it. Nobody else writes it.`);
@@ -470,7 +495,7 @@ function sprintCheck(ctx, opt) {
     const reason = [...ups, ...fails].map((c) => `${c.agent} at sprint ${row.id}: ${c.summary} (see ${c.report})`).join(' | ');
     const rerun = reopenFrom(ctx, earliest.target, reason, ups.map((c) => c.agent).join(', '));
     saved('found an earlier phase must change');
-    console.log(`Upstream change needed. Stage "${earliest.target}" is reopened. These stages run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`);
+    console.log(`Upstream change needed. Stage "${earliest.target}" is reopened. ${rerunLine(ctx, rerun)}`);
     console.log(`Reports for the maker of "${earliest.target}": ${[...ups, ...fails].map((c) => c.report).join(', ')}`);
     return;
   }
@@ -518,9 +543,36 @@ const reviewPath = (ctx, stageId) => {
   return exists(file) ? path.relative(path.dirname(ctx.rootDir), file).split(path.sep).join('/') : null;
 };
 
-function reopenFrom(ctx, targetId, reason, by) {
-  const idx = stageIndex(targetId);
-  const { state, solutionDir } = ctx;
+// ---------- a change reruns only what it touches ----------
+// Reopening a confirmed phase starts a change. Every phase after it that
+// stood confirmed keeps that confirmation aside. When a reopened phase is
+// confirmed again, the orchestrator compares its files with the copy it kept
+// and names what changed, id by id. Then it looks at the phases after it, in
+// order. A phase is carried, with its earlier confirmation, only when all of
+// this is shown: its own files are byte for byte what the user confirmed,
+// none of them names an id that changed, nothing that was added is missing
+// from it, and the checks the orchestrator runs on it still hold. The first
+// phase that fails one of these runs in full, with its maker, its auditors
+// and the user's confirmation, and what it changes is added to the change.
+// A change that cannot be tied to an id reaches every phase after it.
+
+function openChange(ctx, targetId, reason, by, kind, full) {
+  const { state } = ctx;
+  if (adopting(state)) return null;
+  if (!state.change) state.change = { n: (Array.isArray(state.changes) ? state.changes.length : 0) + 1, opened_at: now(), root: targetId, reasons: [], wide: [], ids: [], steps: [] };
+  const change = state.change;
+  if (stageIndex(targetId) < stageIndex(change.root)) change.root = targetId;
+  change.reasons.push({ stage: targetId, reason, by, kind: kind || null, at: now() });
+  if (full) change.wide.push('every later phase was asked to run again');
+  return change;
+}
+
+function reopenFrom(ctx, targetId, reason, by, { full = false, kind = null } = {}) {
+  const { state, solutionDir, rootDir } = ctx;
+  const ids = idsOf(state);
+  const idx = ids.indexOf(targetId);
+  // What stands now, before anything is touched.
+  const standing = ids.map((id, i) => stageValidity(rootDir, solutionDir, state, i).valid);
   if (targetId === 'spec' && state.stages.spec.confirmed) {
     // Archive the confirmed version, then open a new draft version.
     const spec = loadSpec(solutionDir);
@@ -532,9 +584,12 @@ function reopenFrom(ctx, targetId, reason, by) {
     writeJson(path.join(solutionDir, 'spec.json'), spec);
     fs.writeFileSync(path.join(solutionDir, 'spec.md'), renderSpec(spec, `Reopened as version ${spec.version}. Draft, not yet confirmed.`));
   }
+  const change = openChange(ctx, targetId, reason, by, kind, full);
   const rerun = [];
-  for (let i = idx; i < STAGES.length; i++) {
-    const st = state.stages[STAGE_IDS[i]];
+  for (let i = idx; i < ids.length; i++) {
+    const st = state.stages[ids[i]];
+    // A confirmation that stood is kept aside: the copy of its files is in the locks.
+    if (change && standing[i] && !st.previous) st.previous = { ...st.confirmed };
     if (i === idx) {
       st.status = 'in_progress';
       st.round += 1;
@@ -542,7 +597,7 @@ function reopenFrom(ctx, targetId, reason, by) {
     } else if (st.status !== 'pending') {
       st.status = 'stale';
     }
-    if (st.status !== 'pending') rerun.push(STAGE_IDS[i]);
+    if (st.status !== 'pending') rerun.push(ids[i]);
     st.confirmed = null;
     st.audits = [];
     st.carry = null;
@@ -556,17 +611,180 @@ function reopenFrom(ctx, targetId, reason, by) {
   return rerun;
 }
 
+// What is told after a reopening: which phases may run again.
+function rerunLine(ctx, rerun) {
+  const later = rerun.slice(1);
+  if (!later.length) return 'No later phase has started, so nothing else runs again.';
+  if (!ctx.state.change) return `These run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`;
+  if (ctx.state.change.wide.length) return `Every phase after it runs again, in order, each with its audits and the user's confirmation: ${later.join(' > ')}.`;
+  return `After the user confirms it, the orchestrator checks each later phase in order (${later.join(' > ')}): one that the change does not touch keeps its confirmation, shown with the evidence, and one that it touches runs again in full.`;
+}
+
+// The files of a stage as the user last confirmed them: path -> content.
+function keptFiles(ctx, stageId) {
+  const dir = lockDir(ctx.solutionDir, stageId);
+  let manifest;
+  try { manifest = readJson(path.join(dir, 'manifest.json')).files; } catch { return null; }
+  const out = new Map();
+  for (const rel of Object.keys(manifest || {})) { try { out.set(rel, fs.readFileSync(path.join(dir, 'files', rel))); } catch { return null; } }
+  return out;
+}
+
+function filesNow(ctx, stageId) {
+  const out = new Map();
+  for (const [rel, file] of lockedFiles(ctx.rootDir, ctx.solutionDir, stageId).files) out.set(rel, fs.readFileSync(file));
+  return out;
+}
+
+// What the files of a stage hold now against the confirmation kept aside.
+// Called before the new confirmation is sealed over the old copy.
+function stageChange(ctx, stageId) {
+  const st = ctx.state.stages[stageId];
+  const before = st.previous ? keptFiles(ctx, stageId) : null;
+  if (!before) return null;
+  return changeBetween(before, filesNow(ctx, stageId));
+}
+
+const short = (list, n = 10) => `${list.slice(0, n).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
+
+// Why a later phase must run again in this change, or null when nothing in
+// it is touched. With `ahead`, only what can be told before its turn comes.
+function touchReason(ctx, stageId, { ahead = false } = {}) {
+  const { rootDir, solutionDir, state } = ctx;
+  const change = state.change;
+  const st = state.stages[stageId];
+  const prev = st.previous;
+  if (change.wide.length) return `the change reaches every phase after it (${change.wide[0]})`;
+  if (!ahead) {
+    if (!prev) return 'it has no earlier confirmation to stand on';
+    if (currentDigest(rootDir, solutionDir, stageId) !== prev.digest) return 'its own files are not what the user confirmed';
+    if (stageId === 'build' && prev.spec_tests !== undefined && specTestsDigest(rootDir, solutionDir) !== prev.spec_tests) return 'the QA Engineer\'s tests are not what the user confirmed';
+    const part = partOfStage(stageId);
+    if (part && !partPinHolds(rootDir, solutionDir, state, part)) return 'a newer design system changes what it was designed against';
+  }
+  const set = new Set(change.ids);
+  const named = new Set();
+  for (const file of lockedFiles(rootDir, solutionDir, stageId).files.values()) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const id of idsIn(text)) if (set.has(id)) named.add(id);
+  }
+  if (named.size) return `its files name what changed: ${short([...named].sort())}`;
+  let trace;
+  try { trace = traceReport(ctx); } catch { return 'the spec cannot be read, so nothing can be shown untouched'; }
+  const lacking = [...new Set(Object.values(trace.gaps[stageId] || {}).flat())].filter((id) => set.has(id));
+  if (lacking.length) return `it does not hold what was added or changed: ${short(lacking)}`;
+  const guarded = (check) => { try { return check(); } catch (e) { if (e instanceof Refusal) return [e.message.split('\n')[0]]; throw e; } };
+  if (stageId === 'architecture') {
+    const off = guarded(() => buildPlanProblems(ctx).problems);
+    if (off.length) return `the build plan no longer fits the spec (${off[0]})`;
+    const moved = asFoundIds(solutionDir).filter((id) => set.has(id));
+    if (moved.length) return `the change touches what was recorded as found, which now gets a slice of its own: ${short(moved)}`;
+  }
+  if (stageId === 'prototype' || stageId === 'build') {
+    const off = guarded(() => generatedProblems(ctx, stageId));
+    if (off.length) return `its generated files would differ now: ${short(off)}`;
+  }
+  if (stageId === 'build') {
+    const off = guarded(() => extensionsProblems(ctx));
+    if (off.length) return `its extensions no longer stand apart (${off[0]})`;
+  }
+  // A product that was adopted has no design direction and no look of its
+  // own yet. They are made the first time a change touches a screen.
+  if (prev && prev.as_found && [DIRECTION_STAGE, VISUAL_STAGE].includes(stageId)) {
+    const screens = (stageId === DIRECTION_STAGE ? ['tasks', 'wireframes', 'prototype'] : ['wireframes', 'prototype']).filter((id) => state.stages[id].previous && touchReason(ctx, id, { ahead: true }));
+    if (screens.length) return `the change touches screens (${screens.join(', ')}), and this product, recorded as found, has no ${stageId === DIRECTION_STAGE ? 'design direction' : 'look'} of its own yet`;
+  }
+  return null;
+}
+
+// A reopened phase was confirmed again. Adds what it changed to the change,
+// then carries or stops at each later phase, in order. Returns what to tell.
+function settleChange(ctx, stageId, diff) {
+  const { rootDir, solutionDir, state } = ctx;
+  const change = state.change;
+  if (!change) return [];
+  const ids = idsOf(state);
+  const st = state.stages[stageId];
+  const lines = [];
+  const laterWaits = ids.slice(ids.indexOf(stageId) + 1).some((id) => state.stages[id].previous);
+  if (diff) {
+    change.ids = [...new Set([...change.ids, ...diff.ids])].sort();
+    for (const w of diff.wide) change.wide.push(`${stageId}, ${w}`);
+    change.steps.push({ stage: stageId, decision: 'ran', changed: diff.ids, files: diff.files, wide: diff.wide, at: now() });
+  } else if (laterWaits) {
+    change.wide.push(`${stageId} had no earlier confirmation to compare with`);
+    change.steps.push({ stage: stageId, decision: 'ran', changed: [], files: null, wide: ['no earlier confirmation to compare with'], at: now() });
+  }
+  delete st.previous;
+  if (laterWaits) lines.push(change.wide.length
+    ? `What changed in "${stageId}" cannot be tied to ids alone (${change.wide[change.wide.length - 1]}), so every phase after it runs again.`
+    : `What changed in "${stageId}", by id: ${diff && diff.ids.length ? short(diff.ids, 20) : 'nothing'}${change.ids.length > (diff ? diff.ids.length : 0) ? `. In this change so far: ${short(change.ids, 20)}` : ''}.`);
+  for (let j = ids.indexOf(stageId) + 1; j < ids.length; j++) {
+    const id = ids[j];
+    const later = state.stages[id];
+    if (later.status !== 'stale' || !later.previous) break; // never ran, or already at work: it runs as usual
+    const why = touchReason(ctx, id);
+    if (why) {
+      change.steps.push({ stage: id, decision: 'runs', why, at: now() });
+      lines.push(`${phaseName(id)} (stage "${id}") runs again: ${why}.`);
+      break;
+    }
+    const count = lockedFiles(rootDir, solutionDir, id).files.size;
+    const evidence = `its ${count} file(s) are byte for byte what ${later.previous.by} confirmed on ${String(later.previous.at).slice(0, 10)} (fingerprint ${String(later.previous.digest).slice(0, 12)}), none of them names any of the ${change.ids.length} id(s) that changed, and nothing that was added is missing from it`;
+    later.confirmed = { ...later.previous, base: chainOf(state, j - 1), carried: { change: change.n, at: now(), evidence } };
+    later.base = later.confirmed.base;
+    later.digest = later.confirmed.digest;
+    later.status = 'confirmed';
+    delete later.previous;
+    change.steps.push({ stage: id, decision: 'carried', evidence, at: now() });
+    log(state, 'carried', id, `change ${change.n}: ${evidence}`);
+    lines.push(`${phaseName(id)} (stage "${id}") does not run again: ${evidence}.`);
+  }
+  if (!ids.some((id) => state.stages[id].previous)) {
+    change.closed_at = now();
+    (state.changes = Array.isArray(state.changes) ? state.changes : []).push(change);
+    state.changes = state.changes.slice(-30);
+    state.change = null;
+  }
+  return lines;
+}
+
+// Why the stage that is open runs again in the change at hand, if it does.
+function runsBecause(ctx, stageId) {
+  const change = ctx.state.change;
+  if (!change) return '';
+  const step = [...change.steps].reverse().find((x) => x.stage === stageId && x.decision === 'runs');
+  if (!step) return '';
+  return ` It runs again in change ${change.n} because ${step.why}. Tell the maker and every auditor what changed${change.ids.length ? ` (${short(change.ids, 20)})` : ''}: the maker reworks what that touches and leaves the rest as the user confirmed it, and the auditors check the whole phase.`;
+}
+
+// The sprints of an earlier build that still stand in a change: those whose
+// slice covers nothing that changed. Every other slice is built again.
+function keptSprints(ctx, st) {
+  const change = ctx.state.change;
+  if (!change || change.wide.length || !st.previous || !st.sprints || typeof st.sprints !== 'object') return {};
+  const set = new Set(change.ids);
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const out = {};
+  for (const sl of Array.isArray(plan.slices) ? plan.slices : []) {
+    const rec = sl && st.sprints[sl.id];
+    if (!rec || rec.status !== 'passed' || set.has(sl.id) || (Array.isArray(sl.covers) ? sl.covers : []).some((c) => set.has(c))) continue;
+    out[sl.id] = { ...rec, kept_in_change: change.n };
+  }
+  return out;
+}
+
 function traceReport(ctx) {
   const { rootDir, solutionDir } = ctx;
   const spec = loadSpec(solutionDir);
   const ids = specIds(spec);
   const plan = loadBuildPlan(solutionDir) || {};
   const projectDir = path.dirname(rootDir);
-  const idPattern = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQ])-\d{2,}\b/g;
   // Files the orchestrator generates hold every id by construction, so they
   // prove nothing about where an id is used and are left out of the scan.
   const generated = new Set([path.join(solutionDir, MESSAGE_TEXTS), path.join(solutionDir, PROTOTYPE_TOKENS)]);
-  for (const key of ['tokens_path', 'messages_path']) if (typeof plan[key] === 'string' && plan[key].trim()) generated.add(path.resolve(projectDir, plan[key]));
+  for (const key of ['tokens_path', 'messages_path', 'settings_path']) if (typeof plan[key] === 'string' && plan[key].trim()) generated.add(path.resolve(projectDir, plan[key]));
   // In the code and the tests an id counts only where it stands in a source
   // file: a list of ids in a text or data file proves nothing.
   const NOT_SOURCE = /\.(md|txt|csv|json|log|lock)$/i;
@@ -576,7 +794,7 @@ function traceReport(ctx) {
       if (generated.has(file) || (source && NOT_SOURCE.test(file))) continue;
       let content;
       try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
-      for (const m of content.match(idPattern) || []) found.add(m);
+      for (const m of idsIn(content)) found.add(m);
     }
     return found;
   };
@@ -603,23 +821,28 @@ function traceReport(ctx) {
   // A message is needed in code unless everything it covers is deliberately not in code.
   const codeMessages = messages.filter((m) => !m.covers.length || !m.covers.every((id) => waived.has(id))).map((m) => m.id);
   const humanActors = (spec.actors || []).filter((a) => a && a.kind === 'human').map((a) => a.id);
+  // What an adopted product already does, recorded as found, is not held to
+  // the standards of a product designed here until a change gives it a slice
+  // of its own. Its tests are: the safety net proves every one of them.
+  const found = new Set(asFoundIds(solutionDir));
+  const fresh = (list) => list.filter((id) => !found.has(id));
   const gaps = {
     'design-direction': {
-      rules_without_message: refusingRules(spec).filter((id) => !coveredByMessage.has(id)),
-      exceptions_without_message: ids.EX.filter((id) => !coveredByMessage.has(id)),
+      rules_without_message: fresh(refusingRules(spec).filter((id) => !coveredByMessage.has(id))),
+      exceptions_without_message: fresh(ids.EX.filter((id) => !coveredByMessage.has(id))),
     },
     tasks: { steps_done_by_people: missing(humanSteps, 'tasks'), exceptions: missing(ids.EX, 'tasks') },
     wireframes: { tasks: missing(taskIds, 'wireframes'), messages: missing(messageIds, 'wireframes') },
     prototype: { tasks: missing(taskIds, 'prototype'), messages: missing(messageIds, 'prototype') },
     architecture: { entities: missing(ids.E, 'architecture'), rules: missing(ids.R, 'architecture'), transitions: missing(ids.T, 'architecture'), records: missing(ids.RC, 'architecture'), exceptions: missing(ids.EX, 'architecture') },
     build: {
-      rules_not_in_code: missing(systemRules, 'code').filter((id) => !waived.has(id)),
+      rules_not_in_code: fresh(missing(systemRules, 'code').filter((id) => !waived.has(id))),
       rules_not_in_tests: missing(systemRules, 'tests').filter((id) => !waived.has(id)),
-      transitions_not_in_code: missing(ids.T, 'code').filter((id) => !waived.has(id)),
+      transitions_not_in_code: fresh(missing(ids.T, 'code').filter((id) => !waived.has(id))),
       transitions_not_in_tests: missing(ids.T, 'tests').filter((id) => !waived.has(id)),
-      exceptions_not_in_code: missing(ids.EX, 'code').filter((id) => !waived.has(id)),
+      exceptions_not_in_code: fresh(missing(ids.EX, 'code').filter((id) => !waived.has(id))),
       exceptions_not_in_tests: missing(ids.EX, 'tests').filter((id) => !waived.has(id)),
-      messages_not_in_code: missing(codeMessages, 'code'),
+      messages_not_in_code: typeof plan.messages_path === 'string' && plan.messages_path.trim() ? missing(codeMessages, 'code') : [],
     },
     rollout: {
       actors_without_guide: missing(humanActors, 'guides'),
@@ -634,7 +857,7 @@ function traceReport(ctx) {
   }
   // What the QA Engineer's run must prove, id by id.
   const mustProve = [...new Set([...systemRules, ...ids.T, ...ids.EX])].filter((id) => !waived.has(id));
-  return { gaps, unknown_ids: unknown, waived: Object.fromEntries(waived), task_ids: taskIds, must_prove: mustProve };
+  return { gaps, unknown_ids: unknown, waived: Object.fromEntries(waived), task_ids: taskIds, must_prove: mustProve, as_found: [...found] };
 }
 
 // The QA Engineer's proof, reports/build/proof.json: the run it made and, for
@@ -663,6 +886,18 @@ function proofProblems(ctx, since, mustProve) {
   };
   const missing = mustProve.filter((id) => !(named.get(id) || []).some((f) => holds(id, f)));
   if (missing.length) problems.push(`${rel} names no test file inside the test paths that holds: ${missing.join(', ')}. Each system rule, transition and exception is proven by a test that names it.`);
+  // What belongs to an extension is proven by a test in that extension's own folder,
+  // and the standard product by tests outside every extension's folder, so that
+  // a copy without the extension still holds all the proof it needs.
+  let owner = new Map();
+  try { owner = extensionOwners(loadSpec(ctx.solutionDir)); } catch { /* no spec: nothing belongs to an extension */ }
+  const folders = extensionFolders(loadBuildPlan(ctx.solutionDir));
+  const inTests = (x, f) => { const dir = folders.get(x) && folders.get(x).tests; return Boolean(dir) && isInside(path.resolve(art.base, dir), path.resolve(art.base, f)); };
+  const misplaced = mustProve.filter((id) => !missing.includes(id)).filter((id) => {
+    const good = (named.get(id) || []).filter((f) => holds(id, f));
+    return owner.has(id) ? !good.some((f) => inTests(owner.get(id), f)) : !good.some((f) => ![...folders.keys()].some((x) => inTests(x, f)));
+  });
+  if (misplaced.length) problems.push(`${rel} proves these in the wrong place: ${misplaced.join(', ')}. What belongs to an extension is proven by a test inside that extension's own tests folder, and the standard product by a test outside every extension's folder.`);
   return problems;
 }
 
@@ -731,8 +966,8 @@ function loadTexts(solutionDir) {
       if (typeof t !== 'string' || !t.trim()) problems.push(`Message ${id} has no wording in "${lang}".`);
       else texts[id][lang] = t;
     }
-    const extra = Object.keys(entry).filter((l) => !catalog.languages.includes(l));
-    if (extra.length) problems.push(`Message ${id} has wording in ${extra.join(', ')}, which the catalog does not list as an interface language.`);
+    const extension = Object.keys(entry).filter((l) => !catalog.languages.includes(l));
+    if (extension.length) problems.push(`Message ${id} has wording in ${extension.join(', ')}, which the catalog does not list as an interface language.`);
   }
   for (const id of Object.keys(given)) if (!ids.includes(id)) problems.push(`${MESSAGE_TEXTS} words ${id}, which the catalog in design/direction/messages.json does not hold. A new message is added to the catalog first, in the design direction.`);
   return { ok: !problems.length, problems, texts, languages: catalog.languages };
@@ -797,10 +1032,24 @@ function generatedFiles(ctx, stageId) {
     const loaded = loadTexts(solutionDir);
     if (!loaded.ok) refuse(`The message wording is not complete:\n- ${loaded.problems.join('\n- ')}`);
     const messages = Object.fromEntries(Object.keys(loaded.texts).sort().map((id) => [id, loaded.texts[id]]));
-    out.push({ file: path.resolve(projectDir, plan.messages_path), label: plan.messages_path, content: JSON.stringify({ _note: GENERATED_NOTE, languages: loaded.languages, messages }, null, 2) + '\n' });
+    out.push({ file: path.resolve(projectDir, plan.messages_path), label: plan.messages_path, content: messagesContent(loaded.languages, messages) });
+  }
+  if (typeof plan.settings_path === 'string' && plan.settings_path.trim()) {
+    const spec = loadSpec(solutionDir);
+    out.push({ file: path.resolve(projectDir, plan.settings_path), label: plan.settings_path, content: settingsContent(spec, settingsFor(spec, (Array.isArray(spec.extensions) ? spec.extensions : []).map((x) => x.id))) });
   }
   return out;
 }
+
+// The settings file of the product: every setting of the spec with its value.
+// In the product's own code the values are the standard ones. A copy made
+// for an edition gets that edition's values, written the same way.
+function settingsContent(spec, values) {
+  const names = Object.fromEntries((Array.isArray(spec.config) ? spec.config : []).filter((c) => c && c.id in values).map((c) => [c.id, String(c.name || '')]));
+  return JSON.stringify({ _note: 'Generated by process-factory from the settings of the spec. Do not edit: the standard values are in the spec, and an edition\'s own values in that edition\'s file.', names, settings: values }, null, 2) + '\n';
+}
+
+const messagesContent = (languages, messages) => JSON.stringify({ _note: GENERATED_NOTE, languages, messages }, null, 2) + '\n';
 
 function generatedProblems(ctx, stageId) {
   const same = (a, b) => a.replace(/\r\n/g, '\n') === b;
@@ -851,7 +1100,7 @@ function seedPart(ctx, part) {
       return `${ctx.slug} moved from version ${lock.version} to version ${latest} of the design system's ${P.holds}, which only adds to it.`;
     }
     const kept = ctx.state.design_system_kept;
-    if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) return `Note: design system version ${latest} is published and changes things ${ctx.slug} was designed against. The user decides between "adopt" and "keep-pin" before this stage can be submitted.`;
+    if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) return `Note: design system version ${latest} is published and changes things ${ctx.slug} was designed against. The user decides between "take-version" and "keep-pin" before this stage can be submitted.`;
   }
   return '';
 }
@@ -911,7 +1160,7 @@ function validatePart(ctx, part, problems) {
     if (match < latest) {
       const cmp = comparePart(part, copy, versionDir(rootDir, latest, part));
       const kept = ctx.state.design_system_kept;
-      if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) problems.push(`ASK USER design system: ${ctx.slug} is on version ${match}, and version ${latest} changes things it was designed against. The user decides: "adopt ${ctx.slug}" or "keep-pin ${ctx.slug}", each with --by and --words.`);
+      if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) problems.push(`ASK USER design system: ${ctx.slug} is on version ${match}, and version ${latest} changes things it was designed against. The user decides: "take-version ${ctx.slug}" or "keep-pin ${ctx.slug}", each with --by and --words.`);
     }
   } else if (sys) {
     const next = latest + 1;
@@ -1015,7 +1264,7 @@ function reseal(rootDir, solutionDir, state, stageId, lastIdx) {
   d.digest = digest;
   d.confirmed.digest = digest;
   sealFiles(rootDir, solutionDir, stageId);
-  for (let i = dirIdx + 1; i < STAGES.length; i++) {
+  for (let i = dirIdx + 1; i < STAGE_IDS.length; i++) {
     const st = state.stages[STAGE_IDS[i]];
     const carried = i <= lastIdx && st.status === 'confirmed' && st.confirmed && st.confirmed.base === oldChain;
     if (carried) {
@@ -1028,7 +1277,7 @@ function reseal(rootDir, solutionDir, state, stageId, lastIdx) {
     // The first stage that is not carried: work in audit or waiting for the
     // user stays valid if it sits right after a carried stage.
     if (i <= lastIdx && (st.status === 'submitted' || st.status === 'ready') && st.base === oldChain) { st.base = chainOf(state, i - 1); lastIdx = i; }
-    for (let k = Math.max(i, lastIdx + 1); k < STAGES.length; k++) {
+    for (let k = Math.max(i, lastIdx + 1); k < STAGE_IDS.length; k++) {
       const later = state.stages[STAGE_IDS[k]];
       if (['in_progress', 'submitted', 'ready'].includes(later.status)) { later.status = 'stale'; later.audits = []; later.carry = null; later.ready_turn = null; }
     }
@@ -1074,7 +1323,40 @@ function requireUserWrote(ctx, latest, verb, words) {
   if (words !== undefined) requireUserWords(ctx, words, entry && Number.isFinite(entry.turn) ? entry.turn : null, verb, entry && Number.isFinite(entry.turn) ? entry.at : null);
 }
 
-function validateBuildPlan(ctx) {
+// The ids an adopted product already realizes, recorded as found: what the
+// slices marked as_found cover.
+function asFoundIds(solutionDir) {
+  const plan = loadBuildPlan(solutionDir) || {};
+  return [...new Set((Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && x.as_found).flatMap((x) => (Array.isArray(x.covers) ? x.covers : [])))];
+}
+
+// Which of the factory's standards a build plan must name. A product built
+// here names them all. A product that was adopted is brought to them where a
+// change touches it: a standard counts once the plan names it, or once the
+// design it is generated from exists.
+function planStandards(ctx, plan) {
+  const found = Boolean(ctx.state.adopted) || adopting(ctx.state);
+  const named = (k) => typeof plan[k] === 'string' && Boolean(plan[k].trim());
+  const has = (rel) => exists(path.join(ctx.solutionDir, rel));
+  let settings = 0;
+  try { settings = (loadSpec(ctx.solutionDir).config || []).length; } catch { /* no spec yet */ }
+  return {
+    settings: named('settings_path') || (!found && settings > 0),
+    guide: !found || named('deploy_guide'),
+    tokens: found ? named('tokens_path') || has(`${SYSTEM_PARTS.look.dir}/look.json`) : true,
+    messages: found ? named('messages_path') || has('design/direction/messages.json') : true,
+  };
+}
+
+function requireStandards(ctx) {
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const needs = planStandards(ctx, plan);
+  const lacking = [['tokens', 'tokens_path'], ['messages', 'messages_path'], ['settings', 'settings_path']].filter(([k, key]) => needs[k] && !(typeof plan[key] === 'string' && plan[key].trim())).map(([, key]) => key);
+  if (lacking.length) refuse(`The confirmed build plan names no ${lacking.join(' and no ')}. The orchestrator generates the design tokens, the message wording and the settings into the code from those paths. Reopen the architecture to add ${lacking.length > 1 ? 'them' : 'it'}: reopen ${ctx.slug} architecture --reason "name ${lacking.join(', ')} in the build plan"`);
+}
+
+// What is wrong with the build plan, as a list. Empty when it is ready.
+function buildPlanProblems(ctx) {
   const { rootDir, solutionDir } = ctx;
   const file = path.join(solutionDir, 'architecture', 'build-plan.json');
   let plan;
@@ -1111,27 +1393,41 @@ function validateBuildPlan(ctx) {
   if (!String(plan.stack || '').trim() || /^open$/i.test(String(plan.stack).trim())) problems.push('"stack" must name the chosen stack.');
   if (!String(plan.test_command || '').trim()) problems.push('"test_command" must say how the tests are run.');
   if (!String(plan.setup_command || '').trim()) problems.push('"setup_command" must say how a clean copy of the code becomes a running instance. The run ends with a product that is ready to deploy.');
-  const guide = typeof plan.deploy_guide === 'string' ? plan.deploy_guide.trim() : '';
+  const needs = planStandards(ctx, plan);
   const codeDirs = Array.isArray(plan.code_paths) ? plan.code_paths.filter((x) => typeof x === 'string' && x.trim()).map((x) => path.resolve(projectDir, x)) : [];
-  if (!guide) problems.push('"deploy_guide" must name the deployment guide the build will write, for example "app/DEPLOY.md".');
-  else if (!codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, guide)) && path.resolve(projectDir, guide) !== dir)) problems.push(`"deploy_guide" ("${guide}") must be a file inside one of the code_paths, so that it is locked and audited with the build.`);
+  const testDirs = Array.isArray(plan.test_paths) ? plan.test_paths.filter((x) => typeof x === 'string' && x.trim()).map((x) => path.resolve(projectDir, x)) : [];
+  const insideCode = (rel) => codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, rel)) && path.resolve(projectDir, rel) !== dir);
+  const guide = typeof plan.deploy_guide === 'string' ? plan.deploy_guide.trim() : '';
+  if (!guide) { if (needs.guide) problems.push('"deploy_guide" must name the deployment guide the build will write, for example "app/DEPLOY.md".'); }
+  else if (!insideCode(guide)) problems.push(`"deploy_guide" ("${guide}") must be a file inside one of the code_paths, so that it is locked and audited with the build.`);
   const tokensPath = typeof plan.tokens_path === 'string' ? plan.tokens_path.trim() : '';
-  if (!tokensPath) problems.push('"tokens_path" must name the file in the code that holds the design tokens of the pinned design system, for example "app/styles/tokens.css". Screens take colours, type and spacing from it, never as literals.');
-  else if (!codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, tokensPath)) && path.resolve(projectDir, tokensPath) !== dir)) problems.push(`"tokens_path" ("${tokensPath}") must be a file inside one of the code_paths.`);
+  if (!tokensPath) { if (needs.tokens) problems.push('"tokens_path" must name the file in the code that holds the design tokens of the pinned design system, for example "app/styles/tokens.css". Screens take colours, type and spacing from it, never as literals.'); }
+  else if (!insideCode(tokensPath)) problems.push(`"tokens_path" ("${tokensPath}") must be a file inside one of the code_paths.`);
   else if (!/\.(css|json)$/.test(tokensPath)) problems.push(`"tokens_path" ("${tokensPath}") must end in .css or .json: the orchestrator generates this file from the design system, as CSS custom properties or as JSON.`);
   const messagesPath = typeof plan.messages_path === 'string' ? plan.messages_path.trim() : '';
-  if (!messagesPath) problems.push('"messages_path" must name the JSON file in the code that holds the wording of every message, for example "app/messages.json". The orchestrator generates it, and the code reads every message from it by id.');
-  else if (!codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, messagesPath)) && path.resolve(projectDir, messagesPath) !== dir)) problems.push(`"messages_path" ("${messagesPath}") must be a file inside one of the code_paths.`);
+  if (!messagesPath) { if (needs.messages) problems.push('"messages_path" must name the JSON file in the code that holds the wording of every message, for example "app/messages.json". The orchestrator generates it, and the code reads every message from it by id.'); }
+  else if (!insideCode(messagesPath)) problems.push(`"messages_path" ("${messagesPath}") must be a file inside one of the code_paths.`);
   else if (!/\.json$/.test(messagesPath)) problems.push(`"messages_path" ("${messagesPath}") must end in .json.`);
+  const settingsPath = typeof plan.settings_path === 'string' ? plan.settings_path.trim() : '';
+  if (!settingsPath) { if (needs.settings) problems.push('"settings_path" must name the JSON file in the code that holds the value of every setting of the spec, for example "app/settings.json". The orchestrator generates it with the standard values, and writes an edition\'s own values into a copy made for that edition. The code reads every setting from it by id, never as a literal.'); }
+  else if (!insideCode(settingsPath)) problems.push(`"settings_path" ("${settingsPath}") must be a file inside one of the code_paths.`);
+  else if (!/\.json$/.test(settingsPath)) problems.push(`"settings_path" ("${settingsPath}") must end in .json.`);
   const spec = loadSpec(solutionDir);
   const ids = specIds(spec);
   const known = new Set(Object.values(ids).flat());
+  const owner = extensionOwners(spec);
   const covered = new Set();
+  const found = adopting(ctx.state);
   if (!Array.isArray(plan.slices) || !plan.slices.length) problems.push('"slices" must list at least one build slice.');
   for (const s of plan.slices || []) {
     if (!s || typeof s !== 'object') { problems.push('Every slice is an object with an id and a covers list.'); continue; }
     if (!/^SL-\d{2,}$/.test(String(s.id || ''))) problems.push(`Slice id "${s.id}" should look like SL-01.`);
     for (const id of Array.isArray(s.covers) ? s.covers : []) { if (!known.has(id)) problems.push(`Slice ${s.id} covers unknown id "${id}".`); covered.add(id); }
+    if (found && !s.as_found) problems.push(`Slice ${s.id} is not marked "as_found": true. While a product is adopted nothing is built: its slices record what the code already does.`);
+    if (!found && s.as_found && !ctx.state.adopted) problems.push(`Slice ${s.id} is marked as found, but this product was built here, not adopted.`);
+    // One sprint builds the standard product or one extension, never a mix.
+    const owners = new Set((Array.isArray(s.covers) ? s.covers : []).map((id) => owner.get(id) || 'the standard product'));
+    if (owners.size > 1) problems.push(`Slice ${s.id} mixes ${[...owners].join(' and ')}. A slice builds the standard product or one extension, so that each can be built, checked and left out on its own.`);
   }
   for (const w of plan.not_in_code || []) {
     if (!w || typeof w !== 'object') { problems.push('Every not_in_code entry is an object with an id and a reason.'); continue; }
@@ -1142,8 +1438,85 @@ function validateBuildPlan(ctx) {
   const mustCover = [...ids.S, ...ids.R, ...ids.T, ...ids.EX, ...ids.RC];
   const uncovered = mustCover.filter((id) => !covered.has(id));
   if (uncovered.length) problems.push(`No slice covers: ${uncovered.join(', ')}. Every step, rule, transition, record and exception belongs to a slice or to not_in_code with a reason.`);
+  // A change to something recorded as found gives it a slice of its own:
+  // from then on it is built, checked and held to the standards like new work.
+  if (ctx.state.adopted && ctx.state.change) {
+    const moved = asFoundIds(solutionDir).filter((id) => ctx.state.change.ids.includes(id));
+    if (moved.length) problems.push(`This change touches ${moved.join(', ')}, which a slice marked as found still covers. Move ${moved.length > 1 ? 'them' : 'it'} to a slice of ${moved.length > 1 ? 'their' : 'its'} own, so that the Software Engineer builds the change and the QA Engineer and the Senior Software Engineer check it.`);
+  }
+  // Every extension of the spec has a code folder and a tests folder of its own.
+  const extensions = (Array.isArray(spec.extensions) ? spec.extensions : []).map((x) => x && x.id).filter(Boolean);
+  if (plan.extensions !== undefined && !Array.isArray(plan.extensions)) problems.push('"extensions" must be a list: one entry per extension of the spec, { "id": "X-01", "code": "<its own code folder>", "tests": "<its own tests folder>" }.');
+  const folders = extensionFolders(plan);
+  for (const x of extensions) {
+    const f = folders.get(x);
+    if (!f || !f.code || !f.tests) { problems.push(`Extension ${x} has no folders in the build plan. Add { "id": "${x}", "code": "<a folder inside the code paths>", "tests": "<a folder inside the test paths>" } to "extensions": everything of the extension lives there and nowhere else, so that the product can be run without it.`); continue; }
+    const code = path.resolve(projectDir, f.code);
+    const tests = path.resolve(projectDir, f.tests);
+    if (!codeDirs.some((dir) => isInside(dir, code) && dir !== code)) problems.push(`The code folder of extension ${x} ("${f.code}") must be a folder inside one of the code_paths, below its top.`);
+    if (!testDirs.some((dir) => isInside(dir, tests) && dir !== tests)) problems.push(`The tests folder of extension ${x} ("${f.tests}") must be a folder inside one of the test_paths, below its top.`);
+    for (const key of ['deploy_guide', 'tokens_path', 'messages_path', 'settings_path']) if (typeof plan[key] === 'string' && plan[key].trim() && (isInside(code, path.resolve(projectDir, plan[key])) || isInside(tests, path.resolve(projectDir, plan[key])))) problems.push(`"${key}" ("${plan[key]}") lies inside the folder of extension ${x}. It belongs to the shared code: every client's copy needs it.`);
+    for (const [y, g] of folders) {
+      if (y === x || !g.code || !g.tests) continue;
+      const theirs = [path.resolve(projectDir, g.code), path.resolve(projectDir, g.tests)];
+      if ([code, tests].some((m) => theirs.some((t) => isInside(m, t) || isInside(t, m))) && x < y) problems.push(`The folders of extensions ${x} and ${y} overlap. Each extension has folders of its own.`);
+    }
+  }
+  for (const x of folders.keys()) if (!extensions.includes(x)) problems.push(`The build plan gives folders to "${x}", which is not an extension of the spec.`);
+  if (found) {
+    if (extensions.length) problems.push('A product that is adopted is recorded as one standard product. An extension is carved out later, by a change, in a folder of its own.');
+    const net = netPath(solutionDir);
+    if (net && !testDirs.some((dir) => isInside(dir, path.resolve(projectDir, net)))) problems.push(`"test_paths" must hold the safety net: "${net}" (from the survey) is inside none of them.`);
+  }
+  return { plan, problems };
+}
+
+function validateBuildPlan(ctx) {
+  const { plan, problems } = buildPlanProblems(ctx);
   if (problems.length) refuse(`The build plan is not ready:\n- ${problems.join('\n- ')}`);
   return plan;
+}
+
+// ---------- extensions stand apart ----------
+// Everything of an extension lives in its own code folder and its own tests
+// folder. The shared code never names an extension, an id that belongs to one, or
+// an extension's folder: it offers places to plug in and finds whatever extensions
+// are present. So a copy without an extension's folders is a whole product, and
+// an extension cannot change shared code without it being seen here.
+function extensionsProblems(ctx, { complete = false } = {}) {
+  let spec;
+  try { spec = loadSpec(ctx.solutionDir); } catch { return []; }
+  const extensions = (Array.isArray(spec.extensions) ? spec.extensions : []).map((x) => x && x.id).filter(Boolean);
+  if (!extensions.length) return [];
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const folders = extensionFolders(plan);
+  const owner = extensionOwners(spec);
+  const projectDir = path.dirname(ctx.rootDir);
+  const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
+  const generated = new Set(['tokens_path', 'messages_path', 'settings_path'].filter((k) => typeof plan[k] === 'string' && plan[k].trim()).map((k) => path.resolve(projectDir, plan[k])));
+  const dirs = [...folders].filter(([x]) => extensions.includes(x)).map(([x, f]) => ({ x, code: f.code ? path.resolve(projectDir, f.code) : null, tests: f.tests ? path.resolve(projectDir, f.tests) : null, tails: [f.code, f.tests].filter(Boolean).map((p) => p.split('/').slice(-2).join('/')) }));
+  const extensionOf = (file) => { const d = dirs.find((e) => (e.code && isInside(e.code, file)) || (e.tests && isInside(e.tests, file))); return d ? d.x : null; };
+  const problems = [];
+  const holds = Object.fromEntries(extensions.map((x) => [x, { code: 0, tests: 0 }]));
+  for (const rel of art.rels) for (const file of listFiles(path.resolve(art.base, rel), { topOnly: true })) {
+    if (generated.has(file) || inIgnored(art, file) || isRuntimeFile(file)) continue;
+    const mine = extensionOf(file);
+    if (mine) { const d = dirs.find((e) => e.x === mine); holds[mine][d.code && isInside(d.code, file) ? 'code' : 'tests'] += 1; }
+    let content;
+    try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    const name = path.relative(projectDir, file).split(path.sep).join('/');
+    const allowed = mine ? withRequired(spec, [mine]) : [];
+    const strays = idsIn(content).filter((id) => (owner.has(id) && !allowed.includes(owner.get(id))) || (extensions.includes(id) && !allowed.includes(id)));
+    if (strays.length) problems.push(mine
+      ? `${name} belongs to extension ${mine} and names ${short(strays)}, which belong to another extension. A product can have one without the other, unless the spec says that ${mine} needs it ("requires").`
+      : `${name} is shared code and names ${short(strays)}, which belong${strays.length > 1 ? '' : 's'} to an extension. Everything of an extension lives in its own folder.`);
+    for (const d of dirs) if (!allowed.includes(d.x)) for (const tail of d.tails) if (content.includes(tail)) problems.push(`${name} ${mine ? `belongs to extension ${mine}` : 'is shared code'} and reaches into the folder of extension ${d.x} ("${tail}"). Shared code never names an extension: it offers a place to plug in, and takes whatever extensions are present.`);
+  }
+  if (complete) for (const x of extensions) {
+    if (!holds[x] || !holds[x].code) problems.push(`The code folder of extension ${x} holds no file.`);
+    if (!holds[x] || !holds[x].tests) problems.push(`The tests folder of extension ${x} holds no file.`);
+  }
+  return problems.slice(0, 15);
 }
 
 // Splits a design system kept as one folder (system.json, tokens.json,
@@ -1250,39 +1623,399 @@ function migrateWorkspace(rootDir) {
   }
 }
 
+// A new solution in a workspace, made if it is not there yet. With the
+// pipeline "adopt", the solution starts on the five steps of an adoption.
+function createSolution(opt, slug, pipeline) {
+  const existing = workspaceRoot(opt);
+  const rootDir = existing || path.join(projectFolder(process.cwd()), ROOT_DIRNAME);
+  const newWorkspace = !exists(path.join(rootDir, ROOT_MARKER));
+  if (exists(path.join(rootDir, slug, 'state.json'))) refuse(`Solution "${slug}" already exists. Use "next ${slug}" to continue it.`);
+  fs.mkdirSync(rootDir, { recursive: true });
+  const marker = path.join(rootDir, ROOT_MARKER);
+  if (!exists(marker)) fs.writeFileSync(marker, 'process-factory workspace. Do not delete.\n');
+  const profile = path.join(rootDir, 'profile.md');
+  if (!exists(profile)) fs.writeFileSync(profile, PROFILE_TEMPLATE);
+  const sysDir = designSystemDir(rootDir);
+  fs.mkdirSync(path.join(sysDir, VERSIONS_DIRNAME), { recursive: true });
+  if (!exists(path.join(sysDir, SYSTEM_INDEX))) writeJson(path.join(sysDir, SYSTEM_INDEX), { versions: [] });
+  const solutionDir = path.join(rootDir, slug);
+  const name = typeof opt.name === 'string' ? opt.name : slug;
+  for (const d of ['notes', 'reports', REVIEW_DIRNAME, 'design/direction', 'design/visual', 'architecture', 'rollout/guides', EDITIONS_DIRNAME]) fs.mkdirSync(path.join(solutionDir, d), { recursive: true });
+  writeJson(path.join(solutionDir, 'spec.json'), emptySpec(name, slug));
+  // The record of the user's messages and the counter are this machine's, not the project's.
+  const ignore = path.join(rootDir, '.gitignore');
+  if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\nstate.json.bak\n');
+  const ids = (pipeline === 'adopt' ? ADOPT_STEPS : STAGES).map((x) => x.id);
+  const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(ids.map((id) => [id, emptyStage()])), history: [], accepted_words: [], questions: [] };
+  if (pipeline) state.pipeline = pipeline;
+  if (pipeline === 'adopt') state.made_workspace = newWorkspace;
+  log(state, pipeline === 'adopt' ? 'adoption-started' : 'created', ids[0], name);
+  saveState(solutionDir, state);
+  const repo = openRepo(rootDir);
+  const branch = repo ? productBranch(rootDir, repo) : null;
+  const lines = [];
+  if (branch) lines.push(`Saved to git branch "${branch}" after every step, confirmed or not, whatever branch a session has checked out: every session works from that one branch. To name another: branch <name>`);
+  lines.push(`Profile: ${path.relative(process.cwd(), profile)} (technology and brand facts every solution inherits)`);
+  lines.push(`Design system: ${path.relative(process.cwd(), sysDir)} (published versions, shared by every solution; ${latestVersion(rootDir) ? `latest is version ${latestVersion(rootDir)}` : 'none published yet'})`);
+  return { ctx: { rootDir, solutionDir, state, slug }, lines, repo };
+}
+
+// ---------- adoption ----------
+// A product that was not built here is recorded as found, in five steps.
+// Nothing of it is changed: its files were listed with their fingerprints
+// before the first step, and every step is compared against that list.
+
+const baselineFile = (solutionDir) => path.join(solutionDir, ADOPTION_DIRNAME, 'baseline.json');
+function readBaseline(ctx) {
+  try { return readJson(baselineFile(ctx.solutionDir)); } catch { refuse(`${ADOPTION_DIRNAME}/baseline.json of ${ctx.slug} is missing or damaged: the list of the product's files as they were before the adoption. Without it nothing can be shown untouched. Take the adoption away and start it again: adopt ${ctx.slug} undo --by <name> --words "<their reply>"`); }
+  return null;
+}
+
+// Refuses when a file of the product differs from before the adoption, or
+// when a file the adoption wrote holds the value of a secret.
+function requireUntouched(ctx, stageId) {
+  const projectDir = path.dirname(ctx.rootDir);
+  const baseline = readBaseline(ctx);
+  const survey = readSurvey(ctx.solutionDir) || {};
+  const net = netPath(ctx.solutionDir);
+  const free = net && stageIndex(stageId) >= stageIndex(NET_STEP) ? [net] : [];
+  const ignore = Array.isArray(survey.ignore_paths) ? survey.ignore_paths.filter((p) => typeof p === 'string' && p.trim()) : [];
+  const drift = productDrift(projectDir, ctx.rootDir, baseline, { free, ignore });
+  if (!drift.clean) refuse(`An adoption changes no file of the product, and these are not as they were before it started.${driftLines(drift, baseline.commit)}${net ? ` The only place an adoption adds to is the safety net, ${net}/, from step ${stageIndex(NET_STEP) + 1} on.` : ''}`);
+  const secrets = secretValues(projectDir, ctx.rootDir);
+  const written = [...listFiles(ctx.solutionDir), ...(net ? listFiles(path.resolve(projectDir, net)) : [])];
+  const holding = filesHolding(written, secrets);
+  if (holding.length) refuse(`A secret is named, never copied. These files hold the value of a secret from the product's local settings: ${holding.map((f) => path.relative(projectDir, f)).join(', ')}. Take the value out and name the secret instead.`);
+}
+
+const runsOff = () => switchedOff('PROCESS_FACTORY_RUN');
+
+// The product's own commands, run by the orchestrator: setup, then the given one.
+function runProduct(cwd, setup, command) {
+  const limit = runTimeout();
+  const first = setup ? runCommand(setup, cwd, limit) : null;
+  if (first && !first.ok) return { ok: false, setup: first, run: null };
+  const run = runCommand(command, cwd, limit);
+  return { ok: run.ok, setup: first, run };
+}
+const runLine = (r) => { const x = r.run || r.setup; return `"${x.command}" ${x.timed_out ? `did not finish in ${runTimeout()} seconds` : `ended with exit code ${x.exit}`}${x.tail ? `:\n${x.tail.split('\n').slice(-8).join('\n')}` : ''}`; };
+
+// What the orchestrator itself checks when a step of an adoption is handed in.
+function adoptionGates(ctx, stage, notes) {
+  const { rootDir, solutionDir } = ctx;
+  const projectDir = path.dirname(rootDir);
+  requireUntouched(ctx, stage.id);
+  const survey = readSurvey(solutionDir);
+  if (stage.id === 'survey') {
+    const problems = surveyProblems(survey, projectDir, rootDir, readBaseline(ctx));
+    if (problems.length) refuse(`The survey is not complete:\n- ${problems.join('\n- ')}`);
+    // The survey's claims are checked by running the product's own commands.
+    const check = { at: now(), tests: null, start: null };
+    if (survey.verdict === 'adopt') {
+      if (runsOff()) refuse('The orchestrator checks a survey by running the product\'s own tests, and runs are switched off here (PROCESS_FACTORY_RUN). A product that cannot be run can be read, not adopted.');
+      if (typeof survey.tests_pass === 'boolean') {
+        const r = runProduct(projectDir, survey.setup_command, survey.test_command);
+        check.tests = r;
+        if (r.ok !== survey.tests_pass) { writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check); refuse(`The survey says the product's own tests ${survey.tests_pass ? 'pass' : 'fail'}, and when the orchestrator ran them they ${r.ok ? 'passed' : 'did not'}: ${runLine(r)}\nThe Solution Architect corrects the survey to what is true.`); }
+      } else {
+        const r = runProduct(projectDir, null, survey.setup_command);
+        check.setup = r;
+        if (!r.ok) { writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check); refuse(`The survey says a clean copy is made ready with its setup command, and when the orchestrator ran it: ${runLine(r)}\nThe Solution Architect corrects the survey to what is true.`); }
+      }
+      if (typeof survey.start_check === 'string' && survey.start_check.trim()) {
+        const r = runProduct(projectDir, null, survey.start_check);
+        check.start = r;
+        if (!r.ok) { writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check); refuse(`The survey gives a command that shows the product starts ("start_check"), and when the orchestrator ran it: ${runLine(r)}`); }
+      }
+      // Running must leave the product as it was.
+      requireUntouched(ctx, stage.id);
+    }
+    writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check);
+    notes.push(survey.verdict === 'adopt'
+      ? `The orchestrator ran the product's own commands and they did what the survey says${check.tests ? ` (its tests ${check.tests.ok ? 'pass' : 'fail, as the survey says: the failures are listed for the user, not fixed'})` : ' (it has no tests of its own)'}. Estimate for the rest of the adoption: about ${survey.estimate.agent_runs} agent runs (${survey.estimate.note}). The user can stop here: the survey alone is theirs to keep.`
+      : `The survey says this product cannot be adopted as it is: ${survey.blockers.join('; ')}. Tell the user. Nothing goes on from here.`);
+    return;
+  }
+  if (!survey) refuse('adoption/survey.json is missing.');
+  if (stage.id === 'process-found') {
+    const spec = loadSpec(solutionDir);
+    const off = asFoundProblems(spec, projectDir, rootDir, solutionDir);
+    if ((spec.extensions || []).length) off.push('A product that is adopted is recorded as one standard product. An extension is carved out later, by a change, in a folder of its own.');
+    if (off.length) refuse(`The process as found does not say where everything comes from:\n- ${off.slice(0, 40).join('\n- ')}${off.length > 40 ? `\n- and ${off.length - 40} more` : ''}`);
+    const fromCode = JSON.stringify(spec).split('"origin":"code"').length - 1;
+    notes.push(`${fromCode} item(s) are marked "from the code", each with the file and line it was read from. They stand as found; each is put to the user the first time a change touches it.`);
+  }
+  if (stage.id === NET_STEP) {
+    validateBuildPlan(ctx);
+    const net = netPath(solutionDir);
+    const plan = loadBuildPlan(solutionDir) || {};
+    if (!net || !listFiles(path.resolve(projectDir, net)).length) refuse(`The safety net is missing: ${net || 'the folder the survey names'} holds no tests. The QA Engineer writes tests there that hold what the product does today.`);
+    const trace = traceReport(ctx);
+    const unproven = [...trace.gaps.build.rules_not_in_tests, ...trace.gaps.build.transitions_not_in_tests, ...trace.gaps.build.exceptions_not_in_tests];
+    if (unproven.length) refuse(`The safety net does not hold all of today's behaviour. No test names: ${unproven.join(', ')}. Each rule the system enforces, each transition and each exception gets a test that names it, or an entry in not_in_code with the reason.`);
+    if (runsOff()) refuse('The orchestrator runs the safety net itself, and runs are switched off here (PROCESS_FACTORY_RUN).');
+    const r = runProduct(projectDir, plan.setup_command, plan.test_command);
+    writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'net-check.json'), { at: now(), ...r });
+    if (!r.ok) refuse(`The safety net must pass on the product exactly as it is today, and when the orchestrator ran it: ${runLine(r)}\nA test that fails here describes what someone expected, not what the product does. The QA Engineer corrects the test, never the product; behaviour that looks wrong is listed as "intended or bug?".`);
+    requireUntouched(ctx, stage.id);
+    notes.push(`The orchestrator ran the tests with the safety net on the untouched product: they pass (${r.run.seconds} s). The same tests must pass after every later change.`);
+  }
+}
+
+// The last step of an adoption was confirmed: the product now stands like one
+// the factory built, with its nine phases confirmed as found.
+function completeAdoption(ctx, by, words) {
+  const { rootDir, solutionDir, state } = ctx;
+  let baseline = {};
+  try { baseline = readJson(baselineFile(solutionDir)); } catch { /* told at the steps */ }
+  state.adoption = { finished_at: now(), by, commit: baseline.commit || null, steps: Object.fromEntries(ADOPT_STEPS.map((x) => [x.id, { confirmed: state.stages[x.id].confirmed, round: state.stages[x.id].round }])) };
+  delete state.pipeline;
+  state.adopted = { at: now(), by };
+  state.stages = Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()]));
+  STAGE_IDS.forEach((id, i) => {
+    const st = state.stages[id];
+    st.status = 'confirmed';
+    st.round = 1;
+    st.base = chainOf(state, i - 1);
+    st.digest = currentDigest(rootDir, solutionDir, id);
+    st.confirmed = { by, words, at: now(), digest: st.digest, base: st.base, round: 1, as_found: true };
+    if (id === 'build') st.confirmed.spec_tests = specTestsDigest(rootDir, solutionDir);
+    sealFiles(rootDir, solutionDir, id);
+  });
+  state.releases = 1;
+  log(state, 'adopted-product', 'rollout', `${by}: the nine phases stand as found`);
+}
+
+// ---------- proof by the orchestrator's own run ----------
+// For a product with extensions, and for one that was adopted, the QA
+// Engineer's word is not enough: the orchestrator runs the tests itself. With
+// extensions it also runs them in a copy without any extension, and in a copy
+// with each extension alone, so that the core is shown to work without them.
+
+const RUN_PROOF = 'reports/build/run-proof.json';
+function needsRunProof(ctx) {
+  let extensions = 0;
+  try { extensions = (loadSpec(ctx.solutionDir).extensions || []).length; } catch { /* no spec */ }
+  return Boolean(ctx.state.adopted) || extensions > 0 || listEditions(ctx.solutionDir).length > 0;
+}
+
+function runProofProblems(ctx, st) {
+  if (!needsRunProof(ctx)) return [];
+  let proof;
+  try { proof = readJson(path.join(ctx.solutionDir, RUN_PROOF)); } catch { return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself${ctx.state.adopted ? ', the safety net among them' : ''}.`]; }
+  if (proof.digest !== st.digest) return [`${RUN_PROOF} was made on other files than the ones submitted. Run again: prove ${ctx.slug}`];
+  const failed = (proof.runs || []).filter((r) => !r.ok);
+  if (!proof.ok || failed.length || !(proof.runs || []).length) return failed.length ? failed.map((r) => `The orchestrator's own run failed for ${r.what}: ${r.line}`) : [`${RUN_PROOF} holds no passing run.`];
+  return [];
+}
+
+function prove(ctx) {
+  const { rootDir, solutionDir, state } = ctx;
+  const st = state.stages.build;
+  if (!st || !['in_progress', 'submitted'].includes(st.status)) refuse(`The orchestrator proves a build that is being worked on or audited. The build of ${ctx.slug} is ${st ? st.status : 'not there yet'}.`);
+  if (runsOff()) refuse('Runs are switched off here (PROCESS_FACTORY_RUN), so nothing can be proven by running it.');
+  const projectDir = path.dirname(rootDir);
+  const plan = loadBuildPlan(solutionDir) || {};
+  if (!String(plan.test_command || '').trim()) refuse('The build plan names no test_command.');
+  const all = (loadSpec(solutionDir).extensions || []).map((x) => x.id);
+  const runs = [];
+  const record = (what, missing, r, files) => runs.push({ what, without: missing, files, ok: r.ok, seconds: (r.run || r.setup).seconds, line: r.ok ? 'passed' : runLine(r), at: now() });
+  record(all.length ? `the whole product, with ${all.length === 1 ? 'its extension' : `all ${all.length} extensions`}` : 'the whole product', [], runProduct(projectDir, plan.setup_command, plan.test_command), null);
+  // Every combination someone can end up with: the core alone, the core with
+  // each extension and only what that one needs, and every edition as recorded.
+  const spec = loadSpec(solutionDir);
+  const sets = [];
+  const seen = new Set([all.join(',')]);
+  const want = (what, on, edition) => { const key = `${on.join(',')}|${edition ? JSON.stringify(edition.settings) : ''}`; if (seen.has(on.join(',')) && !(edition && Object.keys(edition.settings).length)) return; if (seen.has(key)) return; seen.add(on.join(',')); seen.add(key); sets.push({ what, on, edition }); };
+  if (all.length) {
+    want('the core alone, without any extension', []);
+    for (const x of all) { const on = withRequired(spec, [x]); want(`the core with extension ${x}${on.length > 1 ? ` and what it needs (${on.filter((y) => y !== x).join(', ')})` : ' alone'}`, on); }
+  }
+  for (const id of listEditions(solutionDir)) { const r = readEdition(solutionDir, id, spec); if (r.edition && !r.problems.length) want(`edition "${r.edition.name}", as recorded`, r.edition.extensions, r.edition); }
+  for (const set of sets) {
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-prove-'));
+    const missing = all.filter((x) => !set.on.includes(x));
+    try {
+      const setup = { off: missing, settings: settingsFor(spec, set.on, set.edition ? set.edition.settings : {}) };
+      const copy = copySetup(ctx, setup, dest, null);
+      record(set.what, missing, runProduct(dest, plan.setup_command, plan.test_command), copy.files);
+    } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+  }
+  const ok = runs.every((r) => r.ok);
+  writeJson(path.join(solutionDir, RUN_PROOF), { at: now(), digest: currentDigest(rootDir, solutionDir, 'build'), command: plan.test_command, ok, runs });
+  checkpoint(ctx, 'the orchestrator ran the tests itself');
+  for (const r of runs) console.log(`${r.ok ? 'PASSED' : 'FAILED'}: ${r.what}${r.files ? ` (a copy of ${r.files} files)` : ''}, ${r.seconds} s${r.ok ? '' : `\n  ${r.line.split('\n').join('\n  ')}`}`);
+  if (!ok) refuse(`The build is not proven. ${runs.some((r) => !r.ok && r.without.length) ? 'A copy without an extension fails: something in the shared code needs that extension, or a test of the core sits where it does not belong. ' : ''}The Software Engineer or the QA Engineer corrects it, then: prove ${ctx.slug}`);
+  console.log(`Proven by the orchestrator's own run. Recorded in ${RUN_PROOF}${st.status === 'submitted' ? '' : `. It holds for the files as they are now: after any change, run it again once the build is submitted`}.`);
+}
+
+function editionRows(ctx) {
+  let spec;
+  try { spec = loadSpec(ctx.solutionDir); } catch { return []; }
+  return listEditions(ctx.solutionDir).map((id) => { const r = readEdition(ctx.solutionDir, id, spec); return { id, name: r.edition ? r.edition.name : '', for: r.edition ? r.edition.for : [], extensions: r.edition ? r.edition.extensions : [], settings: r.edition ? Object.keys(r.edition.settings).length : 0, problems: r.problems }; });
+}
+
+// What is wrong in the editions against the spec as it stands.
+function editionProblems(ctx) {
+  let spec;
+  try { spec = loadSpec(ctx.solutionDir); } catch { return []; }
+  return listEditions(ctx.solutionDir).flatMap((id) => readEdition(ctx.solutionDir, id, spec).problems);
+}
+
+// ---------- trying an edition, and exporting it ----------
+// The user picks the edition to try: "Base" (the core alone) or one of
+// theirs. The choice is kept in the solution (run.json) until they change
+// it, so a new session finds it. For a trial they may also turn an extension
+// on or off; that changes no edition. An export gives the source code of an
+// edition exactly as it is recorded, never a trial change, into a repository or
+// into a clean repository of its own.
+
+const RUN_FILE = 'run.json';
+const RUN_DIRNAME = 'run';
+const EXPORTS_FILE = 'exports.json';
+const BASE_LINE = `${BASE_NAME}: the core alone, with the standard settings`;
+
+// A setup, checked against the spec and the editions. With `exact`, the
+// named edition exactly as it is recorded; otherwise what was chosen for trying.
+function readSetup(ctx, exact = null) {
+  const spec = loadSpec(ctx.solutionDir);
+  const known = (Array.isArray(spec.extensions) ? spec.extensions : []).filter((x) => x && x.id);
+  let saved = exact ? { edition: exact } : null;
+  if (!exact) { try { saved = readJson(path.join(ctx.solutionDir, RUN_FILE)); } catch { /* nothing chosen yet */ } }
+  const id = saved && typeof saved.edition === 'string' ? saved.edition : BASE;
+  const problems = [];
+  let edition = { id: BASE, name: BASE_NAME, for: [], extensions: [], settings: {} };
+  if (id !== BASE) {
+    const r = readEdition(ctx.solutionDir, id, spec);
+    if (!r.edition) problems.push(`Edition "${id}" is not there (${r.problems[0]}). The editions: ${[BASE, ...listEditions(ctx.solutionDir)].join(', ')}.`);
+    else { edition = r.edition; problems.push(...r.problems); }
+  }
+  const wanted = saved && Array.isArray(saved.extensions) ? saved.extensions : edition.extensions;
+  const extensions = wanted.filter((x) => known.some((k) => k.id === x)).sort();
+  for (const x of wanted) if (!known.some((k) => k.id === x)) problems.push(`Extension "${x}" is on, and the spec no longer has it. It is left out.`);
+  problems.push(...setProblems(spec, extensions));
+  const name = (x) => { const k = known.find((e) => e.id === x); return k ? `${k.name} (${x})` : x; };
+  const added = extensions.filter((x) => !edition.extensions.includes(x));
+  const removed = edition.extensions.filter((x) => !extensions.includes(x));
+  const settings = settingsFor(spec, extensions, edition.settings);
+  const label = `edition "${edition.name || id}"${added.length ? `, with ${added.map(name).join(', ')} turned on for this trial` : ''}${removed.length ? `, with ${removed.map(name).join(', ')} turned off for this trial` : ''}`;
+  return {
+    chosen: Boolean(saved), folder: !exact && saved && typeof saved.folder === 'string' ? saved.folder : null, edition: id, edition_name: edition.name || id, for: edition.for, extensions, off: known.map((k) => k.id).filter((x) => !extensions.includes(x)), added, removed,
+    as_recorded: !added.length && !removed.length, whole: extensions.length === known.length && !Object.keys(edition.settings).length, settings, label, problems, set_at: saved && saved.set_at ? saved.set_at : null,
+    choices: { editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [] }, ...editionRows(ctx).map((e) => ({ id: e.id, name: e.name, for: e.for, extensions: e.extensions, problems: e.problems }))], extensions: known.map((k) => ({ id: k.id, name: k.name, description: k.description || '', excludes: k.excludes || [] })) },
+    digest: sha256(JSON.stringify([id, extensions, settings])),
+  };
+}
+
+const saveRunFile = (ctx, value) => writeJson(path.join(ctx.solutionDir, RUN_FILE), value);
+
+// A copy of a setup for trying, in a folder the user named or in the
+// solution's own run folder, which git ignores. Only an empty folder, or one
+// an earlier run made, is written to, and never over files edited there.
+function makeRunCopy(ctx, setup, named, replace = false) {
+  const projectDir = path.dirname(ctx.rootDir);
+  let dest = path.join(ctx.solutionDir, RUN_DIRNAME, 'product');
+  if (named) {
+    if (isInside(projectDir, named) || isInside(named, projectDir)) return { problem: `"${named}" is inside the product's own repository, or holds it. Name a folder outside it, or leave the folder out: the copy then goes to ${ROOT_DIRNAME}/${ctx.slug}/${RUN_DIRNAME}/product/.` };
+    if (!exists(named) && !exists(path.dirname(named))) return { unreachable: true, problem: `The folder ${named} cannot be reached from here: neither it nor the folder it would be in exists. Nothing was written. If it is on the user's computer and this session cannot reach that computer, say so, and give them the steps by hand: get the project there (git clone or pull), then in it: ${path.basename(process.argv[1] || 'factory.mjs')} run ${ctx.slug} --copy --to <that folder>.` };
+    dest = named;
+  } else {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(dest), '.gitignore'), 'product/\n');
+  }
+  const present = exists(dest) ? allFiles(dest) : [];
+  if (present.length) {
+    if (exists(path.join(dest, EXPORT_MARKER))) return { problem: `The folder ${dest} holds an export, which is a delivery. A copy for trying never goes there. Nothing was written: name another folder.` };
+    let made = null;
+    try { made = readJson(path.join(dest, RUN_MARKER)); } catch { /* not ours */ }
+    if (!made || made.product !== ctx.slug) return { problem: `The folder ${dest} holds ${present.length} file(s) that no earlier run of ${ctx.slug} put there. Nothing was written. Name an empty folder, or one an earlier run made.` };
+    const was = made.files || {};
+    const now_ = fileDigests(dest);
+    delete now_[RUN_MARKER];
+    const edited = [...Object.keys(now_).filter((rel) => !(rel in was)).map((rel) => `${rel} (added)`), ...Object.keys(now_).filter((rel) => rel in was && was[rel] !== now_[rel]).map((rel) => `${rel} (changed)`)];
+    if (edited.length && !replace) return { edited, problem: `Files in ${dest} were changed by hand since the copy was made: ${short(edited, 20)}. Nothing was written yet. A copy for trying is replaced with the product as the factory holds it, so these hand changes would be lost. Tell the user which files, and when they say it is fine to overwrite them: run ${ctx.slug} --copy --replace` };
+  }
+  const copy = copySetup(ctx, setup, dest, null);
+  const files = fileDigests(dest);
+  writeJson(path.join(dest, RUN_MARKER), { product: ctx.slug, edition: setup.edition, extensions: setup.extensions, made_at: now(), note: 'A copy made by the process factory for trying. It is replaced after every change: do not edit it.', files });
+  return { dest, copy };
+}
+
+// After a confirmed change to the product, the folder the user tries it in
+// is brought up to date, when it can be reached from here.
+function syncRunFolder(ctx) {
+  let setup;
+  try { setup = readSetup(ctx); } catch { return null; }
+  if (!setup.folder) return null;
+  if (setup.problems.length) return `The folder for trying (${setup.folder}) was NOT brought up to date: the chosen setup needs correcting (${setup.problems[0]}).`;
+  const made = makeRunCopy(ctx, setup, setup.folder);
+  if (made.unreachable) return `The folder for trying (${setup.folder}) cannot be reached from here, so it was not brought up to date. It is at the next "run" from where it can be reached. Tell the user.`;
+  if (made.problem) return `The folder for trying was NOT brought up to date. ${made.problem}`;
+  return `The folder for trying (${setup.folder}) is up to date with this: ${setup.label}, ${made.copy.files} files.`;
+}
+
+function setupLines(ctx, setup) {
+  const spec = loadSpec(ctx.solutionDir);
+  const names = new Map((spec.config || []).map((c) => [c.id, c]));
+  const ext = (x) => { const k = setup.choices.extensions.find((e) => e.id === x); return k ? `${k.name} (${x})` : x; };
+  const lines = [`${ctx.state.name || ctx.slug}, ${setup.label}${setup.for.length ? ` (for ${setup.for.join(', ')})` : ''}${setup.edition === BASE ? ': the core alone, with the standard settings' : ''}.`];
+  lines.push(`  Extensions on: ${setup.extensions.length ? setup.extensions.map(ext).join(', ') : 'none'}`);
+  lines.push(`  Extensions off: ${setup.off.length ? setup.off.map(ext).join(', ') : 'none'}`);
+  if (!setup.as_recorded) lines.push(`  This is NOT edition "${setup.edition_name}" as it is recorded: ${[setup.added.length ? `${setup.added.map(ext).join(', ')} turned on` : '', setup.removed.length ? `${setup.removed.map(ext).join(', ')} turned off` : ''].filter(Boolean).join('; ')}, for this trial only. The edition itself is unchanged, and an export gives the edition as recorded.`);
+  const own = Object.entries(setup.settings).filter(([id]) => names.get(id) && names.get(id).default !== setup.settings[id]);
+  lines.push(`  Settings: ${Object.keys(setup.settings).length} in all, ${own.length ? `${own.length} differ from the standard: ${own.map(([id, v]) => `${names.get(id).name || id} = ${JSON.stringify(v)} (standard ${JSON.stringify(names.get(id).default)})`).join('; ')}` : 'all at their standard value'}`);
+  for (const p of setup.problems) lines.push(`  ! ${p}`);
+  return lines;
+}
+
+// The product copied as the setup says: without the folders of the
+// extensions that are off, and with the setup's settings in place.
+function copySetup(ctx, setup, dest, marker) {
+  const { rootDir, solutionDir } = ctx;
+  const projectDir = path.dirname(rootDir);
+  const plan = loadBuildPlan(solutionDir) || {};
+  const spec = loadSpec(solutionDir);
+  const lacking = setup.off.filter((x) => { const f = extensionFolders(plan).get(x); return !f || !f.code || !f.tests; });
+  if (lacking.length) refuse(`The build plan gives no folders to ${lacking.join(', ')}, so the product cannot be copied without ${lacking.length > 1 ? 'them' : 'it'} yet. That is settled in the architecture phase.`);
+  const generated = typeof plan.settings_path === 'string' && plan.settings_path.trim() ? [{ rel: plan.settings_path.trim(), content: settingsContent(spec, setup.settings) }] : [];
+  // The wording of a message that speaks only for an extension that is off stays behind.
+  if (setup.off.length && typeof plan.messages_path === 'string' && plan.messages_path.trim()) {
+    const owner = extensionOwners(spec);
+    const catalog = loadMessages(solutionDir);
+    const loaded = loadTexts(solutionDir);
+    if (catalog.ok && loaded.ok) {
+      const gone = new Set(catalog.messages.filter((m) => m.covers.length && m.covers.every((id) => setup.off.includes(owner.get(id)))).map((m) => m.id));
+      generated.push({ rel: plan.messages_path.trim(), content: messagesContent(loaded.languages, Object.fromEntries(Object.keys(loaded.texts).sort().filter((id) => !gone.has(id)).map((id) => [id, loaded.texts[id]]))) });
+    }
+  }
+  return { plan, ...copyWithout({ projectDir, rootDir, plan, missing: setup.off, dest, generated, marker }) };
+}
+
+function requireBuilt(ctx, verb) {
+  if (adopting(ctx.state)) refuse(`${ctx.slug} is being adopted. It can ${verb} once the adoption is finished.`);
+  const plan = loadBuildPlan(ctx.solutionDir);
+  if (!plan || !Array.isArray(plan.code_paths) || !plan.code_paths.some((p) => listFiles(path.resolve(path.dirname(ctx.rootDir), String(p))).length)) refuse(`There is no code of ${ctx.slug} yet, so nothing can ${verb}. The build is phase 8.`);
+}
+
+// The last export of each edition: edition id -> its record.
+function lastExports(ctx) {
+  let all = [];
+  try { all = readJson(path.join(ctx.solutionDir, EXPORTS_FILE)); } catch { /* none yet */ }
+  const out = new Map();
+  for (const r of Array.isArray(all) ? all : []) if (r && typeof r.edition === 'string') out.set(r.edition, r);
+  return out;
+}
+
 // ---------- commands ----------
 
 const commands = {
   init({ pos, opt }) {
     const slug = pos[0];
     if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse('Usage: init <slug> --name "Solution name". The slug uses lowercase letters, digits and hyphens.');
-    const rootDir = workspaceRoot(opt) || path.join(projectFolder(process.cwd()), ROOT_DIRNAME);
-    fs.mkdirSync(rootDir, { recursive: true });
-    const marker = path.join(rootDir, ROOT_MARKER);
-    if (!exists(marker)) fs.writeFileSync(marker, 'process-factory workspace. Do not delete.\n');
-    const profile = path.join(rootDir, 'profile.md');
-    if (!exists(profile)) fs.writeFileSync(profile, PROFILE_TEMPLATE);
-    const sysDir = designSystemDir(rootDir);
-    fs.mkdirSync(path.join(sysDir, VERSIONS_DIRNAME), { recursive: true });
-    if (!exists(path.join(sysDir, SYSTEM_INDEX))) writeJson(path.join(sysDir, SYSTEM_INDEX), { versions: [] });
-    const solutionDir = path.join(rootDir, slug);
-    if (exists(path.join(solutionDir, 'state.json'))) refuse(`Solution "${slug}" already exists. Use "next ${slug}" to continue it.`);
-    const name = typeof opt.name === 'string' ? opt.name : slug;
-    for (const d of ['notes', 'reports', REVIEW_DIRNAME, 'design/direction', 'design/visual', 'architecture', 'rollout/guides']) fs.mkdirSync(path.join(solutionDir, d), { recursive: true });
-    writeJson(path.join(solutionDir, 'spec.json'), emptySpec(name, slug));
-    // The record of the user's messages and the counter are this machine's, not the project's.
-    const ignore = path.join(rootDir, '.gitignore');
-    if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\nstate.json.bak\n');
-    const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])), history: [], accepted_words: [], questions: [] };
-    log(state, 'created', 'spec', name);
-    saveState(solutionDir, state);
-    const repo = openRepo(rootDir);
-    const branch = repo ? productBranch(rootDir, repo) : null;
-    checkpoint({ rootDir, solutionDir, state, slug }, 'solution created');
-    console.log(`Created ${path.relative(process.cwd(), solutionDir) || solutionDir}`);
-    if (branch) console.log(`Saved to git branch "${branch}" after every step, confirmed or not, whatever branch a session has checked out: every session works from that one branch. To name another: branch <name>`);
-    console.log(`Profile: ${path.relative(process.cwd(), profile)} (technology and brand facts every solution inherits)`);
-    console.log(`Design system: ${path.relative(process.cwd(), sysDir)} (published versions, shared by every solution; ${latestVersion(rootDir) ? `latest is version ${latestVersion(rootDir)}` : 'none published yet'})`);
+    const made = createSolution(opt, slug, null);
+    checkpoint(made.ctx, 'solution created');
+    console.log(`Created ${path.relative(process.cwd(), made.ctx.solutionDir) || made.ctx.solutionDir}`);
+    made.lines.forEach((l) => console.log(l));
     console.log(`Next: begin ${slug} spec`);
   },
 
@@ -1296,7 +2029,7 @@ const commands = {
 
   begin({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const stage = requireStage(pos[1]);
+    const stage = requireStage(ctx, pos[1]);
     requireCurrent(ctx, stage.id, 'begin');
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') st.round += 1;
@@ -1305,7 +2038,7 @@ const commands = {
     const was = st.status;
     // A new run of the build, after something before it changed, runs every
     // sprint again. A build that is only reworked keeps the sprints it passed.
-    if (stage.id === 'build' && ['pending', 'stale', 'confirmed'].includes(was)) st.sprints = {};
+    if (stage.id === 'build' && ['pending', 'stale', 'confirmed'].includes(was)) st.sprints = keptSprints(ctx, st);
     st.status = 'in_progress';
     st.audits = [];
     st.carry = null;
@@ -1313,13 +2046,16 @@ const commands = {
     st.confirmed = null;
     log(ctx.state, 'began', stage.id, `round ${st.round}${was === 'stale' ? ', rerun after an upstream change' : ''}${typeof opt.reason === 'string' ? ': ' + opt.reason : ''}`);
     saveState(ctx.solutionDir, ctx.state);
-    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} started, round ${st.round}`);
-    console.log(`${phaseName(stage.id)} (stage "${stage.id}") is in progress, round ${st.round}. Maker: ${who(stage.maker)}.${stage.id === 'build' ? '' : ` When the work is done: submit ${ctx.slug} ${stage.id}`}`);
+    checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} started, round ${st.round}`);
+    if (adopting(ctx.state)) requireUntouched(ctx, stage.id);
+    console.log(`${phaseName(stage.id)} (stage "${stage.id}") is in progress, round ${st.round}. Maker${makersOf(stage).length > 1 ? 's' : ''}: ${whoAll(makersOf(stage))}.${stage.id === 'build' ? '' : ` When the work is done: submit ${ctx.slug} ${stage.id}`}`);
     if (stage.id === 'build') {
       const board = sprintBoard(ctx);
+      const stand = board.rows.filter((r) => r.status === 'passed').length;
+      if (stand && board.current) console.log(`${stand} of ${board.total} sprint(s) stand from the build before: their slices cover nothing that changed. The whole product is still audited once at the end, and every rule is proven again by the QA Engineer's run.`);
       console.log(board.current
         ? `It runs in ${board.total} sprint(s), one per slice of the build plan, in the plan's order. Each sprint: the ${roleTitle('builder')} builds one slice, the ${SPRINT_CHECKERS.map(roleTitle).join(' and the ')} check it, a fail is fixed before the next slice, and the user gets a short note. Run: next ${ctx.slug}`
-        : `Every sprint of this build has passed before. The ${roleTitle('builder')} makes the change, then: submit ${ctx.slug} build`);
+        : board.total ? `Every sprint of this build stands from before. The ${roleTitle('builder')} makes the change, then: submit ${ctx.slug} build` : `No slice of the build plan needs building. The ${roleTitle('builder')} makes the change, then: submit ${ctx.slug} build`);
     }
     if (seeded) console.log(seeded);
     if (stage.id === 'build' && ctx.state.releases) console.log(releaseNote(ctx));
@@ -1328,14 +2064,15 @@ const commands = {
 
   submit({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const stage = requireStage(pos[1]);
+    const stage = requireStage(ctx, pos[1]);
     requireCurrent(ctx, stage.id, 'be submitted');
     const st = ctx.state.stages[stage.id];
     if (st.status !== 'in_progress') refuse(`Stage "${stage.id}" is ${st.status}. Run "begin ${ctx.slug} ${stage.id}" before submitting work.`);
     const missing = stage.required.filter((rel) => !exists(path.join(ctx.solutionDir, rel)));
     if (missing.length) refuse(`Stage "${stage.id}" is not complete. Missing: ${missing.join(', ')}.`);
     const notes = [];
-    if (stage.id === 'spec') {
+    if (adopting(ctx.state)) adoptionGates(ctx, stage, notes);
+    if (stage.id === 'spec' || stage.id === 'process-found') {
       const result = checkSpec(loadSpec(ctx.solutionDir));
       if (!result.ok) refuse(`The spec has gaps, so it cannot go to audit. Close model gaps from the user's notes, and put every ASK USER point to the user.\n${formatCheck(result)}`);
       // A confirmation recorded in the user's words must be words they wrote.
@@ -1344,6 +2081,20 @@ const commands = {
       const recorded = (where, words) => { if (String(words || '').trim() && !wordsAreTheirs(ctx, words)) notTheirs.push(`ASK USER ${where}: the words recorded as the user's confirmation ("${String(words).trim().slice(0, 120)}") are not in anything they wrote. Record their reply word for word, or ask them.`); };
       recorded('goal', (spec.goal || {}).confirmed_words);
       for (const a of Array.isArray(spec.assumptions) ? spec.assumptions : []) if (a && a.confirmed) recorded(a.id, a.confirmed_words);
+      // What was read from the code of an adopted product stands as found
+      // until a change touches it. Then it is the user's to confirm.
+      if (ctx.state.adopted && st.previous) {
+        const diff = stageChange(ctx, 'spec');
+        const items = new Map();
+        const walk = (node) => { if (Array.isArray(node)) node.forEach(walk); else if (node && typeof node === 'object') { if (typeof node.id === 'string') items.set(node.id, node); Object.values(node).forEach(walk); } };
+        walk(spec);
+        for (const id of diff ? diff.ids : []) {
+          const item = items.get(id);
+          if (!item || item.origin !== 'code') continue;
+          if (!String(item.confirmed_words || '').trim()) notTheirs.push(`ASK USER ${id}: this change touches it, and it was only read from the code so far. Put it to the user as it now reads and record their words (confirmed_words), or mark it "origin": "user" with the note that holds what they said.`);
+          else recorded(id, item.confirmed_words);
+        }
+      }
       if (notTheirs.length) refuse(`The spec cannot go to audit:\n${notTheirs.join('\n')}`);
       fs.writeFileSync(path.join(ctx.solutionDir, 'spec.md'), renderSpec(spec, 'Draft. In audit, not yet confirmed.'));
       if (result.warnings.length) notes.push(`${result.warnings.length} warning(s) for the auditor to judge. Run: check ${ctx.slug}`);
@@ -1373,11 +2124,16 @@ const commands = {
       const plan = loadBuildPlan(ctx.solutionDir) || {};
       const projectDir = path.dirname(ctx.rootDir);
       for (const key of ['code_paths', 'test_paths']) for (const p of plan[key] || []) if (!listFiles(path.resolve(projectDir, p)).length) refuse(`"${p}" from the build plan holds no files yet.`);
-      const guide = path.resolve(projectDir, String(plan.deploy_guide || ''));
-      if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to deploy: the deployment guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can put it on its hosting from the guide.`);
-      if (!plan.tokens_path || !plan.messages_path) refuse(`The confirmed build plan names no ${!plan.tokens_path ? 'tokens_path' : 'messages_path'}. The orchestrator generates the design tokens and the message wording into the code from those two paths. Reopen the architecture to add it: reopen ${ctx.slug} architecture --reason "name tokens_path and messages_path in the build plan"`);
+      if (planStandards(ctx, plan).guide) {
+        const guide = path.resolve(projectDir, String(plan.deploy_guide || ''));
+        if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to deploy: the deployment guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can put it on its hosting from the guide.`);
+      }
+      requireStandards(ctx);
       const off = generatedProblems(ctx, 'build');
-      if (off.length) refuse(`These files are not what the design system and the message wording produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand: screens take colours, type and spacing from the tokens file, and every message from the messages file by its id.`);
+      if (off.length) refuse(`These files are not what the design system, the message wording and the settings produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand: screens take colours, type and spacing from the tokens file, every message from the messages file by its id, and every setting from the settings file by its id.`);
+      const apart = extensionsProblems(ctx, { complete: true });
+      if (apart.length) refuse(`The build is not ready: an extension does not stand apart from the shared code.\n- ${apart.join('\n- ')}`);
+      if (needsRunProof(ctx)) notes.push(`Before the ${roleTitle('tester')} audits, run: prove ${ctx.slug}. The orchestrator then runs the tests itself${(loadSpec(ctx.solutionDir).extensions || []).length ? ', in the project, in a copy without any extension, in a copy with each extension alone, and in a copy of every edition' : ''}. The ${roleTitle('tester')}'s pass is recorded only with that run.`);
     }
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
@@ -1398,13 +2154,28 @@ const commands = {
     st.carry = null;
     st.ready_turn = null;
     log(ctx.state, 'submitted', stage.id, `round ${st.round}`);
-    const makerReport = `reports/${stage.id}/${stage.maker}-r${st.round}.md`;
-    if (exists(path.join(ctx.solutionDir, makerReport))) {
-      const asked = registerQuestions(ctx, stage.id, stage.maker, makerReport, fs.readFileSync(path.join(ctx.solutionDir, makerReport), 'utf8'));
-      if (asked) notes.push(`The maker raised domain questions in ${makerReport}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
+    for (const maker of makersOf(stage)) {
+      const makerReport = `reports/${stage.id}/${maker}-r${st.round}.md`;
+      if (!exists(path.join(ctx.solutionDir, makerReport))) continue;
+      const asked = registerQuestions(ctx, stage.id, maker, makerReport, fs.readFileSync(path.join(ctx.solutionDir, makerReport), 'utf8'));
+      if (asked) notes.push(`The ${roleTitle(maker)} raised domain questions in ${makerReport}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
+    }
+    if (!stage.auditors.length) {
+      // A step no agent audits: the orchestrator's own checks above were its audit.
+      st.status = 'ready';
+      st.ready_turn = readTurn(ctx.rootDir);
+      st.ready_at = now();
+      if (st.ready_turn !== null) ctx.state.hooks_seen = true;
+      saveState(ctx.solutionDir, ctx.state);
+      const page = writeReview(ctx, stage.id);
+      checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} checked by the factory, waits for the ${USER_ROLE}`);
+      console.log(`Stage "${stage.id}" is handed in and passed the orchestrator's own checks. It now waits for the user. Present it to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}`);
+      for (const n of notes) console.log(n);
+      if (page.error) console.log(page.error);
+      return;
     }
     saveState(ctx.solutionDir, ctx.state);
-    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} handed to its auditors, round ${st.round}`);
+    checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} handed to its auditors, round ${st.round}`);
     const due = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name));
     console.log(`Stage "${stage.id}" submitted (round ${st.round}). Required audits, each by a fresh agent: ${whoAll(due)}.`);
     if (st.audits.length) console.log(`Passed last round and carried, not audited again: ${st.audits.map((a) => a.agent).join(', ')}.`);
@@ -1413,7 +2184,7 @@ const commands = {
 
   audit({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const stage = requireStage(pos[1]);
+    const stage = requireStage(ctx, pos[1]);
     requireCurrent(ctx, stage.id, 'be audited');
     const st = ctx.state.stages[stage.id];
     if (st.status !== 'submitted' && st.status !== 'ready') refuse(`Stage "${stage.id}" is ${st.status}, so there is nothing to audit. Work is submitted first.`);
@@ -1442,12 +2213,13 @@ const commands = {
     if (said.length) refuse(`The command does not match report ${opt.report}: ${said.join(', ')}. The report decides. Record the audit with --agent and --report only.`);
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after it was submitted. Run begin, then submit again, and every auditor audits again.`);
+    if (adopting(ctx.state)) requireUntouched(ctx, stage.id);
     requireSystemBase(ctx, stage.id);
     let target = null;
     let effective = verdict;
     if (verdict === 'upstream') {
       if (!read.target) refuse(`Report ${opt.report} gives an upstream verdict without naming the stage: "Verdict: upstream (target: <stage>)".`);
-      target = requireStage(read.target);
+      target = requireStage(ctx, read.target);
       if (stageIndex(target.id) > stageIndex(stage.id)) refuse(`An upstream verdict names an earlier stage than "${stage.id}".`);
       // "Upstream" to the stage under audit simply means this stage must change.
       if (target.id === stage.id) { effective = 'fail'; target = null; }
@@ -1462,15 +2234,17 @@ const commands = {
 
     if (effective === 'pass') {
       if (counts.blocking || counts.major) refuse(`A pass with ${counts.blocking} blocking and ${counts.major} major finding(s) is not a pass. The verdict is fail, or upstream if an earlier stage must change.`);
-      if (stage.id === 'spec') {
+      if (stage.id === 'spec' || stage.id === 'process-found') {
         const result = checkSpec(loadSpec(ctx.solutionDir));
         if (!result.ok) refuse(`The gap checker still reports problems, so the spec cannot pass.\n${formatCheck(result)}`);
       }
       if (stage.id === 'build') {
         const group = traceReport(ctx).gaps.build;
         if (countGaps(group)) refuse(`The build cannot pass while the spec is not fully traceable in code and tests:\n${formatGaps(group)}\nEach id appears in the code and in a test, or the confirmed build plan lists it under not_in_code with a reason.`);
+        const apart = extensionsProblems(ctx, { complete: true });
+        if (apart.length) refuse(`The build cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
         if (agent === 'tester') {
-          const off = proofProblems(ctx, st.submitted_at, traceReport(ctx).must_prove);
+          const off = [...proofProblems(ctx, st.submitted_at, traceReport(ctx).must_prove), ...runProofProblems(ctx, st)];
           if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe tester corrects it. Nobody else writes it.`);
         }
       }
@@ -1485,7 +2259,7 @@ const commands = {
     const asked = registerQuestions(ctx, stage.id, agent, reportRel, fs.readFileSync(reportPath, 'utf8'));
     if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name));
-    const phase = `phase ${stageIndex(stage.id) + 1} ${stage.id}`;
+    const phase = `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id}`;
     if (waiting.length) {
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, `${phase} audited by ${agent}: ${effective}, round ${st.round}`);
@@ -1502,7 +2276,7 @@ const commands = {
       const rerun = reopenFrom(ctx, earliest.target, reason, ups.map((a) => a.agent).join(', '));
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, `${phase} audited: an earlier phase must change (${earliest.target})`);
-      console.log(`Upstream change needed. Stage "${earliest.target}" is reopened. These stages run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`);
+      console.log(`Upstream change needed. Stage "${earliest.target}" is reopened. ${rerunLine(ctx, rerun)}`);
       console.log(`Reports for the maker of "${earliest.target}": ${[...ups, ...fails].map((a) => a.report).join(', ')}`);
       return;
     }
@@ -1515,7 +2289,7 @@ const commands = {
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, `${phase} failed its audit, round ${st.round - 1}`);
       const again = stage.auditors.filter((name) => !st.carry.audits.some((a) => a.agent === name));
-      console.log(`Stage "${stage.id}" failed its audit and is back in progress (round ${st.round}). The maker, ${who(stage.maker)}, fixes the findings in ${st.last_failure.reports.join(', ')}, then: submit ${ctx.slug} ${stage.id}. These audit again: ${again.join(', ')}.`);
+      console.log(`Stage "${stage.id}" failed its audit and is back in progress (round ${st.round}). The maker${makersOf(stage).length > 1 ? 's' : ''}, ${whoAll(makersOf(stage))}, fix${makersOf(stage).length > 1 ? '' : 'es'} the findings in ${st.last_failure.reports.join(', ')}, then: submit ${ctx.slug} ${stage.id}. These audit again: ${again.join(', ')}.`);
       if (st.round > MAX_ROUNDS_BEFORE_ESCALATION) console.log(`This stage has now failed ${st.round - 1} time(s). Tell the user plainly what keeps failing, then carry on unless they decide otherwise.`);
       return;
     }
@@ -1532,7 +2306,7 @@ const commands = {
 
   confirm({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const stage = requireStage(pos[1]);
+    const stage = requireStage(ctx, pos[1]);
     requireCurrent(ctx, stage.id, 'be confirmed');
     const st = ctx.state.stages[stage.id];
     if (st.status !== 'ready') refuse(`Stage "${stage.id}" is ${st.status}. The user confirms only after every audit has passed.`);
@@ -1540,6 +2314,15 @@ const commands = {
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after the audits. Run begin and submit again so the auditors see what the user will confirm.`);
     requireSystemBase(ctx, stage.id);
+    if (stage.id === 'spec' || stage.id === 'build') {
+      const off = editionProblems(ctx);
+      if (off.length) refuse(`The editions no longer fit the spec:\n- ${off.join('\n- ')}\nCorrect each edition with the user (which extensions it includes, which settings differ), then confirm.`);
+    }
+    if (adopting(ctx.state)) {
+      requireUntouched(ctx, stage.id);
+      const survey = readSurvey(ctx.solutionDir) || {};
+      if (stage.id === 'survey' && survey.verdict !== 'adopt') refuse(`The survey says this product cannot be adopted as it is: ${(survey.blockers || []).join('; ') || 'see the survey'}. The user reads the survey; nothing goes on from here. When what blocks it is settled, run begin and have the survey made again. To take the adoption away: adopt ${ctx.slug} undo --by <name> --words "<their reply>"`);
+    }
     const turn = requireHooks(ctx);
     const waiting = openQuestions(ctx.state);
     if (waiting.length) refuse(`Stage "${stage.id}" cannot be confirmed while a domain question is open: ${waiting.map((q) => q.id).join(', ')}.${questionsNote(ctx)}`);
@@ -1548,6 +2331,9 @@ const commands = {
       refuse(`The user has not written since the audits of "${stage.id}" passed. Present the stage to them, end your turn, and wait for their reply. Never confirm on their behalf.`);
     }
     const quoted = requireUserWords(ctx, opt.words, st.ready_turn, `confirm "${stage.id}"`, st.ready_at);
+    // In a change: what this phase now holds against what was confirmed
+    // before, read before the new confirmation is sealed over the old copy.
+    const diff = ctx.state.change ? stageChange(ctx, stage.id) : null;
     st.confirmed = { by: opt.by, words: opt.words.trim(), at: now(), digest, base: st.base, round: st.round };
     if (stage.id === 'build') {
       st.confirmed.spec_tests = specTestsDigest(ctx.rootDir, ctx.solutionDir);
@@ -1565,10 +2351,13 @@ const commands = {
     st.status = 'confirmed';
     log(ctx.state, 'confirmed', stage.id, `${opt.by}: "${opt.words.trim()}"`);
     if (published) log(ctx.state, 'published', stage.id, `design system version ${published.version} (${published.kind})`);
+    const settled = settleChange(ctx, stage.id, diff);
+    const lastStep = adopting(ctx.state) && stageIndex(stage.id) === ADOPT_STEPS.length - 1;
+    if (lastStep) completeAdoption(ctx, opt.by, opt.words.trim());
     saveState(ctx.solutionDir, ctx.state);
     if (published) {
       console.log(`Design system version ${published.version} is published (${published.kind === 'first' ? 'the first version' : published.kind === 'additive' ? 'it only adds to the version before, so no other solution is interrupted' : 'it changes or removes things of the version before'}).`);
-      if (published.asked.length) console.log(`These solutions were designed against something it changes, and their user decides to adopt it or keep their version: ${published.asked.join(', ')}.`);
+      if (published.asked.length) console.log(`These solutions were designed against something it changes, and their user decides to take it or keep their version: ${published.asked.join(', ')}.`);
     }
     if (stage.id === 'spec') {
       const spec = loadSpec(ctx.solutionDir);
@@ -1576,38 +2365,63 @@ const commands = {
     }
     const page = writeReview(ctx, stage.id);
     if (page.error) console.log(page.error);
-    const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by the process factory when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: ctx.state.stages.build.status !== 'pending' });
-    const upcoming = STAGES[stageIndex(stage.id) + 1];
+    const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by the process factory when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: !adopting(ctx.state) && ctx.state.stages.build.status !== 'pending' });
     console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' (Turn guard inactive: hooks are not running here.)' : ''}`);
     if (committed) console.log(committed);
-    console.log(upcoming ? `Next: begin ${ctx.slug} ${upcoming.id}` : 'Every stage is confirmed. The product is ready to deploy. Going live, from the go-live checklist in the rollout plan, is the user\'s step.');
+    if (stage.id === 'build') { const synced = syncRunFolder(ctx); if (synced) console.log(synced); }
+    if (settled.length) console.log(`${settled.join('\n')}\nTell the user which phases did not run again and why, in plain words. They can ask for any of them to run all the same: reopen ${ctx.slug} <stage> --reason "..." --full`);
+    if (lastStep) {
+      console.log(`${ctx.state.name || ctx.slug} is adopted. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the factory built: a change starts with start, reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the factory's standards (architecture/standards.md).`);
+      return;
+    }
+    const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+    console.log(open ? `Next: ${['pending', 'stale', 'confirmed'].includes(ctx.state.stages[open.id].status) ? `begin ${ctx.slug} ${open.id}` : `next ${ctx.slug}`}` : 'Every stage is confirmed. The product is ready to deploy. Going live, from the go-live checklist in the rollout plan, is the user\'s step.');
   },
 
   reopen({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const stage = requireStage(pos[1]);
+    const stage = requireStage(ctx, pos[1]);
     if (typeof opt.reason !== 'string' || !opt.reason.trim()) refuse('Reopening needs --reason "why this stage must change".');
+    if (opt.kind !== undefined && !CHANGE_KINDS.includes(opt.kind)) refuse(`--kind says what sort of change this is: ${CHANGE_KINDS.join(', ')}.`);
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending') refuse(`Stage "${stage.id}" has not started yet, so there is nothing to reopen.`);
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
-    if (open && stageIndex(stage.id) > open.index) refuse(`Stage "${open.id}" is still open and comes before "${stage.id}". "${stage.id}" will run again anyway once "${open.id}" is confirmed.`);
-    const rerun = reopenFrom(ctx, stage.id, opt.reason.trim(), typeof opt.by === 'string' ? opt.by : 'orchestrator');
+    if (open && stageIndex(stage.id) > open.index) refuse(`Stage "${open.id}" is still open and comes before "${stage.id}". "${stage.id}" is looked at again anyway once "${open.id}" is confirmed.`);
+    // A change the user asked for is recorded in their own words.
+    if (typeof opt.words === 'string' && opt.words.trim()) { requireHooks(ctx); requireUserWords(ctx, opt.words, null, 'ask for this change'); }
+    const reason = `${opt.kind ? `[${opt.kind}] ` : ''}${opt.reason.trim()}${typeof opt.words === 'string' && opt.words.trim() ? ` (the user: "${opt.words.trim()}")` : ''}`;
+    const rerun = reopenFrom(ctx, stage.id, reason, typeof opt.by === 'string' ? opt.by : 'orchestrator', { full: Boolean(opt.full), kind: opt.kind || null });
     saveState(ctx.solutionDir, ctx.state);
-    checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} reopened`);
-    console.log(`Stage "${stage.id}" is reopened. These stages run again, in order, each with its audits and the user's confirmation: ${rerun.join(' > ')}.`);
+    checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} reopened`);
+    console.log(`Stage "${stage.id}" is reopened. ${rerunLine(ctx, rerun)}`);
+  },
+
+  changes({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse('Usage: changes <slug> [--json]');
+    const all = [...(Array.isArray(ctx.state.changes) ? ctx.state.changes : []), ...(ctx.state.change ? [ctx.state.change] : [])];
+    if (opt.json) { console.log(JSON.stringify(all, null, 2)); return; }
+    if (!all.length) { console.log('No confirmed phase has been reopened, so there is no change to show.'); return; }
+    for (const c of all) {
+      console.log(`Change ${c.n}, started ${String(c.opened_at).slice(0, 10)} at "${c.root}"${c.closed_at ? `, finished ${String(c.closed_at).slice(0, 10)}` : ', still running'}`);
+      for (const r of c.reasons) console.log(`  why: ${r.reason} (${r.by}, at ${r.stage})`);
+      if (c.ids.length) console.log(`  what changed, by id: ${c.ids.join(', ')}`);
+      if (c.wide.length) console.log(`  could not be tied to ids, so every later phase ran: ${c.wide.join('; ')}`);
+      for (const x of c.steps) console.log(x.decision === 'carried' ? `  ${x.stage}: did not run again. ${x.evidence}` : x.decision === 'runs' ? `  ${x.stage}: ran again because ${x.why}` : `  ${x.stage}: reworked and confirmed${x.changed && x.changed.length ? ` (changed ${x.changed.join(', ')})` : ''}`);
+    }
   },
 
   verify({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const upto = opt.stage ? stageIndex(requireStage(opt.stage).id) : STAGES.length;
+    const upto = opt.stage ? stageIndex(requireStage(ctx, opt.stage).id) : idsOf(ctx.state).length;
     for (let i = 0; i < upto; i++) {
       const v = stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, i);
       if (!v.valid) {
-        const id = STAGE_IDS[i];
+        const id = idsOf(ctx.state)[i];
         refuse(v.reason === 'drift' ? driftMessage(ctx, id) : v.reason === 'system-changed' ? systemChangedMessage(ctx) : `Stage "${id}" is not confirmed (${v.reason}). ${opt.stage ? `Stage "${opt.stage}" cannot start.` : ''}`);
       }
     }
-    const lock = ctx.state.stages.spec.confirmed;
+    const lock = (ctx.state.stages.spec || {}).confirmed;
     console.log(opt.stage
       ? `OK: every stage before "${opt.stage}" is confirmed and unchanged.${lock ? ` Spec v${loadSpec(ctx.solutionDir).version || 1} locked at ${lock.digest.slice(0, 12)}.` : ''}`
       : 'OK: every stage is confirmed and unchanged.');
@@ -1623,7 +2437,7 @@ const commands = {
 
   render({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const lock = ctx.state.stages.spec.confirmed;
+    const lock = (ctx.state.stages.spec || {}).confirmed;
     const line = lock && stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, 0).valid
       ? `Confirmed by ${lock.by} on ${lock.at.slice(0, 10)}. Locked at ${lock.digest.slice(0, 12)}.`
       : 'Draft. Not yet confirmed.';
@@ -1654,7 +2468,7 @@ const commands = {
     const all = slugs.map((slug) => {
       try {
         const c = context(opt, slug);
-        return { slug, name: c.state.name, stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state) };
+        return { slug, name: c.state.name, adopting: adopting(c.state), adopted: Boolean(c.state.adopted), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [] }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
       } catch (e) {
         if (!(e instanceof Damaged)) throw e;
         return { slug, damaged: damagedMessage(ctx.rootDir, slug, e) };
@@ -1663,9 +2477,11 @@ const commands = {
     if (opt.json) { console.log(JSON.stringify(all, null, 2)); return; }
     for (const s of all) {
       if (s.damaged) { console.log(`\n${s.slug}\n  ! ${s.damaged}`); continue; }
-      console.log(`\n${s.name} (${s.slug})`);
+      console.log(`\n${s.name} (${s.slug})${s.adopting ? ', being adopted' : s.adopted ? ', adopted' : ''}`);
       for (const r of s.stages) console.log(`  ${r.mark} ${r.phase}. ${`${r.title} (${r.id})`.padEnd(62)} ${r.label}`);
       console.log(`  Next: ${s.next.instruction.split('\n')[0]}`);
+      if (s.change) console.log(`  Change ${s.change.n} is running${s.change.ids.length ? `: ${short(s.change.ids, 12)}` : ''} (see: changes ${s.slug})`);
+      if (s.editions.length > 1 || s.editions.some((e) => e.exported_release !== null)) for (const e of s.editions) console.log(`  Edition ${e.name || e.id}${e.for.length ? ` (for ${e.for.join(', ')})` : ''}: ${e.problems.length ? `needs correcting (${e.problems[0]})` : `${e.id === BASE ? 'the core alone' : e.extensions.length ? `extensions ${e.extensions.join(', ')}` : 'no extension'}${e.settings ? `; ${e.settings} setting(s) differ from the standard` : ''}`}; ${e.exported_release === null ? 'never exported' : e.behind ? `EXPORTED AT RELEASE ${e.exported_release}, the product is at release ${s.release}: its export misses what changed since` : `exported at release ${e.exported_release}, up to date`}`);
       if (s.questions.length) console.log(`  Open domain questions: ${s.questions.map((q) => q.id).join(', ')} (see: questions ${s.slug})`);
       if (pos[0]) { console.log('  Recent:'); for (const h of s.recent) console.log(`    ${h.at.slice(0, 16).replace('T', ' ')} ${h.event} ${h.stage} ${h.detail}`); }
     }
@@ -1688,7 +2504,7 @@ const commands = {
         if (!lock) return [part, { version: null, status: 'not set yet' }];
         if (lock.version > latest) return [part, { version: lock.version, status: `a draft, published when its ${part === 'rules' ? 'design direction' : 'visual design system stage'} is confirmed` }];
         const cmp = comparePart(part, partDir(dir, part), versionDir(ctx.rootDir, latest, part));
-        return [part, { version: lock.version, status: cmp.kind === 'same' ? 'current' : cmp.kind === 'additive' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to adopt or keep` }];
+        return [part, { version: lock.version, status: cmp.kind === 'same' ? 'current' : cmp.kind === 'additive' ? `older; version ${latest} only adds to it` : kept ? 'older, kept by the user' : `older; version ${latest} changes it: the user decides to take it or keep theirs` }];
       }));
       return { slug, ...parts };
     });
@@ -1719,9 +2535,10 @@ const commands = {
     console.log(`${ctx.slug} stays on design system version ${on}, which it keeps in its own copy. If a later version changes it again, the user is asked again.`);
   },
 
-  adopt({ pos, opt }) {
+  'take-version'({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Adopting a design system version is the user\'s decision: --by <name> --words "<their reply>".');
+    if (adopting(ctx.state)) refuse(`${ctx.slug} is being adopted: it has no design system of its own yet.`);
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a design system version is the user\'s decision: --by <name> --words "<their reply>".');
     const { rootDir, solutionDir, state } = ctx;
     const latest = latestVersion(rootDir);
     // The parts this solution holds that the latest version does differently.
@@ -1740,13 +2557,13 @@ const commands = {
     if (!behind.length) refuse(`${ctx.slug} is already on the latest design system (version ${latest}).`);
     for (const b of behind) {
       if (partDigest(b.copy) !== b.lock.digest) refuse(`The design system copy of ${ctx.slug} in ${SYSTEM_PARTS[b.part].dir}/ has changes of its own that are not published. The Head of Design brings them onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${b.part}/ by hand, in the stage that owns them.`);
-      if (b.st.status === 'submitted' || b.st.status === 'ready') refuse(`Stage "${SYSTEM_PARTS[b.part].stage}" of ${ctx.slug} is in audit or waiting for the user. Run begin first, then adopt.`);
+      if (b.st.status === 'submitted' || b.st.status === 'ready') refuse(`Stage "${SYSTEM_PARTS[b.part].stage}" of ${ctx.slug} is in audit or waiting for the user. Run begin first, then take-version.`);
     }
     requireHooks(ctx);
-    requireUserWrote(ctx, latest, 'adopt it', opt.words);
+    requireUserWrote(ctx, latest, 'take it', opt.words);
     const from = Math.min(...behind.map((b) => b.lock.version));
     const words = `${opt.by}: "${opt.words.trim()}"`;
-    const reason = `adopt design system version ${latest}: ${behind.flatMap((b) => b.cmp.changes.filter((c) => c.breaking).map((c) => c.what)).join('; ')}`;
+    const reason = `take design system version ${latest}: ${behind.flatMap((b) => b.cmp.changes.filter((c) => c.breaking).map((c) => c.what)).join('; ')}`;
     for (const b of behind) {
       copySystem(versionDir(rootDir, latest, b.part), b.copy);
       if (b.st.confirmed) writeJson(path.join(solutionDir, SYSTEM_PARTS[b.part].lock), { version: latest, digest: partDigest(b.copy) });
@@ -1758,17 +2575,17 @@ const commands = {
       // Patterns, content rules, the name, the tone or the languages changed:
       // the direction itself must be redone against the new rules.
       rules.st.digest = currentDigest(rootDir, solutionDir, DIRECTION_STAGE);
-      const rerun = reopenFrom(ctx, DIRECTION_STAGE, reason, opt.by);
-      log(state, 'adopted', DIRECTION_STAGE, `${words} (version ${from} to ${latest})`);
+      const rerun = reopenFrom(ctx, DIRECTION_STAGE, reason, opt.by, { full: true });
+      log(state, 'took-version', DIRECTION_STAGE, `${words} (version ${from} to ${latest})`);
       saveState(solutionDir, state);
-      checkpoint(ctx, `adopts design system version ${latest}`);
-      console.log(`${ctx.slug} adopts design system version ${latest}. Its patterns, content rules or brand voice changed, so these stages run again, in order: ${rerun.join(' > ')}.`);
+      checkpoint(ctx, `takes design system version ${latest}`);
+      console.log(`${ctx.slug} takes design system version ${latest}. Its patterns, content rules or brand voice changed, so these stages run again, in order: ${rerun.join(' > ')}.`);
       return;
     }
     if (!behind.some((b) => b.st.confirmed)) {
-      log(state, 'adopted', SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest})`);
+      log(state, 'took-version', SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest})`);
       saveState(solutionDir, state);
-      checkpoint(ctx, `adopts design system version ${latest}`);
+      checkpoint(ctx, `takes design system version ${latest}`);
       console.log(`${ctx.slug} now works on design system version ${latest}. The stage that holds what changed is not confirmed yet, so the Head of Design carries on against it.`);
       return;
     }
@@ -1776,18 +2593,228 @@ const commands = {
     // change to the look leaves the design direction, tasks, wireframes and
     // the visual design system stage standing, and reruns the solution from
     // the prototype. An addition reruns nothing.
-    const last = STAGES.length - 1;
+    const last = STAGE_IDS.length - 1;
     if (rules && rules.st.confirmed) reseal(rootDir, solutionDir, state, DIRECTION_STAGE, last);
     const visual = Boolean(look && look.st.confirmed && look.cmp.kind === 'breaking');
     if (look && look.st.confirmed) reseal(rootDir, solutionDir, state, VISUAL_STAGE, visual ? stageIndex(VISUAL_STAGE) : last);
     const proto = state.stages.prototype;
     if (visual && proto.status !== 'pending') proto.reopened = { at: now(), reason, by: opt.by };
-    log(state, 'adopted', visual ? VISUAL_STAGE : SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest}, ${visual ? 'reruns from the prototype' : 'nothing reruns'})`);
+    log(state, 'took-version', visual ? VISUAL_STAGE : SYSTEM_PARTS[behind[0].part].stage, `${words} (version ${from} to ${latest}, ${visual ? 'reruns from the prototype' : 'nothing reruns'})`);
     saveState(solutionDir, state);
-    checkpoint(ctx, `adopts design system version ${latest}`);
+    checkpoint(ctx, `takes design system version ${latest}`);
     console.log(visual
-      ? `${ctx.slug} adopts design system version ${latest}. Only the look changed: its design direction, tasks, wireframes and visual design system stage stand, and every stage from the prototype on runs again, in order.`
-      : `${ctx.slug} adopts design system version ${latest}, which only adds to the version it had. Nothing runs again.`);
+      ? `${ctx.slug} takes design system version ${latest}. Only the look changed: its design direction, tasks, wireframes and visual design system stage stand, and every stage from the prototype on runs again, in order.`
+      : `${ctx.slug} takes design system version ${latest}, which only adds to the version it had. Nothing runs again.`);
+  },
+
+  // An existing product, built without the factory, is recorded as found.
+  adopt({ pos, opt }) {
+    const slug = pos[0];
+    if (pos[1] === 'undo') {
+      const ctx = context(opt, slug);
+      const { state, solutionDir, rootDir } = ctx;
+      if (!adopting(state) && !state.adopted) refuse(`${slug} was built by the factory, not adopted. There is no adoption to take away.`);
+      if (state.adopted && (state.change || (state.changes || []).length || STAGE_IDS.some((id) => !state.stages[id].confirmed || !state.stages[id].confirmed.as_found))) refuse(`${slug} has been changed since it was adopted, so its adoption can no longer be taken away as a whole: the changes build on it.`);
+      if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking an adoption away is the user\'s decision: --by <name> --words "<their reply>".');
+      requireHooks(ctx);
+      requireUserWords(ctx, opt.words, null, 'take the adoption away');
+      const projectDir = path.dirname(rootDir);
+      let baseline = { files: {} };
+      try { baseline = readJson(baselineFile(solutionDir)); } catch { /* nothing recorded: only the solution's folder goes */ }
+      const net = netPath(solutionDir);
+      const added = net ? listFiles(path.resolve(projectDir, net)).filter((f) => !(path.relative(projectDir, f).split(path.sep).join('/') in (baseline.files || {}))) : [];
+      for (const f of added) fs.rmSync(f, { force: true });
+      if (net) { try { fs.rmdirSync(path.resolve(projectDir, net)); } catch { /* not empty or not there */ } }
+      fs.rmSync(solutionDir, { recursive: true, force: true });
+      console.log(`The adoption of ${slug} is taken away: its folder ${ROOT_DIRNAME}/${slug}/ and the ${added.length} safety-net file(s) it added${net ? ` in ${net}/` : ''} are removed. Every other file of the product is as it was${baseline.commit ? ` at commit ${String(baseline.commit).slice(0, 12)}, where the adoption started` : ''}.`);
+      const repo = openRepo(rootDir);
+      if (repo && !switchedOff('PROCESS_FACTORY_COMMIT')) {
+        const paths = [repo.rel(solutionDir), ...(net ? [net] : [])];
+        const known = paths.filter((x) => String(repo.git(['ls-files', '--', x]).stdout || '').trim());
+        if (known.length) {
+          repo.git(['add', '-A', '--', ...known]);
+          const saved = commitAndPush(rootDir, repo, known, `${state.name || slug}: adoption taken away by ${opt.by}`, `Removed by the process factory at the ${USER_ROLE}'s word: "${opt.words.trim()}".`);
+          if (saved.line) console.log(saved.line);
+        }
+      }
+      return;
+    }
+    if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || pos.length > 1) refuse('Usage: adopt <slug> --name "Product name"   (or: adopt <slug> undo --by <name> --words "<their reply>"). The slug uses lowercase letters, digits and hyphens.');
+    const projectDir = projectFolder(process.cwd());
+    const rootDir = workspaceRoot(opt) || path.join(projectDir, ROOT_DIRNAME);
+    const files = fingerprints(path.dirname(rootDir), rootDir);
+    if (!Object.keys(files).length) refuse('This project holds no product to adopt. A new product starts with: init <slug> --name "Name"');
+    // One product per adoption, and one adoption at a time in a project.
+    if (exists(path.join(rootDir, ROOT_MARKER))) for (const other of solutions(rootDir)) {
+      const st = tryState(path.join(rootDir, other));
+      if (st && adopting(st)) refuse(`"${other}" is being adopted in this project already. One product is adopted at a time: finish it, or take it away with: adopt ${other} undo --by <name> --words "<their reply>"`);
+    }
+    // The product as it is now must be on record, so that the adoption can be shown to change nothing.
+    let commit = null;
+    const inGit = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: path.dirname(rootDir), encoding: 'utf8' }).status === 0;
+    if (inGit) {
+      const git = (args) => spawnSync('git', args, { cwd: path.dirname(rootDir), encoding: 'utf8' });
+      const dirty = String(git(['status', '--porcelain', '--', '.', `:(exclude)${ROOT_DIRNAME}`]).stdout || '').trim();
+      if (dirty) refuse(`The product has work that is not committed (${dirty.split('\n').slice(0, 5).map((l) => l.trim()).join('; ')}${dirty.split('\n').length > 5 ? '; …' : ''}). Commit it first: the adoption records the commit it starts from, so that everything it adds can be taken away again.`);
+      commit = String(git(['rev-parse', '--verify', '-q', 'HEAD']).stdout || '').trim() || null;
+    }
+    const made = createSolution(opt, slug, 'adopt');
+    fs.mkdirSync(path.join(made.ctx.solutionDir, ADOPTION_DIRNAME), { recursive: true });
+    writeJson(baselineFile(made.ctx.solutionDir), { commit, at: now(), files });
+    checkpoint(made.ctx, 'adoption started');
+    console.log(`Adoption of "${made.ctx.state.name}" started in ${path.relative(process.cwd(), made.ctx.solutionDir) || made.ctx.solutionDir}.`);
+    console.log(`${Object.keys(files).length} file(s) of the product are on record with their fingerprints${commit ? `, at commit ${commit.slice(0, 12)}` : ' (this project is not a git repository: the record is the only proof)'}. From now on no file of the product may change: every step is compared against this record, and the edit guard refuses edits to the product.`);
+    made.lines.forEach((l) => console.log(l));
+    console.log(`Five steps: ${ADOPT_STEPS.map((x) => x.id).join(' > ')}. To take the adoption away at any point before the first change: adopt ${slug} undo --by <name> --words "<their reply>"`);
+    console.log(`Next: begin ${slug} survey`);
+  },
+
+  // The orchestrator runs the tests itself: the whole product, and with
+  // extensions also the core alone and the core with each extension alone.
+  prove({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state || adopting(ctx.state)) refuse('Usage: prove <slug>, while its build is being worked on or audited.');
+    requireCurrent(ctx, 'build', 'be proven');
+    prove(ctx);
+  },
+
+  // The setup for a trial run: show it, change it, or make the copy to try.
+  run({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse(`Usage: run <slug> [--edition <name|${BASE}>] [--on X-01,X-02] [--off X-03] [--copy] [--json]`);
+    const list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : []);
+    const changing = typeof opt.edition === 'string' || typeof opt.on === 'string' || typeof opt.off === 'string';
+    if (changing) {
+      const spec = loadSpec(ctx.solutionDir);
+      const known = new Set((spec.extensions || []).map((x) => x.id));
+      const before = readSetup(ctx);
+      let edition = before.edition;
+      let extensions = before.extensions;
+      if (typeof opt.edition === 'string') {
+        edition = opt.edition.trim();
+        edition = opt.edition.trim().toLowerCase();
+        if (edition !== BASE) {
+          const r = readEdition(ctx.solutionDir, edition, spec);
+          if (r.problems.length) refuse(`Edition "${edition}" cannot be chosen:\n- ${r.problems.join('\n- ')}\nThe editions: ${[BASE, ...listEditions(ctx.solutionDir)].join(', ')}.`);
+          extensions = r.edition.extensions;
+        } else extensions = [];
+      }
+      for (const x of [...list(opt.on), ...list(opt.off)]) if (!known.has(x)) refuse(`"${x}" is not an extension of ${ctx.slug}. Its extensions: ${[...known].join(', ') || 'none'}.`);
+      extensions = [...new Set([...extensions, ...list(opt.on)])].filter((x) => !list(opt.off).includes(x)).sort();
+      const clash = setProblems(spec, extensions);
+      if (clash.length) refuse(`These extensions cannot be tried together like this:\n- ${clash.join('\n- ')}\nNothing was changed.`);
+      saveRunFile(ctx, { ...(before.folder ? { folder: before.folder } : {}), edition, extensions, set_at: now() });
+      checkpoint(ctx, 'edition to try chosen');
+    }
+    const setup = readSetup(ctx);
+    if (opt.copy) {
+      requireBuilt(ctx, 'be tried');
+      if (setup.problems.length) refuse(`The setup cannot be tried as it stands:\n- ${setup.problems.join('\n- ')}`);
+      const projectDir = path.dirname(ctx.rootDir);
+      const named = typeof opt.to === 'string' && opt.to.trim() ? path.resolve(process.cwd(), opt.to.trim()) : setup.folder;
+      // The project's own folder already is this setup: nothing to copy.
+      if (!named && setup.whole) {
+        const plan = loadBuildPlan(ctx.solutionDir) || {};
+        const here = { ...setup, choices: undefined, folder: path.relative(process.cwd(), projectDir) || '.', in_place: true, setup_command: plan.setup_command || '', run_command: plan.run_command || '' };
+        if (opt.json) { console.log(JSON.stringify(here, null, 2)); return; }
+        setupLines(ctx, setup).forEach((l) => console.log(l));
+        console.log(`This setup is the whole product with its standard settings, which is what the project's own folder holds (${here.folder}). No copy is needed: it runs directly from there.`);
+        console.log(`To try it, in that folder: ${here.setup_command || '(no setup command in the build plan)'} , then ${here.run_command || '(the build plan names no run_command: see the deployment guide)'}`);
+        console.log(`Tell the user what they are trying, in these words: ${setup.label}. If they want it in a folder on their computer instead ("run locally") and the project is not there: run ${ctx.slug} --copy --to <that folder>`);
+        return;
+      }
+      const made = makeRunCopy(ctx, setup, named, Boolean(opt.replace));
+      if (made.problem) refuse(made.problem);
+      const { dest, copy } = made;
+      if (named && named !== setup.folder) { saveRunFile(ctx, { folder: named, edition: setup.edition, extensions: setup.extensions, set_at: setup.set_at || now() }); checkpoint(ctx, 'folder for trying chosen'); }
+      const result = { ...setup, choices: undefined, folder: named ? dest : (path.relative(process.cwd(), dest) || dest), remembered_folder: Boolean(named), files: copy.files, left_out: copy.leftOut, setup_command: copy.plan.setup_command || '', run_command: copy.plan.run_command || '', tests: null };
+      if (!opt['no-tests'] && !runsOff() && String(copy.plan.test_command || '').trim()) {
+        const r = runProduct(dest, copy.plan.setup_command, copy.plan.test_command);
+        result.tests = { ok: r.ok, line: r.ok ? 'passed' : runLine(r) };
+      }
+      if (opt.json) { console.log(JSON.stringify(result, null, 2)); return; }
+      setupLines(ctx, setup).forEach((l) => console.log(l));
+      console.log(`A copy of exactly this setup is in ${result.folder}/ (${copy.files} files${copy.leftOut.length ? `, without ${copy.leftOut.join(', ')}` : ''}). It is for trying only: nobody edits it, and it is made again each time${named ? '. This folder is remembered: it is brought up to date after every confirmed change to the product, and at every run' : ', and it is not saved to git'}.`);
+      console.log(result.tests ? (result.tests.ok ? 'Its tests pass in the copy.' : `Its tests FAIL in the copy: ${result.tests.line}`) : 'Its tests were not run.');
+      console.log(`To try it, in that folder: ${result.tests ? '' : `${result.setup_command || '(no setup command in the build plan)'} , then `}${result.run_command || '(the build plan names no run_command: see the deployment guide)'}`);
+      console.log(`Tell the user what they are trying, in these words: ${setup.label}.`);
+      return;
+    }
+    if (opt.json) { console.log(JSON.stringify(setup, null, 2)); return; }
+    if (!setup.chosen) console.log(`No edition has been chosen for trying yet, so it is ${BASE_NAME}. Ask the user which edition they want to try.`);
+    else console.log('Chosen for trying, and kept until it is changed:');
+    setupLines(ctx, setup).forEach((l) => console.log(l));
+    console.log('The editions:');
+    for (const e of setup.choices.editions) console.log(`  ${e.id}: ${e.id === BASE ? BASE_LINE : `${e.name}${e.for && e.for.length ? `, for ${e.for.join(', ')}` : ''}; ${e.extensions.length ? `extensions ${e.extensions.join(', ')}` : 'no extension'}`}${e.problems && e.problems.length ? ' (needs correcting)' : ''}`);
+    if (setup.choices.extensions.length) console.log('The extensions, which an edition includes or not:');
+    for (const x of setup.choices.extensions) console.log(`  ${x.id}: ${x.name}. ${x.description}${x.excludes.length ? ` Cannot be used with ${x.excludes.join(', ')}.` : ''}`);
+    console.log(`To choose: run ${ctx.slug} --edition <name>. Only if the user asks to try an edition with one extension more or less: add --on X-01 or --off X-02; that is for the trial only and changes no edition. To make the copy to try: run ${ctx.slug} --copy`);
+  },
+
+  // The source code of one edition, in a repository or a folder of its own.
+  export({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    const usage = `Usage: export <slug> --edition <name|${BASE}>   (shows what would be exported), then the same with --to <the repository or folder the user named>, and --by NAME --words "their reply"`;
+    if (!ctx.state) refuse(usage);
+    requireBuilt(ctx, 'be exported');
+    if (typeof opt.edition !== 'string' || !opt.edition.trim()) refuse(`An export is of one edition, exactly as it is recorded. Ask the user which: ${[BASE, ...listEditions(ctx.solutionDir)].join(', ')}. ${usage}`);
+    const setup = readSetup(ctx, opt.edition.trim().toLowerCase());
+    const how = typeof opt.to === 'string' && opt.to.trim() ? 'to' : null;
+    const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+    const projectDir = path.dirname(ctx.rootDir);
+    const repo = openRepo(ctx.rootDir);
+    const commit = repo ? String(repo.git(['rev-parse', '--short', 'HEAD']).stdout || '').trim() : '';
+    if (!how) {
+      // Shown first, every time, so that the user sees exactly what leaves.
+      setupLines(ctx, setup).forEach((l) => console.log(l));
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-export-show-'));
+      let copy;
+      try { copy = setup.problems.length ? null : copySetup(ctx, setup, tmp, null); } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+      if (copy) console.log(`  Files: ${copy.files}${copy.leftOut.length ? `, without the folders ${copy.leftOut.join(', ')}` : ', nothing left out'}. The factory's own folder (${ROOT_DIRNAME}/) is never part of an export.`);
+      const last = lastExports(ctx).get(setup.edition);
+      console.log(`  Release ${ctx.state.releases || 0} of the product${last ? `; this edition was last exported at release ${last.release} on ${String(last.at).slice(0, 10)} (to the ${last.how} ${last.target})` : '; this edition has not been exported before'}.`);
+      console.log('  What an export never holds: the factory\'s folder (notes, reports, the other editions, their names), local settings files such as .env, logs, databases, the folders of extensions this edition does not include, and the history of this repository.');
+      console.log(`  From: ${commit ? `commit ${commit}` : 'the files as they are (no git repository)'}${open ? `. NOT EXPORTABLE YET: ${phaseName(open.id)} is not confirmed, and only a product whose phases are all confirmed is exported` : ', every phase confirmed'}.`);
+      ctx.state.export_shown = { digest: setup.digest, turn: readTurn(ctx.rootDir), at: now() };
+      saveState(ctx.solutionDir, ctx.state);
+      console.log(`Show the user exactly this, in plain words, ask whether to export it and where to: a repository or a folder they added to the project and name. End your turn. Then: export ${ctx.slug} --edition ${setup.edition} --to <that folder, or the repository's address> --by <name> --words "<their reply>"`);
+      return;
+    }
+    if (setup.problems.length) refuse(`This edition cannot be exported as it stands:\n- ${setup.problems.join('\n- ')}`);
+    if (open) refuse(`${phaseName(open.id)} (stage "${open.id}") is not confirmed. Only a product whose phases are all confirmed is exported: what leaves the project is what the user confirmed.`);
+    const shown = ctx.state.export_shown;
+    if (!shown || shown.digest !== setup.digest) refuse(`The user has not been shown this edition yet${shown ? ' (another one was shown, or it changed since)' : ''}. Run: export ${ctx.slug} --edition ${setup.edition} , show them what it prints, and ask.`);
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Exporting is the user\'s decision: --by <name> --words "<their reply>".');
+    requireHooks(ctx);
+    requireUserWords(ctx, opt.words, shown.turn, 'export it', shown.at);
+    if (runsOff()) refuse('An export is tested before it leaves, and runs are switched off here (PROCESS_FACTORY_RUN).');
+    const marker = { product: ctx.slug, name: ctx.state.name || ctx.slug, edition: setup.edition, edition_name: setup.edition_name, extensions: setup.extensions, settings: setup.settings, release: ctx.state.releases || 0, source_commit: commit || null, exported_at: now() };
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-export-'));
+    try {
+      // Refused before anything is written, when the repository cannot take it.
+      { const t = targetProblem({ target: opt.to.trim(), projectDir, product: ctx.slug, edition: setup.edition, release: marker.release }); if (t.problem) refuse(t.problem); }
+      const tested = path.join(tmp, 'tested');
+      const copy = copySetup(ctx, setup, tested, null);
+      const r = runProduct(tested, copy.plan.setup_command, copy.plan.test_command);
+      if (!r.ok) refuse(`The tests fail in a copy of exactly this edition, so it is not exported: ${runLine(r)}`);
+      // What leaves is a fresh copy: nothing a test run left behind goes with it.
+      const clean = path.join(tmp, 'clean');
+      copySetup(ctx, setup, clean, marker);
+      const record = { at: marker.exported_at, by: opt.by, words: opt.words.trim(), edition: setup.edition, extensions: setup.extensions, release: marker.release, source_commit: commit || null, files: copy.files, how };
+      const d = deliver({ target: opt.to.trim(), projectDir, source: clean, product: ctx.slug, edition: setup.edition, release: marker.release, title: `${marker.name}, ${setup.label}, release ${marker.release}${commit ? ` (from ${commit})` : ''}` });
+      if (!d.ok) refuse(d.line);
+      console.log(`${setup.label}, release ${marker.release}, tests passed in a copy. ${d.line}`);
+      if (d.same) return;
+      Object.assign(record, { how: d.kind, target: opt.to.trim(), sha: d.sha || null, pushed: Boolean(d.pushed) });
+      const file = path.join(ctx.solutionDir, EXPORTS_FILE);
+      let all = [];
+      try { all = readJson(file); } catch { /* the first export */ }
+      writeJson(file, [...(Array.isArray(all) ? all : []), record]);
+      delete ctx.state.export_shown;
+      log(ctx.state, 'exported', 'build', `${opt.by}: ${setup.label}, to the ${d.kind} ${opt.to.trim()}`);
+      saveState(ctx.solutionDir, ctx.state);
+      checkpoint(ctx, 'export recorded');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   },
 
   generate({ pos, opt }) {
@@ -1806,7 +2833,7 @@ const commands = {
 
   restore({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    const stage = requireStage(pos[1]);
+    const stage = requireStage(ctx, pos[1]);
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
     if (!open || open.id !== stage.id || open.reason !== 'drift') refuse(`Stage "${stage.id}" of ${ctx.slug} has not changed since the user confirmed it, so there is nothing to restore.`);
     const diff = lockDiff(ctx.rootDir, ctx.solutionDir, stage.id);
@@ -1882,7 +2909,7 @@ const commands = {
   review({ pos, opt }) {
     const ctx = context(opt, pos[0]);
     if (!ctx.state) refuse('Usage: review <slug> [stage]');
-    const ids = pos[1] ? [requireStage(pos[1]).id] : STAGE_IDS.filter((id) => ctx.state.stages[id].status !== 'pending');
+    const ids = pos[1] ? [requireStage(ctx, pos[1]).id] : idsOf(ctx.state).filter((id) => ctx.state.stages[id].status !== 'pending');
     if (!ids.length) { console.log('Nothing to review yet: no phase has started.'); return; }
     for (const id of ids) {
       const page = writeReview(ctx, id);
@@ -1897,7 +2924,7 @@ const commands = {
     if (switchedOff('PROCESS_FACTORY_COMMIT')) { console.log('Saving to git is switched off (PROCESS_FACTORY_COMMIT).'); return; }
     if (!openRepo(ctx.rootDir)) { console.log('Not saved: this project is not a git repository.'); return; }
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
-    const line = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${typeof opt.note === 'string' && opt.note.trim() ? opt.note.trim() : 'work in progress'}${open ? ' (not confirmed)' : ''}`, `Saved by the process factory so that no work is lost (solution "${ctx.slug}").`, { quiet: true, withBuild: ctx.state.stages.build.status !== 'pending' });
+    const line = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${typeof opt.note === 'string' && opt.note.trim() ? opt.note.trim() : 'work in progress'}${open ? ' (not confirmed)' : ''}`, `Saved by the process factory so that no work is lost (solution "${ctx.slug}").`, { quiet: true, withBuild: Boolean(ctx.state.stages.build) && ctx.state.stages.build.status !== 'pending' });
     console.log(line || 'Nothing new to save: git and the remote already hold this work.');
   },
 
@@ -1934,21 +2961,24 @@ const commands = {
   },
 
   stages() {
-    STAGES.forEach((s, i) => console.log(`${i + 1}. ${s.title} (stage "${s.id}"; model steps: ${s.steps}).\n   Maker: ${who(s.maker)}.\n   Auditors: ${whoAll(s.auditors)}.${s.id === 'build' ? `\n   In sprints, one per slice: each is checked by ${whoAll(SPRINT_CHECKERS)}; all auditors check the whole product after the last sprint.` : ''}`));
-    console.log(`The user is the ${USER_ROLE}: they confirm every phase, last.`);
+    const show = (list) => list.forEach((x, i) => console.log(`${i + 1}. ${x.title} (stage "${x.id}"; model steps: ${x.steps}).\n   Maker${makersOf(x).length > 1 ? 's' : ''}: ${whoAll(makersOf(x))}.\n   ${x.auditors.length ? `Auditors: ${whoAll(x.auditors)}.` : 'Checked by the orchestrator itself, which runs the product\'s own commands.'}${x.id === 'build' ? `\n   In sprints, one per slice: each is checked by ${whoAll(SPRINT_CHECKERS)}; all auditors check the whole product after the last sprint.` : ''}`));
+    show(STAGES);
+    console.log(`\nAn existing product is adopted in five steps (adopt <slug> --name "Name"), which change no file of it:`);
+    show(ADOPT_STEPS);
+    console.log(`The user is the ${USER_ROLE}: they confirm every phase and every step, last.`);
   },
 };
 
 function stageRows(ctx) {
-  return STAGES.map((stage, i) => {
+  return pipelineOf(ctx.state).map((stage, i) => {
     const st = ctx.state.stages[stage.id];
     const v = stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, i);
     let mark = ' ';
     let label = st.status.replace('_', ' ');
-    if (v.valid) { mark = 'x'; label = `confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}`; }
-    else if (st.status === 'confirmed') { mark = '!'; label = v.reason === 'drift' ? 'changed after confirmation' : v.reason === 'system-changed' ? 'a newer design system changes what this was designed against: adopt it or keep this version' : 'must run again: upstream changed'; }
-    else if (st.status === 'stale') { mark = '~'; label = 'must run again: upstream changed'; }
-    else if (st.status === 'ready') { mark = '?'; label = 'audits passed, waiting for the user'; }
+    if (v.valid) { mark = 'x'; label = `${st.confirmed.as_found ? 'recorded as found, ' : ''}confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}${st.confirmed.carried ? `, kept through change ${st.confirmed.carried.change}` : ''}`; }
+    else if (st.status === 'confirmed') { mark = '!'; label = v.reason === 'drift' ? 'changed after confirmation' : v.reason === 'system-changed' ? 'a newer design system changes what this was designed against: take it or keep this version' : 'must run again: upstream changed'; }
+    else if (st.status === 'stale') { mark = '~'; label = st.previous && ctx.state.change && !ctx.state.change.wide.length ? 'waits for the change before it: runs again only if the change touches it' : 'must run again: upstream changed'; }
+    else if (st.status === 'ready') { mark = '?'; label = stage.auditors.length ? 'audits passed, waiting for the user' : 'checked by the orchestrator, waiting for the user'; }
     else if (st.status === 'submitted') { mark = '>'; label = `in audit (${st.audits.filter((a) => a.digest === st.digest).length}/${stage.auditors.length} auditors have reported)`; }
     else if (st.status === 'in_progress') {
       mark = '>';
@@ -1961,10 +2991,12 @@ function stageRows(ctx) {
 
 function nextAction(ctx) {
   const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
-  if (!open) return { stage: null, action: 'done', instruction: 'Every stage is confirmed and unchanged, and the product is ready to deploy. Tell the user where the deployment guide and the go-live checklist are, and which steps are theirs. Changes start with reopen on the earliest stage they touch.' };
-  const stage = STAGES[open.index];
+  if (!open) return { stage: null, action: 'done', instruction: ctx.state.adopted && ctx.state.releases === 1
+    ? 'The product is adopted: its nine phases stand confirmed as found, and no file of it was changed. A change starts with reopen on the earliest phase it touches; only what the change touches runs again, and the safety-net tests must pass after it.'
+    : 'Every stage is confirmed and unchanged, and the product is ready to deploy. Tell the user where the deployment guide and the go-live checklist are, and which steps are theirs. Changes start with reopen on the earliest stage they touch; only what a change touches runs again.' };
+  const stage = pipelineOf(ctx.state)[open.index];
   const st = ctx.state.stages[stage.id];
-  const base = { stage: stage.id, phase: open.index + 1, title: stage.title, framework_steps: stage.steps, maker: stage.maker, maker_title: roleTitle(stage.maker), auditors: stage.auditors, round: st.round };
+  const base = { stage: stage.id, phase: open.index + 1, of: pipelineOf(ctx.state).length, word: phaseWord(stage.id), title: stage.title, framework_steps: stage.steps, maker: stage.maker, makers: makersOf(stage), maker_title: roleTitle(stage.maker), auditors: stage.auditors, round: st.round };
   const result = nextStep(ctx, open, stage, st, base);
   // Open questions travel with every instruction until the user has answered.
   if (result.action !== 'questions') result.instruction += questionsNote(ctx);
@@ -1982,20 +3014,22 @@ function nextStep(ctx, open, stage, st, base) {
   const release = build && ctx.state.releases ? releaseNote(ctx) : '';
   if (open.reason === 'upstream-changed' || st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') {
     const rerun = st.status !== 'pending';
-    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\n${build ? 'Then run next again: the build runs in sprints, one slice at a time.' : `Then dispatch the maker: ${who(stage.maker)}.`}${rerun ? ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.' : ''}${earlierScreensNote(ctx, stage.id)}${release}` };
+    const because = rerun ? runsBecause(ctx, stage.id) : '';
+    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\n${build ? 'Then run next again: the build runs in sprints, one slice at a time.' : `Then dispatch ${makerLine(stage)}.`}${rerun ? (because || ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.') : ''}${adoptNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}` };
   }
   if (st.status === 'in_progress') {
     const board = build ? sprintBoard(ctx) : null;
     if (board && board.current) return sprintStep(ctx, board, base, release);
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
-    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
-    return { ...base, action: 'work', instruction: `Dispatch the maker, ${who(stage.maker)}, for stage "${stage.id}".${failure}${reopened}${earlierScreensNote(ctx, stage.id)}${release}\nWhen it reports done, run: submit ${ctx.slug} ${stage.id}` };
+    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once.${needsRunProof(ctx) ? ` After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself; the QA Engineer's pass is recorded only with that run).` : ''} If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
+    return { ...base, action: 'work', instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${failure}${reopened}${runsBecause(ctx, stage.id)}${adoptNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
   }
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
     const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
-    return { ...base, action: 'audit', waiting, carried, instruction: `Dispatch a fresh auditor for each of: ${whoAll(waiting)}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
+    const proof = build && needsRunProof(ctx) && runProofProblems(ctx, st).length ? `First run: prove ${ctx.slug} (the orchestrator runs the tests itself). ` : '';
+    return { ...base, action: 'audit', waiting, carried, instruction: `${proof}Dispatch a fresh auditor for each of: ${whoAll(waiting)}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
   }
   const waitingOn = openQuestions(ctx.state);
   if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) wait for the user.${questionsNote(ctx)}` };
@@ -2004,7 +3038,16 @@ function nextStep(ctx, open, stage, st, base) {
   const travel = `${minors ? ` Tell them that ${minors} minor finding(s) travel with this phase (${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}).` : ''}${settled.length ? ` Tell them which questions were closed without asking them, and why: ${settled.map((q) => `${q.id} (${q.reason})`).join('; ')}.` : ''}`;
   const page = reviewPath(ctx, stage.id);
   const show = page ? ` Give them its review page, ${page}: one file they can open, explore and comment on. If it is missing or stale, run: review ${ctx.slug} ${stage.id}.` : ` Write its review page first: review ${ctx.slug} ${stage.id}.`;
-  return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, review_page: page, instruction: `Audits passed. Present ${phaseName(stage.id)} (stage "${stage.id}") to the user in plain words and end your turn.${show}${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they comment or ask for a change instead, save their words in notes/, run begin again and have the maker rework from their words.` };
+  return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'}. Present ${phaseName(stage.id)} (stage "${stage.id}") to the user in plain words and end your turn.${show}${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they comment or ask for a change instead, save their words in notes/, run begin again and have the maker rework from their words.` };
+}
+
+// Who makes a stage, as one phrase for the dispatch line.
+const makerLine = (stage) => (makersOf(stage).length > 1 ? `the makers, one after the other: ${whoAll(makersOf(stage))}` : `the maker, ${who(stage.maker)}`);
+
+// What every agent of an adoption step is told.
+function adoptNote(ctx, stage) {
+  if (!adopting(ctx.state)) return '';
+  return ` This is an adoption: tell every agent that it records the product as it is today and changes no file of it${stage.id === NET_STEP ? ` (the QA Engineer adds tests in ${netPath(ctx.solutionDir) || 'the folder the survey names'}/ and nowhere else)` : ''}. Every fact read from the code names its file and line; odd behaviour is listed as "intended or bug?" and never fixed here.`;
 }
 
 // The one step of the sprint that is due: build the slice, or check it.
@@ -2040,7 +3083,7 @@ function damagedMessage(rootDir, slug, e) {
 }
 
 function printNext(r) {
-  if (r.stage) console.log(`Phase ${r.phase} of ${STAGES.length}: ${r.title} (stage "${r.stage}"; model steps ${r.framework_steps})`);
+  if (r.stage) console.log(`${r.word === 'step' ? 'Adoption step' : 'Phase'} ${r.phase} of ${r.of}: ${r.title} (stage "${r.stage}"; model steps ${r.framework_steps})`);
   if (r.sprint) console.log(`Sprint: ${r.sprint.n} of ${r.sprint.total}, slice ${r.sprint.id}${r.sprint.name ? ` "${r.sprint.name}"` : ''}, round ${r.sprint.round}`);
   console.log(`Action: ${r.action}`);
   console.log(r.instruction);
@@ -2080,11 +3123,7 @@ Write what is fixed. Leave a line as "open" to let the factory recommend from th
 - Code conventions: open
 - Constraints that always apply (client hosting, offline use, devices on the floor): none stated
 
-${BRAND_SECTION}
-## Reusable catalog
-
-Patterns proven in one solution and reusable in the next go here, sorted as core, config or extension.
-`;
+${BRAND_SECTION}`;
 
 const DESIGN_SYSTEM_TEMPLATE = {
   rules: {
@@ -2124,14 +3163,26 @@ const HELP = `process-factory orchestrator
   audit <slug> <stage> --agent A --report reports/F
         (verdict, target and counts are read from the report)
   confirm <slug> <stage> --by NAME --words "their reply, quoted word for word"
-  reopen <slug> <stage> --reason "..."   change a confirmed stage; later stages run again
+  reopen <slug> <stage> --reason "..." [--kind core|setting|extension|usability|defect] [--by NAME --words "their words"] [--full]
+                                     change a confirmed stage; a later stage runs again only if the change touches it (--full: all of them)
+  changes <slug> [--json]            every change: what changed by id, which phases ran again and why, which kept their confirmation and on what evidence
+  run <slug> [--edition NAME] [--json]
+                                     the edition to try (Base is the core alone); kept until changed. --on X-01 / --off X-02 for one trial only
+  run <slug> --copy [--to FOLDER]    make a copy of exactly that, test it, and say how to start it; a named folder is remembered and kept up to date; --replace overwrites files changed there by hand
+  export <slug> --edition NAME       show exactly what the edition holds, before the user is asked
+  export <slug> --edition NAME --to FOLDER-OR-ADDRESS --by NAME --words "their reply"
+                                     the source code of the edition as recorded, in a repository or a folder of its own; one that holds an older release of it is updated
+  prove <slug>                       the orchestrator runs the tests itself: the whole product, the core alone, each extension with what it needs, every edition
+  adopt <slug> --name "Name"         record an existing product as found, in five steps that change no file of it
+  adopt <slug> undo --by NAME --words "their reply"
+                                     take an adoption away again, with everything it added
   verify <slug> [--stage S]          are the stages before S confirmed and unchanged?
   check <slug> [--json]              spec gap checker
   render <slug>                      write spec.md from spec.json
   trace <slug> [--json]              where each spec id shows up in design, code and tests
   status [slug] [--json]             where each solution stands
   system [--json]                    the design system: published versions, and which version each solution is on
-  adopt <slug> --by NAME --words "their reply"
+  take-version <slug> --by NAME --words "their reply"
                                      the user takes the latest design system version for a solution
   keep-pin <slug> --by NAME --words "their reply"
                                      the user keeps the older version for a solution
@@ -2143,9 +3194,10 @@ const HELP = `process-factory orchestrator
   save <slug> [--note "what"]        commit and push the solution now
   sync                               bring this copy up to the product's branch (first thing in a new session)
   branch [name]                      the branch every session saves to; with a name, set it
-  stages                             the nine phases, who builds and who audits each
+  stages                             the nine phases and the five adoption steps, who makes and who audits each
 
 Stages in order: ${STAGE_IDS.join(' > ')}
+Adoption steps in order: ${ADOPT_STEPS.map((x) => x.id).join(' > ')}
 `;
 
 const [cmd, ...rest] = process.argv.slice(2);

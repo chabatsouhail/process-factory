@@ -3,7 +3,7 @@
 
 const PREFIX = {
   outcomes: 'O', actors: 'A', entities: 'E', events: 'EV', workflows: 'W',
-  rules: 'R', records: 'RC', exceptions: 'EX', config: 'C', assumptions: 'AS', open_questions: 'Q',
+  rules: 'R', records: 'RC', exceptions: 'EX', config: 'C', assumptions: 'AS', open_questions: 'Q', extensions: 'X',
 };
 const PLACEHOLDER = /^\s*(todo|tbd|to be defined|n\/a\?|\?+|…|\.{3,}|xxx+)\s*$/i;
 const VAGUE = /\b(etc\.?|and so on|as needed|if needed|if necessary|as appropriate|appropriate(ly)?|usually|normally|sometimes|generally|quickly|soon|in time|timely|various|several|some cases|in general|si n[ée]cessaire|g[ée]n[ée]ralement|parfois|rapidement|normalement|le cas [ée]ch[ée]ant)(?![\w-])/i;
@@ -19,14 +19,111 @@ const stepTransitions = (s) => (Array.isArray(s.transition) ? s.transition : s.t
 
 export function specIds(spec) {
   // Every ID the spec defines, by kind.
-  const ids = { O: [], A: [], E: [], EV: [], W: [], S: [], T: [], R: [], RC: [], EX: [], C: [], AS: [], Q: [] };
+  const ids = { O: [], A: [], E: [], EV: [], W: [], S: [], T: [], R: [], RC: [], EX: [], C: [], AS: [], Q: [], X: [] };
   for (const [section, prefix] of Object.entries(PREFIX)) for (const item of arr(spec[section])) if (item && item.id) ids[prefix].push(item.id);
   for (const w of arr(spec.workflows)) for (const s of arr(w.steps)) if (s && s.id) ids.S.push(s.id);
   for (const e of arr(spec.entities)) for (const t of arr(e.transitions)) if (t && t.id) ids.T.push(t.id);
   return ids;
 }
 
-export function checkSpec(spec) {
+// ---------- extensions ----------
+// An extension is a named, optional part of the product, named after what
+// it does. One edition may include it, several, or none yet. Every item that belongs to one says so ("extension": "X-01"). The
+// steps of a workflow and the transitions of an entity that belong to an
+// extension belong to it too. The standard product must work without any extension,
+// so nothing of the standard product may depend on an item of an extension.
+const OWNED_SECTIONS = ['actors', 'entities', 'events', 'workflows', 'rules', 'records', 'exceptions', 'config'];
+
+// id -> the extension it belongs to, for every item that belongs to one.
+export function extensionOwners(spec) {
+  const owner = new Map();
+  for (const section of OWNED_SECTIONS) for (const item of arr(spec && spec[section])) if (item && item.id && text(item.extension)) owner.set(item.id, text(item.extension));
+  for (const w of arr(spec && spec.workflows)) for (const s of arr(w && w.steps)) { const x = text(s && s.extension) || text(w.extension); if (s && s.id && x) owner.set(s.id, x); }
+  for (const e of arr(spec && spec.entities)) for (const t of arr(e && e.transitions)) { const x = text(t && t.extension) || text(e.extension); if (t && t.id && x) owner.set(t.id, x); }
+  return owner;
+}
+
+// An extension may say that it needs another one ("requires") or cannot be
+// used with another one ("excludes"). The given extensions with everything
+// they need, directly or through another.
+export function withRequired(spec, ids) {
+  const byId = new Map(arr(spec && spec.extensions).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const out = new Set();
+  const add = (id) => { if (out.has(id) || !byId.has(id)) return; out.add(id); arr(byId.get(id).requires).forEach(add); };
+  arr(ids).forEach(add);
+  return [...out].sort();
+}
+
+// What is wrong with a set of extensions used together: one that needs
+// another that is not there, or two that cannot be used together.
+export function setProblems(spec, ids) {
+  const byId = new Map(arr(spec && spec.extensions).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const label = (id) => (byId.get(id) && text(byId.get(id).name) ? `${byId.get(id).name} (${id})` : id);
+  const out = [];
+  for (const id of ids) {
+    const x = byId.get(id);
+    if (!x) continue;
+    for (const need of arr(x.requires)) if (!ids.includes(need)) out.push(`${label(id)} needs ${label(need)}, which is not included.`);
+    for (const no of arr(x.excludes)) if (ids.includes(no) && !(id > no && arr((byId.get(no) || {}).excludes).includes(id))) out.push(`${label(id)} cannot be used together with ${label(no)}.`);
+  }
+  return out;
+}
+
+// The spec with only the given extensions in it, and what they need: the
+// standard product alone when `keep` is empty. Items of the other extensions are taken out.
+export function specWith(spec, keep = []) {
+  const kept = new Set(withRequired(spec, keep));
+  const stays = (item, inherited = '') => { const x = text(item && item.extension) || inherited; return !x || kept.has(x); };
+  const out = JSON.parse(JSON.stringify(spec));
+  for (const section of OWNED_SECTIONS) out[section] = arr(out[section]).filter((item) => stays(item));
+  for (const w of arr(out.workflows)) w.steps = arr(w.steps).filter((s) => stays(s, text(w.extension)));
+  for (const e of arr(out.entities)) if (Array.isArray(e.transitions)) e.transitions = e.transitions.filter((t) => stays(t, text(e.extension)));
+  out.extensions = arr(out.extensions).filter((x) => x && kept.has(x.id)).map((x) => (Array.isArray(x.excludes) ? { ...x, excludes: x.excludes.filter((y) => kept.has(y)) } : x));
+  return out;
+}
+
+const FACTORY_ID = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
+
+function checkExtensions(spec, err, warn) {
+  const extensions = arr(spec.extensions);
+  const known = new Set(extensions.map((x) => x && x.id).filter(Boolean));
+  const owner = extensionOwners(spec);
+  for (const x of extensions) {
+    if (!text(x.name)) err(x.id, 'Extension has no name.');
+    if (!text(x.description)) err(x.id, 'Extension does not say, in plain words, what it adds to the product.');
+    if (x.id && ![...owner.values()].includes(x.id)) warn(x.id, 'Nothing belongs to this extension yet.');
+    for (const key of ['requires', 'excludes']) for (const y of arr(x[key])) if (!known.has(y) || y === x.id) err(x.id, `"${key}" names "${y}", which is not another extension of this spec.`);
+    if (x.id && withRequired(spec, arr(x.requires)).includes(x.id)) err(x.id, 'Needs itself through the extensions it requires. "requires" may not go in a circle.');
+    for (const p of x.id ? setProblems(spec, withRequired(spec, [x.id])).filter((m) => /cannot be used/.test(m)) : []) err(x.id, `Cannot be used at all: with what it requires, ${p}`);
+  }
+  for (const [id, x] of owner) if (!known.has(x)) err(id, `Belongs to unknown extension "${x}". Extensions are named in the "extensions" list.`);
+  for (const r of arr(spec.rules)) {
+    if (r.variability === 'extension' && !text(r.extension)) err(r.id, 'Rule is marked extension but belongs to no extension. Name the extension it is part of ("extension": "X-01"), so that the product can run without it.');
+    if (text(r.extension) && r.variability && r.variability !== 'extension') err(r.id, `Rule belongs to extension ${text(r.extension)} but is marked ${r.variability}. What belongs to an extension is an extension.`);
+  }
+  if (!owner.size) return;
+  // Nothing of the standard product may point at an item of an extension, and
+  // nothing of one extension at an item of another.
+  const look = (item, where, inherited = '') => {
+    if (!item || typeof item !== 'object') return;
+    const mine = text(item.extension) || inherited;
+    const copy = { ...item };
+    delete copy.steps;
+    delete copy.transitions;
+    for (const ref of new Set(JSON.stringify(copy).match(FACTORY_ID) || [])) {
+      const theirs = owner.get(ref);
+      if (!theirs || ref === item.id || theirs === mine || (mine && withRequired(spec, [mine]).includes(theirs))) continue;
+      err(item.id || where, mine
+        ? `Belongs to extension ${mine} but depends on ${ref}, which belongs to extension ${theirs}. A product can have one without the other, unless ${mine} says that it needs ${theirs} ("requires": ["${theirs}"]).`
+        : `Is part of the standard product but depends on ${ref}, which belongs to extension ${theirs}. The standard product must work without any extension: the extension attaches itself to the standard product (for a rule, through "applies_to"), never the other way round.`);
+    }
+  };
+  for (const section of OWNED_SECTIONS) for (const item of arr(spec[section])) look(item, section);
+  for (const w of arr(spec.workflows)) for (const s of arr(w.steps)) look(s, w.id, text(w.extension));
+  for (const e of arr(spec.entities)) for (const t of arr(e.transitions)) look(t, e.id, text(e.extension));
+}
+
+export function checkSpec(spec, { whole = true } = {}) {
   const errors = [];
   const warnings = [];
   const blockers = [];
@@ -264,11 +361,22 @@ export function checkSpec(spec) {
     if (q.blocking !== false && !text(q.answer)) blockers.push({ where: q.id, message: `Unanswered question: ${text(q.question)}` });
   }
 
+  // Extensions: named, standing apart, and a product that is whole without them.
+  checkExtensions(spec, err, warn);
+  if (whole && arr(spec.extensions).length && !errors.length) {
+    const alone = checkSpec(specWith(spec, []), { whole: false });
+    for (const e of alone.errors) err(e.where, `Without any extension, the standard product has a gap: ${e.message}`);
+    if (arr(spec.extensions).length > 1) for (const x of arr(spec.extensions)) {
+      const one = checkSpec(specWith(spec, [x.id]), { whole: false });
+      for (const e of one.errors) err(e.where, `With extension ${x.id} and nothing else${arr(x.requires).length ? ' but what it requires' : ''}, the product has a gap: ${e.message}`);
+    }
+  }
+
   const stats = {
     version: spec.version || 1,
     outcomes: ids.O.length, actors: ids.A.length, entities: ids.E.length, events: ids.EV.length,
     workflows: ids.W.length, steps: ids.S.length, transitions: ids.T.length, rules: ids.R.length,
-    records: ids.RC.length, exceptions: ids.EX.length, config: ids.C.length,
+    records: ids.RC.length, exceptions: ids.EX.length, config: ids.C.length, extensions: ids.X.length,
     assumptions_unconfirmed: arr(spec.assumptions).filter((a) => !a.confirmed).length,
     open_questions: arr(spec.open_questions).filter((q) => !text(q.answer)).length,
   };
@@ -337,13 +445,16 @@ export function renderSpec(spec, lockLine) {
     ])));
   }
   out.push('## Rules: how it is governed', '');
-  out.push(table(['Id', 'Rule', 'Kind', 'Enforced by', 'Core, config or extension', 'Applies to', 'Source'], arr(spec.rules).map((r) => [r.id, r.statement, r.kind || '', r.enforced_by || '', r.variability || '', arr(r.applies_to).join(', '), r.source || ''])));
+  out.push(table(['Id', 'Rule', 'Kind', 'Enforced by', 'Core, config or extension', 'Extension', 'Applies to', 'Source'], arr(spec.rules).map((r) => [r.id, r.statement, r.kind || '', r.enforced_by || '', r.variability || '', r.extension || '', arr(r.applies_to).join(', '), r.source || ''])));
   out.push('## Records: what evidence remains', '');
   out.push(table(['Id', 'Record', 'Evidence of', 'Created at', 'Entity', 'Retention'], arr(spec.records).map((r) => [r.id, r.name, r.evidence_of, r.created_at_step, r.entity || '', r.retention || ''])));
   out.push('## Exceptions: when normality breaks', '');
   out.push(table(['Id', 'Exception', 'When', 'Arises at', 'Handled by', 'Handling', 'Result'], arr(spec.exceptions).map((x) => [x.id, x.name, x.condition, arr(x.arises_at).join(', '), actorName.get(x.handled_by) || x.handled_by, x.handling, x.result || ''])));
   out.push('## Configurable variation', '');
   out.push(table(['Id', 'Setting', 'Description', 'Default', 'Used by'], arr(spec.config).map((c) => [c.id, c.name, c.description || '', c.default ?? '', arr(c.used_by).join(', ')])));
+  out.push('## Extensions: optional parts of the product', '');
+  const owners = extensionOwners(spec);
+  out.push(table(['Id', 'Extension', 'What it adds', 'What belongs to it'], arr(spec.extensions).map((x) => [x.id, x.name, x.description || '', [...owners].filter(([, o]) => o === x.id).map(([id]) => id).join(', ')])));
   out.push('## Assumptions', '');
   out.push(table(['Id', 'Assumption', 'About', 'Confirmed'], arr(spec.assumptions).map((a) => [a.id, a.statement, arr(a.about).join(', '), a.confirmed ? 'yes' : 'no'])));
   out.push('## Open questions', '');
@@ -360,6 +471,6 @@ export function emptySpec(name, slug) {
     goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },
     technology: { platform: 'open', platform_reason: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], source: '' },
     outcomes: [], actors: [], entities: [], events: [], workflows: [], rules: [], records: [], exceptions: [],
-    config: [], assumptions: [], open_questions: [], glossary: [],
+    config: [], extensions: [], assumptions: [], open_questions: [], glossary: [],
   };
 }

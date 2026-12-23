@@ -121,7 +121,7 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
 - State machines for each lifecycle entity, exactly the transitions of the spec.
 - How each exception is realized. How each event is realized: state change, notification or scheduled job.
 - Roles and permissions from the actors and the permission rules.
-- Where core, config and extension live in the code so that an extension can be left out.
+- Where core, config and extensions live in the code. For every extension: its own code folder and tests folder, the points at which the core lets any extension plug in (a registry, hooks, a route table, a folder that is scanned), and how the product behaves when the extension is not there. The core never names an extension.
 - Security, backups and data retention from the records.
 
 `architecture/data-model.md`
@@ -140,7 +140,11 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
   "deploy_guide": "app/DEPLOY.md",
   "tokens_path": "app/styles/tokens.css",
   "messages_path": "app/messages.json",
+  "settings_path": "app/settings.json",
   "ignore_paths": [],
+  "extensions": [
+    { "id": "X-01", "code": "app/extensions/carrier-labels", "tests": "tests/extensions/carrier-labels" }
+  ],
   "slices": [
     { "id": "SL-01", "name": "", "covers": ["S-01", "R-01", "T-01", "RC-01", "EX-03"], "depends_on": [], "done_when": "" }
   ],
@@ -151,8 +155,10 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
 ```
 
 - `code_paths` and `test_paths` are folders in the project, outside `factory/`. Folder names used for generated files (`build`, `dist`, `vendor`, `coverage`, `node_modules` and the like) are not read by the factory and are refused as code or test paths.
+- `extensions` has one entry per extension of the spec: a code folder inside a code path and a tests folder inside a test path, below their top, used by nothing else. Leave the list out when the spec has no extension. A slice covers the core or one extension, never a mix, so that each is built and checked on its own. The deployment guide and the generated files belong to the shared code.
+- A slice marked `"as_found": true` exists only in a product that was adopted: it records what the code already does, and nothing is built for it. A change moves the ids it touches out of that slice into a slice of their own.
 - `setup_command` takes a clean copy of the code to a running instance: install, configure, create the database, load reference data. `deploy_guide` is the path of the deployment guide, inside a code path. Both are required, because the run ends with a product that is ready to deploy.
-- `tokens_path` names the one file in the code that holds the design tokens, inside a code path, ending in `.css` (CSS custom properties, `--color-brand-light`) or `.json`. `messages_path` names the JSON file that holds the wording of every message, by id and language. The orchestrator generates both with `generate`; nobody writes them by hand. `architecture.md` says how screens read the tokens and how the code looks a message up by its id.
+- `tokens_path` names the one file in the code that holds the design tokens, inside a code path, ending in `.css` (CSS custom properties, `--color-brand-light`) or `.json`. `messages_path` names the JSON file that holds the wording of every message, by id and language. The orchestrator generates both with `generate`; nobody writes them by hand. `settings_path` names the JSON file that holds the value of every setting of the spec, by its `C-` id; it is required when the spec has settings and the product was not adopted. `generate` writes it with the standard values, and the orchestrator writes an edition's own values into a copy made for that edition, so the code reads every setting from this file and from nowhere else. `architecture.md` says how screens read the tokens, how the code looks a message up by its id, and how it reads a setting.
 - `ignore_paths` lists folders inside the code or test paths that running the tests or the solution writes to (reports, uploads, a local database file). They are left out of the build lock. Keep the list short. Left out without listing: local settings files (`.env` and its variants, not the documented example), logs, local database files, the usual cache folders, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test path.
 - No code or test path may lie inside, or hold, a path of another solution in the same workspace. The orchestrator refuses such a plan.
 - One slice, normally the last, owns deployment readiness. `architecture.md` says where the solution runs, how a release gets there, how settings and secrets are supplied, how the database is migrated and how backups are taken and restored.
@@ -224,8 +230,8 @@ Maker: the Implementation Manager (`rollout-planner`). Auditors: the Release Man
 
 `rollout/hypercare.md`
 - The intensive support period: who is on the floor and when, how operators report a problem, how fast each kind of problem is answered, the daily review, and exit criteria.
-- A learning log template: each learning with its product class where it changes the product (core, config or extension), or marked as a usability problem or a defect, and the stage it touches.
+- A learning log template: each learning in the operator's or the user's own words, with where and when it was seen. The user brings the log to `/process-factory:build`, where each learning is sorted (core, setting, extension, usability problem or defect) and becomes a change.
 
 `rollout/full-deployment.md`
 - The conditions that the selective deployment must have proven before committing everywhere, the order of the wider rollout, and the support model after it.
-- The productization loop: what from this solution is reusable in the next implementation, to be copied into the catalog in `factory/profile.md` once proven.
+- The next client: what a new client is asked about how they work, which settings they must give a value, and which extensions exist for them to choose from, each named with what it adds, and which editions exist already.

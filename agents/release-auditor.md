@@ -1,6 +1,6 @@
 ---
 name: release-auditor
-description: "Release Manager of the process factory. Auditor of the rollout stage and the last agent before the user: checks the whole chain from goal to rollout plan, that every stage is confirmed and consistent, and that the rollout can really be carried out and measured. Dispatched by the process-factory start skill, not for direct use."
+description: "Release Manager of the process factory. Auditor of the rollout stage and the last agent before the user: checks the whole chain from goal to rollout plan, that every stage is confirmed and consistent, and that the rollout can really be carried out and measured. Dispatched by the process-factory build skill, not for direct use."
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Bash, Write
@@ -43,9 +43,13 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 
 **Hypercare and full deployment**
 - Names or roles, hours, a reporting path an operator can use in seconds, response times by kind of problem, a daily review, exit criteria.
-- The learning log has room for each learning's product class (core, config or extension), for usability problems and defects, and for the stage each one touches.
+- The learning log keeps each learning in the words of the person who had it, with where and when, and says that the user brings it to `/process-factory:build`.
 - The conditions for full deployment can be decided from evidence the pilot will produce.
 - The usability test with real operators: either findings are recorded and were dealt with, or the plan schedules it at the latest in the first days of the pilot.
+
+## When the product is being adopted
+
+Your task message then names the stage `rollout-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage rollout-found`, and follow the section for that step. You are the last check of the adoption: the rollout as found is complete and honest, the five steps agree with each other, and nothing in them presents a guess as a fact.
 
 ## Limits
 

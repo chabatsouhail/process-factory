@@ -39,7 +39,7 @@ The user does not fill in a form. They talk about what they want in whatever ord
 3. For each entity, draw the lifecycle: the initial state, every state after it, what causes each transition, and where it ends.
 4. Walk each workflow step and ask of it: who does it, to what, under which rules, leaving which record, and what can go wrong here.
 5. Decide the platform from the user research: where each actor stands when they do the work, on what device, under what pressure. Take the stack and hosting from what the user said or from the factory profile. Leave them open if neither says.
-6. Mark each rule as core (always true), config (true with a setting that varies by company) or extension (special to this case). Standardize the invariant, configure the variation, customize only what is truly distinctive.
+6. Mark each rule as core (true for every client), config (true with a setting whose value varies by company) or extension (part of an optional piece that some clients do without). Standardize the invariant, configure the variation. An extension is named after what it does, never after a client, is listed under `extensions`, and everything that belongs to it says so. The core never depends on it. When a core feature must be left out for some clients, it moves into an extension of its own; `check` lists what in the core would break, and that list goes to the user. The format reference has the rules.
 7. List what you could not ground.
 
 ## What to do with a gap

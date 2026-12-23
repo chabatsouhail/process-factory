@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  STAGES, STAGE_IDS, stageIndex, roleTitle, readJson, exists, listFiles, readAuditReport, loadBuildPlan,
+  STAGES, stageIndex, stageDef, makersOf, pipelineOf, ADOPT_IDS, ADOPTION_DIRNAME, roleTitle, readJson, exists, listFiles, readAuditReport, loadBuildPlan,
   SYSTEM_PARTS, USER_ROLE, MESSAGE_TEXTS, SPRINT_CHECKERS, REVIEW_DIRNAME,
 } from './lib.mjs';
 
@@ -461,8 +461,51 @@ function stageTabs(ctx, spec, names) {
         tabDoc('Full deployment', file('rollout/full-deployment.md')),
       ];
     }
+    // ---- adopting a product that exists: everything below is "as found" ----
+    case 'survey': {
+      const survey = readData(path.join(solutionDir, ADOPTION_DIRNAME, 'survey.json')) || {};
+      const check = readData(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json')) || {};
+      const ran = list(check.runs).map((r) => [esc(r.what), `<code>${esc(r.command)}</code>`, r.ok ? '<span class="pill passed">ran, exit 0</span>' : `<span class="pill building">${r.timed_out ? 'stopped after its time limit' : `exit ${esc(r.exit)}`}</span>`, `${esc(r.seconds)} s`]);
+      return [
+        tabPlain('What was found', block('Survey', `<p>${esc(survey.summary || '')}</p>${facts([['Verdict', survey.verdict === 'adopt' ? 'This product can be adopted.' : survey.verdict === 'blocked' ? `<span class="warn">It cannot be adopted as it is: ${esc(list(survey.blockers).join('; '))}</span>` : ''], ['Built with', esc(survey.stack)], ['Code in', esc(list(survey.code_paths).join(', '))], ['Its own tests in', esc(list(survey.test_paths).join(', ') || 'none')], ['Data', esc(survey.data)], ['Starts here', survey.can_start ? 'yes' : `no: ${esc(survey.cannot_reason || '')}`], ['Tests can run here', survey.can_run_tests ? 'yes' : `no: ${esc(survey.cannot_reason || '')}`], ['Safety-net tests will go in', `<code>${esc(survey.net_path)}</code> (the only place of the product that gains files)`], ['Estimated cost', survey.estimate ? `${esc(survey.estimate.agent_runs)} agent runs. ${esc(survey.estimate.note || '')}` : '']])}`)
+          + block('Processes', `<h3>Processes it carries out</h3><ul>${list(survey.processes).map((x) => `<li>${esc(typeof x === 'string' ? x : x.name || JSON.stringify(x))}</li>`).join('')}</ul>`)
+          + block('Secrets', `<h3>Secrets it needs</h3><p class="muted">Named only. No secret is copied into the factory's files.</p>${table(['Secret', 'Kept in'], list(survey.secrets).map((x) => [esc(x.name), esc(x.where)]), 'It needs none.')}`)),
+        tabPlain('What the factory ran itself', block('Runs', `<p>The survey's claims were checked by running the product's own commands, not taken on trust.</p>${table(['What', 'Command', 'Result', 'Took'], ran, 'Nothing was run.')}${check.product_untouched ? '<p class="fixed">After the runs, every file of the product was compared with its fingerprint from before the adoption: nothing changed.</p>' : ''}`)),
+        tabDoc('The survey in full', file(`${ADOPTION_DIRNAME}/survey.md`)),
+      ];
+    }
+    case 'process-found': return [
+      ...specTabs(spec, names),
+      tabPlain('Where each fact comes from', block('Origins', `<p>Every item is marked: <strong>from the code</strong>, with the file and line it was read from, or <strong>from your words</strong>. What is from the code describes the product as it stands. It is not asked of you again until a change touches it.</p>${originsHtml(spec)}`)),
+      tabPlain('Intended or bug?', block('Oddities', `<p>Behaviour that looked odd in the code. Nothing here was fixed: each is listed for you to call intended or a bug.</p>${table(['', 'What was seen', 'Where', 'Your answer'], list(spec.open_questions).filter((q) => q && q.kind === 'intended-or-bug').map((q) => [idTag(q.id), esc(q.question), esc(list(q.evidence).map((e) => `${e.file}:${e.line}`).join(', ')), q.answer ? esc(q.answer) : '<span class="warn">not answered yet</span>']), 'Nothing odd was found.')}`)),
+    ];
+    case 'design-found': return [
+      tabCards('Tasks', taskCards(solutionDir, spec, names), '<p class="muted">What each role gets done in the product today, read from its screens.</p>'),
+      tabDoc('Screens as found', file('design/wireframes/as-found.md')),
+      tabDoc('App map', file('design/information-architecture.md')),
+      tabDoc('How it behaves and speaks', file('design/direction/as-found.md')),
+      tabDoc('How it looks', file('design/visual/as-found.md')),
+      tabDoc('How to open each screen', file('design/prototype/as-found.md')),
+    ];
+    case 'architecture-found': return [
+      tabPlain('Technology in plain words', block('Technology', facts([['Stack', esc(plan.stack)], ['Set up with', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run with', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Tested with', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Code in', esc(list(plan.code_paths).join(', '))], ['Tests in', esc(list(plan.test_paths).join(', '))]]))),
+      tabCards('Architecture as found', cardsFromDoc(file('architecture/architecture.md'))),
+      tabDoc('Data model', file('architecture/data-model.md')),
+      tabDoc('Where it falls short of the factory\'s standards', file('architecture/standards.md')),
+      tabPlain('Safety net', block('Proof', `<p>These tests hold the product's behaviour as it is today. They pass on the untouched code, and must pass again after every later change.</p>${proofHtml(solutionDir, spec, names, trace)}`)),
+    ];
+    case 'rollout-found': return [tabDoc('How it runs today', file('rollout/as-found.md'))];
     default: return [];
   }
+}
+
+function originsHtml(spec) {
+  const rows = [];
+  const add = (item, kind) => { if (item && item.id) rows.push([idTag(item.id), esc(kind), esc(item.name || item.statement || ''), item.origin === 'code' ? `from the code: ${esc(list(item.evidence).map((e) => `${e.file}:${e.line}`).join(', '))}` : item.origin === 'user' ? `from your words${item.source ? ` (${esc(item.source)})` : ''}` : '<span class="warn">not marked</span>']); };
+  for (const [section, kind] of [['outcomes', 'outcome'], ['actors', 'actor'], ['entities', 'entity'], ['events', 'event'], ['workflows', 'workflow'], ['rules', 'rule'], ['records', 'record'], ['exceptions', 'exception'], ['config', 'setting']]) for (const item of list(spec[section])) add(item, kind);
+  for (const w of list(spec.workflows)) for (const x of list(w.steps)) add(x, 'step');
+  for (const e of list(spec.entities)) for (const t of list(e.transitions)) add({ ...t, name: `${t.from} to ${t.to}` }, 'state change');
+  return table(['', 'Kind', 'What', 'Comes from'], rows, 'Nothing recorded yet.');
 }
 
 // ---------- what the auditors did ----------
@@ -487,12 +530,19 @@ function findingsOf(text) {
 
 function checksTab(ctx) {
   const { solutionDir, stageId, state } = ctx;
-  const stage = STAGES[stageIndex(stageId)];
+  const stage = stageDef(stageId);
+  const adoption = ADOPT_IDS.includes(stageId);
   const st = state.stages[stageId];
   const reports = reportsOf(solutionDir, `reports/${stageId}`);
   const current = (st.audits || []).filter((a) => a.digest === st.digest);
   const before = stageIndex(stageId) < stageIndex('build');
-  const honest = stageId === 'build'
+  const honest = adoption
+    ? (stageId === 'survey'
+      ? 'No agent audits the survey. The factory checked it itself: it ran the product\'s own commands and compared every file of the product with its fingerprint from before.'
+      : stageId === 'architecture-found'
+        ? 'The safety-net tests were run on the untouched product, and the factory ran the test command itself as well. Before and after this step, every file of the product was compared with its fingerprint from before the adoption.'
+        : 'This step describes the product as it stands. The auditors checked the description against the code and the screens. Before and after it, every file of the product was compared with its fingerprint from before the adoption: nothing was changed.')
+    : stageId === 'build'
     ? 'From this phase on, edge cases are tested for real: every rule, state change and exception the system must enforce names the test that proves it, and those tests are run.'
     : before
       ? 'In this phase the edge cases were checked on paper: the auditors read every rule and exception and walked every path by hand. Nothing has been run yet, because there is no product yet. From phase 8 on, each one is proven by a test that runs.'
@@ -512,8 +562,10 @@ function checksTab(ctx) {
       ${sentBack ? `<h4>What was sent back, and fixed</h4>${sentBack}` : ''}
       ${final && sectionBody(final.text, 'For the user') ? `<h4>In its own words</h4>${md(sectionBody(final.text, 'For the user'))}` : ''}` };
   });
-  const maker = reports.filter((r) => r.agent === stage.maker).pop();
-  if (maker) cards.unshift({ title: `${roleTitle(stage.maker)} (built it)`, tags: [], html: `<h3>${esc(roleTitle(stage.maker))} <span class="muted">built this phase, round ${maker.round}</span></h3>${md(sectionBody(maker.text, 'For the user')) || ''}${sectionBody(maker.text, 'Decisions') ? `<h4>Decisions it made, with reasons</h4>${md(sectionBody(maker.text, 'Decisions'))}` : ''}` });
+  for (const who of [...makersOf(stage)].reverse()) {
+    const maker = reports.filter((r) => r.agent === who && !r.read.verdict).pop();
+    if (maker) cards.unshift({ title: `${roleTitle(who)} (${adoption ? 'recorded it' : 'built it'})`, tags: [], html: `<h3>${esc(roleTitle(who))} <span class="muted">${adoption ? 'recorded' : 'built'} this ${adoption ? 'step' : 'phase'}, round ${maker.round}</span></h3>${md(sectionBody(maker.text, 'For the user')) || ''}${sectionBody(maker.text, 'Decisions') ? `<h4>Decisions it made, with reasons</h4>${md(sectionBody(maker.text, 'Decisions'))}` : ''}` });
+  }
   const sprintNote = stageId === 'build' ? `<p>Each sprint was checked by the ${SPRINT_CHECKERS.map(roleTitle).join(' and the ')} before the next one started (see the Sprints tab). The auditors below check the whole product once, after the last sprint.</p>` : '';
   const settled = (state.questions || []).filter((q) => q.stage === stageId);
   const questions = settled.length ? block('Questions raised', `<h3>Questions the team raised in this phase</h3>${table(['', 'From', 'Question', 'Outcome'], settled.map((q) => [idTag(q.id), esc(roleTitle(q.from)), esc(q.text), q.status === 'answered' ? `You answered: “${esc(q.words)}”` : q.status === 'settled' ? `Closed without asking you: ${esc(q.reason)}` : '<span class="warn">still open</span>']))}`) : '';
@@ -654,7 +706,7 @@ count();
 
 function statusLine(state, stageId, sprints) {
   const st = state.stages[stageId];
-  if (st.status === 'confirmed' && st.confirmed) return { cls: 'confirmed', text: `Confirmed by ${st.confirmed.by} on ${String(st.confirmed.at).slice(0, 10)}: “${st.confirmed.words}”` };
+  if (st.status === 'confirmed' && st.confirmed) return { cls: 'confirmed', text: `Confirmed by ${st.confirmed.by} on ${String(st.confirmed.at).slice(0, 10)}: “${st.confirmed.words}”${st.confirmed.as_found ? ' (as found, when the product was adopted)' : ''}${st.confirmed.carried ? ` (kept through change ${st.confirmed.carried.change}: nothing in it was touched)` : ''}` };
   if (st.status === 'ready') return { cls: 'ready', text: 'Every auditor has passed this phase. It waits for your confirmation.' };
   if (st.status === 'submitted') return { cls: '', text: 'The auditors are checking this phase. Nothing here is final yet.' };
   if (stageId === 'build' && sprints && sprints.total) return { cls: '', text: `In progress: ${sprints.passed} of ${sprints.total} sprints done. You confirm nothing until the last sprint has passed and the whole product is audited.` };
@@ -663,11 +715,14 @@ function statusLine(state, stageId, sprints) {
 
 export function renderReview(ctx) {
   const { solutionDir, slug, state, stageId } = ctx;
-  const stage = STAGES[stageIndex(stageId)];
+  const stage = stageDef(stageId);
+  const adoption = ADOPT_IDS.includes(stageId);
+  const total = (adoption ? ADOPT_IDS : STAGES).length;
+  const makers = makersOf(stage).map(roleTitle);
   const spec = readData(path.join(solutionDir, 'spec.json')) || {};
   const names = specNames(spec);
   const name = state.name || slug;
-  const phase = `phase ${stageIndex(stageId) + 1}, ${stage.title}`;
+  const phase = `${adoption ? 'adoption step' : 'phase'} ${stageIndex(stageId) + 1}, ${stage.title}`;
   const tabs = [...stageTabs(ctx, spec, names), checksTab(ctx)];
   const status = statusLine(state, stageId, ctx.sprints);
   const meta = JSON.stringify({ slug, stage: stageId, name, phase }).replace(/</g, '\\u003c');
@@ -681,12 +736,12 @@ export function renderReview(ctx) {
 </head>
 <body>
 <header class="top">
-  <div class="eyebrow">${esc(name)} · Phase ${stageIndex(stageId) + 1} of ${STAGES.length}</div>
+  <div class="eyebrow">${esc(name)} · ${adoption ? 'Adoption step' : 'Phase'} ${stageIndex(stageId) + 1} of ${total}</div>
   <h1>${esc(stage.title)}</h1>
   <p><span class="status ${status.cls}">${esc(status.text)}</span></p>
-  <p class="muted">Built by the ${esc(roleTitle(stage.maker))}. Checked by the ${esc(stage.auditors.map(roleTitle).join(', the '))}. You, the ${esc(USER_ROLE)}, confirm last.</p>
+  <p class="muted">${adoption ? 'Recorded' : 'Built'} by the ${esc(makers.join(' and the '))}. Checked by ${stage.auditors.length ? `the ${esc(stage.auditors.map(roleTitle).join(', the '))}` : 'the factory itself, by running the product'}. You, the ${esc(USER_ROLE)}, confirm last.</p>
 </header>
-<p class="howto">This page was made by the factory from the files of this phase as they stand, on ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC. To comment, press Comment beside anything, then “Copy my comments” below and paste them into the chat: they are kept as your words and go back to the ${esc(roleTitle(stage.maker))}. Writing in the chat directly works just as well.</p>
+<p class="howto">This page was made by the factory from the files of this phase as they stand, on ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC. To comment, press Comment beside anything, then “Copy my comments” below and paste them into the chat: they are kept as your words and go back to the ${esc(makers.join(' and the '))}. Writing in the chat directly works just as well.</p>
 <nav class="tabs" role="tablist"><div class="in"></div></nav>
 <main>
 ${tabs.map((t) => `<div class="tab" data-label="${esc(t.label)}"${t.wide ? ' data-wide="1"' : ''} hidden>\n${t.html}\n</div>`).join('\n')}
@@ -705,10 +760,12 @@ ${tabs.map((t) => `<div class="tab" data-label="${esc(t.label)}"${t.wide ? ' dat
 export function renderReviewIndex({ solutionDir, slug, state }) {
   const name = state.name || slug;
   const label = { pending: 'not started', in_progress: 'in progress', submitted: 'being audited', ready: 'waits for your confirmation', confirmed: 'confirmed', stale: 'must run again' };
-  const rows = STAGE_IDS.map((id, i) => {
+  const stages = pipelineOf(state);
+  const rows = stages.map((stage, i) => {
+    const id = stage.id;
     const st = state.stages[id];
     const has = exists(path.join(solutionDir, REVIEW_DIRNAME, id, 'index.html'));
-    return `<li><strong>${i + 1}.</strong> ${has ? `<a href="${id}/index.html">${esc(STAGES[i].title)}</a>` : esc(STAGES[i].title)} <span class="pill ${st.status === 'confirmed' ? 'passed' : st.status === 'ready' ? 'checking' : ''}">${esc(label[st.status] || st.status)}</span>${st.confirmed ? `<span class="muted">by ${esc(st.confirmed.by)}, ${esc(String(st.confirmed.at).slice(0, 10))}</span>` : ''}</li>`;
+    return `<li><strong>${i + 1}.</strong> ${has ? `<a href="${id}/index.html">${esc(stage.title)}</a>` : esc(stage.title)} <span class="pill ${st.status === 'confirmed' ? 'passed' : st.status === 'ready' ? 'checking' : ''}">${esc(label[st.status] || st.status)}</span>${st.confirmed ? `<span class="muted">by ${esc(st.confirmed.by)}, ${esc(String(st.confirmed.at).slice(0, 10))}</span>` : ''}</li>`;
   }).join('\n');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(name)}: review pages</title><style>${STYLE}</style></head>

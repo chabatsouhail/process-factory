@@ -17,6 +17,8 @@ function workspace(under = os.tmpdir()) {
   // The key that signs the user's messages lives outside the project.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-'));
   const env = { ...process.env, PROCESS_FACTORY_HOME: home };
+  // A product's own tests, run by the orchestrator, are not a part of this test run.
+  delete env.NODE_TEST_CONTEXT;
   const run = (...args) => {
     const r = spawnSync(process.execPath, [FACTORY, ...args], { cwd: dir, encoding: 'utf8', env });
     return { ok: r.status === 0, out: r.stdout + r.stderr };
@@ -199,7 +201,7 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
+  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
   ws.must('submit', slug, 'architecture');
   passAndConfirm(ws, slug, 'architecture');
   ws.must('begin', slug, 'build');

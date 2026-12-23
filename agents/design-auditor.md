@@ -1,6 +1,6 @@
 ---
 name: design-auditor
-description: "Design QA Analyst of the process factory. Auditor of the design direction, tasks, wireframes, visual design system and prototype stages: checks that the design covers the whole spec and stays true to it, so that every step, exception, rule and permission has its place. At the design direction and the visual design system it checks that the design system is complete and consistent with itself. Dispatched by the process-factory start skill, not for direct use."
+description: "Design QA Analyst of the process factory. Auditor of the design direction, tasks, wireframes, visual design system and prototype stages: checks that the design covers the whole spec and stays true to it, so that every step, exception, rule and permission has its place. At the design direction and the visual design system it checks that the design system is complete and consistent with itself. Dispatched by the process-factory build skill, not for direct use."
 model: sonnet
 effort: high
 tools: Read, Grep, Glob, Bash, Write
@@ -62,6 +62,10 @@ The wireframes are confirmed. This stage makes the look for the components those
 - Each task can be clicked through from start to done, exceptions included. Open the files and follow the links and scripts to confirm it, do not assume.
 - The script for the test with real operators is not yours: the UX Researcher checks it.
 - On a rerun after an upstream change: what changed upstream is reflected everywhere it touches.
+
+## When the product is being adopted
+
+Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. You check that the record matches the product: every screen and every task of the spec as found is described, and each description fits the file it names. You do not judge the existing design here.
 
 ## Limits
 

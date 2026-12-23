@@ -16,9 +16,9 @@ test('the pipeline has nine stages, with the visual design system between wirefr
   const ws = workspace();
   const out = ws.must('stages');
   const ids = [...out.matchAll(/\(stage "([a-z-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout']);
+  assert.deepEqual(ids, ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout', 'survey', 'process-found', 'design-found', 'architecture-found', 'rollout-found']);
   const titles = [...out.matchAll(/^(\d)\. (.+?) \(stage/gm)].map((m) => m[2]);
-  assert.deepEqual(titles, ['Business Analysis', 'UX and Content Guidelines', 'Task Analysis and Information Architecture', 'Wireframing', 'Visual Design', 'UI Design and Prototyping', 'Solution Architecture', 'Development and Testing', 'Rollout and Adoption']);
+  assert.deepEqual(titles, ['Business Analysis', 'UX and Content Guidelines', 'Task Analysis and Information Architecture', 'Wireframing', 'Visual Design', 'UI Design and Prototyping', 'Solution Architecture', 'Development and Testing', 'Rollout and Adoption', 'Survey', 'Process as found', 'Design as found', 'Architecture as found and safety net', 'Rollout as found']);
   const block = (n) => out.split(/^(?=\d\. )/m)[n - 1];
   // Every role is shown with its title and the agent that plays it.
   assert.match(block(2), /Maker: Head of Design \(agent "design-lead"\)\.\n\s+Auditors: Design QA Analyst \(agent "design-auditor"\), UX Researcher \(agent "usability-auditor"\), Domain Expert \(agent "domain-guardian"\)\./);
@@ -164,7 +164,7 @@ test('a draft in one solution never touches another, and an additive version int
   assert.match(ws.must('system'), /one: rules version 1 \(older; version 2 only adds to it\)/);
 });
 
-test('a version that changes the look asks the user, and adopting it reruns from the prototype', () => {
+test('a version that changes the look asks the user, and taking it reruns from the prototype', () => {
   const ws = workspace();
   ws.must('init', 'one', '--name', 'One');
   ws.must('init', 'two', '--name', 'Two');
@@ -183,7 +183,7 @@ test('a version that changes the look asks the user, and adopting it reruns from
   writeLook(ws, 'two', 3, { tokens: { color: { primary: '#b91c1c' }, space: { 1: '4px' } } });
   ws.write('two/design/visual/visual.md', '# Visual direction\n');
   ws.must('submit', 'two', 'visual-system');
-  assert.match(passAndConfirm(ws, 'two', 'visual-system'), /their user decides to adopt it or keep their version: one/);
+  assert.match(passAndConfirm(ws, 'two', 'visual-system'), /their user decides to take it or keep their version: one/);
 
   let next = nextOf(ws, 'one');
   assert.equal(next.action, 'design-system-changed');
@@ -193,7 +193,7 @@ test('a version that changes the look asks the user, and adopting it reruns from
 
   // Neither choice can be recorded before the user has written.
   assert.match(ws.run('keep-pin', 'one', '--by', 'T', '--words', 'keep').out, /has not written since/);
-  assert.match(ws.run('adopt', 'one', '--by', 'T', '--words', 'adopt').out, /has not written since/);
+  assert.match(ws.run('take-version', 'one', '--by', 'T', '--words', 'take').out, /has not written since/);
 
   // Keeping: One goes on, on its own copy of version 2.
   ws.guard('prompt', { prompt: 'No change for now. Stay on version 2.' });
@@ -203,9 +203,9 @@ test('a version that changes the look asks the user, and adopting it reruns from
   assert.match(ws.must('system'), /one: rules version \d \(current\); look version 2 \(older, kept by the user\)/);
 
   // Adopting later: everything up to the visual design system stands, the prototype runs again.
-  assert.match(ws.run('adopt', 'one', '--by', 'Tester', '--words', 'Take version 3.').out, /must quote the user's own message/, 'words the user did not write are refused');
+  assert.match(ws.run('take-version', 'one', '--by', 'Tester', '--words', 'Take version 3.').out, /must quote the user's own message/, 'words the user did not write are refused');
   ws.guard('prompt', { prompt: 'OK, take version 3.' });
-  assert.match(ws.must('adopt', 'one', '--by', 'Tester', '--words', 'Take version 3.'), /from the prototype on/);
+  assert.match(ws.must('take-version', 'one', '--by', 'Tester', '--words', 'Take version 3.'), /from the prototype on/);
   assert.equal(ws.read(`${LOOK('one')}/tokens.json`).color.primary, '#b91c1c');
   assert.equal(ws.read('one/design/visual/system-lock.json').version, 3);
   assert.equal(ws.read('one/design/direction/system-lock.json').version, 1, 'the rules were not touched');
@@ -217,7 +217,7 @@ test('a version that changes the look asks the user, and adopting it reruns from
   assert.equal(next.action, 'begin');
 });
 
-test('a version that changes patterns reopens the design direction on adopting', () => {
+test('a version that changes patterns reopens the design direction on taking it', () => {
   const ws = workspace();
   ws.must('init', 'one', '--name', 'One');
   ws.must('init', 'two', '--name', 'Two');
@@ -231,7 +231,7 @@ test('a version that changes patterns reopens the design direction on adopting',
   passAndConfirm(ws, 'two', 'design-direction');
   assert.match(nextOf(ws, 'one').instruction, /from the design direction on/);
   ws.guard('prompt', { prompt: 'Take it.' });
-  assert.match(ws.must('adopt', 'one', '--by', 'Tester', '--words', 'Take it.'), /design-direction > tasks/);
+  assert.match(ws.must('take-version', 'one', '--by', 'Tester', '--words', 'Take it.'), /design-direction > tasks/);
   const next = nextOf(ws, 'one');
   assert.equal(next.stage, 'design-direction');
   assert.equal(next.action, 'work');
@@ -450,7 +450,8 @@ test('message wording is written with the wireframes, and tokens and wording are
   const plan = { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [] };
   ws.write('demo/architecture/build-plan.json', plan);
   assert.match(ws.run('submit', 'demo', 'architecture').out, /"messages_path" must name/);
-  ws.write('demo/architecture/build-plan.json', { ...plan, messages_path: 'app/messages.json' });
+  assert.match(ws.run('submit', 'demo', 'architecture').out, /"settings_path" must name/, 'the spec has settings, so the plan names the file that holds them');
+  ws.write('demo/architecture/build-plan.json', { ...plan, messages_path: 'app/messages.json', settings_path: 'app/settings.json' });
   ws.must('submit', 'demo', 'architecture');
   passAndConfirm(ws, 'demo', 'architecture');
 
@@ -469,7 +470,7 @@ test('message wording is written with the wireframes, and tokens and wording are
   ws.must('submit', 'demo', 'build');
   ws.must('begin', 'demo', 'build');
   project('app/messages.json', JSON.stringify({ ...generated, messages: { ...generated.messages, 'MSG-02': { en: 'Retyped by hand.' } } }, null, 2) + '\n');
-  assert.match(ws.run('submit', 'demo', 'build').out, /not what the design system and the message wording produce: app\/messages\.json/);
+  assert.match(ws.run('submit', 'demo', 'build').out, /not what the design system, the message wording and the settings produce: app\/messages\.json/);
   // The generated file does not count as the code using a message.
   assert.equal(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.build.messages_not_in_code.length, ALL_COVERS.length);
 });

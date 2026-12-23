@@ -121,7 +121,7 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 - `kind`: validation, permission, constraint, calculation, decision, policy
 - `enforced_by`: `system`, `human` or `both`. A system rule becomes server-side validation and gets a test.
-- `variability`: `core`, `config` or `extension`. A config rule has a config item carrying its setting.
+- `variability`: `core`, `config` or `extension`. A config rule has a config item carrying its setting. An extension rule names the extension it belongs to: `"extension": "X-01"`.
 - `applies_to`: the steps, transitions or entities it governs. A rule attached to nothing is a gap.
 - `source`: who stated it
 
@@ -137,7 +137,22 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 ## config
 
-`{ "id", "name", "description", "default", "used_by": [] }`. The configurable variation: settings that differ between companies without changing the core.
+`{ "id", "name", "description", "default", "used_by": [] }`. The configurable variation: settings that differ between companies without changing the core. `default` is the standard value; an edition's own value is kept in that edition's record, not here. A setting that only an extension uses names it (`"extension": "X-01"`).
+
+## extensions
+
+`{ "id": "X-01", "name", "description", "requires": [], "excludes": [] }`. An extension is an optional part of the product that some clients use and others do without. Name it after what it does ("Carrier labels"), never after a client: one client may use it, several, or none yet. `description` says in plain words what it adds. `requires` lists the extensions this one needs in order to work (it is then never used without them, and it may build on them); `excludes` lists the ones it cannot be used together with. Leave both out when there is nothing to say. `requires` may not go in a circle, and an extension may not exclude one it needs.
+
+Everything that belongs to an extension says so with `"extension": "X-01"`: an actor, an entity, an event, a workflow, a rule, a record, an exception, a setting, and also a single step of a core workflow or a single transition of a core entity. The steps of an extension's workflow and the transitions of an extension's entity belong to it without saying so.
+
+Two rules, which the gap checker enforces:
+
+- **The core never depends on an extension.** No core item may name an extension's item. The extension attaches itself to the core: its rule names the core step in `applies_to`, its step names the core entity. A core step cannot list an extension's step in `next`: give the extension a workflow of its own, started by an event the core step emits.
+- **No extension depends on another.** A product can have one without the other.
+
+The checker also takes the extensions out and checks what is left: the spec must be whole with no extension, and with each extension alone.
+
+**Moving a core feature out**, because some client must not have it: add the extension, mark the feature's items with it, and run `check`. Every core item that still depends on it is listed. That list is what would break: it goes to the user before anything else changes.
 
 ## assumptions
 
@@ -147,10 +162,19 @@ Only the Project Manager (the lead conversation) sets `confirmed` to true, and o
 
 ## open_questions
 
-`{ "id", "question", "about": [], "blocking": true, "answer": "" }`
+`{ "id", "question", "about": [], "blocking": true, "answer": "" }`. For a product that is being adopted, behaviour that may be a mistake is asked as `"kind": "intended-or-bug"` with `"evidence": [{ "file", "line" }]`.
 
 When answered, put the user's answer in `answer` and work it into the model.
 
 ## glossary
 
 `{ "term", "definition" }`. The user's vocabulary, so every later agent names things the way the business does.
+
+## Where an item comes from (adopted products only)
+
+When a product that already exists is recorded as found, every numbered item, steps and transitions included, says where it comes from:
+
+- `"origin": "code"` with `"evidence": [{ "file": "src/orders.js", "line": 41 }]`: read from the product's code, at a real file and line.
+- `"origin": "user"` with `"source": "notes/02-2026-03-04-answers.md"` or `confirmed_words`: stated by the user.
+
+An item read from the code stands without the user's confirmation until a change touches it. Then the orchestrator asks for their words: record them in `confirmed_words`, or change the item to `"origin": "user"` with its source.

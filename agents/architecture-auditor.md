@@ -1,6 +1,6 @@
 ---
 name: architecture-auditor
-description: "Principal Architect of the process factory. Auditor of the architecture stage: checks that the data model, state machines, operations, permissions and build plan realize the whole confirmed spec, respect the stated technology, and can be built one slice, one sprint, at a time. Dispatched by the process-factory start skill, not for direct use."
+description: "Principal Architect of the process factory. Auditor of the architecture stage: checks that the data model, state machines, operations, permissions and build plan realize the whole confirmed spec, respect the stated technology, and can be built one slice, one sprint, at a time. Dispatched by the process-factory build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch
@@ -29,12 +29,20 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>` first. Each 
 - **Operations.** Every workflow step has an operation that names who may call it, which rules it enforces and which record it writes. Every system rule is enforced on the server at a named point. Every permission rule has its check.
 - **Events and jobs.** Every time event has a job with its schedule, and what happens when the job fails or runs twice.
 - **Exceptions.** Each is realized as a real path, with its data, operation and resulting state.
-- **Variability.** Core, config and extension are separated so that an extension can be left out.
+- **Variability.** Core, settings and extensions are separated, and the product works without any extension (see "Extensions").
 - **Fit with the design.** Every screen of the prototype can get its data and perform its actions through the operations defined. The build plan names `tokens_path` and `messages_path`, and the architecture says how screens read the tokens and how a message is looked up by id and language everywhere a person can see one, including messages the server sends back.
 - **Build plan.** Slices are vertical and ordered so each can be built and tested alone. Take three slices and check that their `covers` lists are really everything they need. Every entry in `not_in_code` has a reason that would satisfy the user. `test_command` and the paths are concrete.
 - **Operational soundness.** Backups, retention from the records, and what happens to data in flight on failure are addressed in proportion to the solution.
 
 A design that cannot satisfy a rule or screen as specified is an upstream finding against the stage that holds the conflict.
+
+## Extensions
+
+When the spec lists extensions: each has folders of its own in the build plan; the architecture names one plug-in mechanism and the core uses it without knowing any extension; the data an extension owns is apart, and stays, hidden, when the extension is turned off; an extension builds on another only where the spec says it needs it; settings are read from the one generated settings file; the product is described as it behaves with the extension absent. Walk the core's operations and ask where each would name an extension: any place it must is blocking. No slice mixes the core with an extension.
+
+## When the product is being adopted
+
+Your task message then names the stage `architecture-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage architecture-found`, and follow the section for that step. You audit the architecture as found: it describes the product as it is built, the build plan names the real paths and commands with every slice marked `as_found`, and `architecture/standards.md` is honest about what the product lacks. You do not fail the step for the product's own weaknesses: you check that they are written down.
 
 ## Limits
 

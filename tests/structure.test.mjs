@@ -52,7 +52,7 @@ test('every role of the pipeline has its agent, its title and a model that fits 
   const version = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version;
   assert.match(fs.readFileSync(path.join(PLUGIN, 'README.md'), 'utf8'), new RegExp(`\\b${version.replace(/\./g, '\\.')}\\b`));
   // The guides name every phase by the title the user sees.
-  for (const doc of ['README.md', 'skills/start/SKILL.md', 'skills/factory-rules/SKILL.md']) {
+  for (const doc of ['README.md', 'skills/build/SKILL.md', 'skills/factory-rules/SKILL.md']) {
     const text = fs.readFileSync(path.join(PLUGIN, doc), 'utf8');
     for (const s of STAGES) assert.ok(text.includes(s.title), `${doc} never names the phase "${s.title}"`);
   }
@@ -188,7 +188,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   // A build that is only reworked keeps its sprints; a new run after an upstream change runs them again.
   ws.must('reopen', 'demo', 'build', '--reason', 'a defect found in the pilot');
   assert.equal(ws.read('demo/state.json').stages.build.sprints['SL-01'].status, 'passed');
-  ws.must('reopen', 'demo', 'architecture', '--reason', 'the plan changes');
+  ws.must('reopen', 'demo', 'architecture', '--reason', 'the plan changes', '--full');
   ws.must('submit', 'demo', 'architecture');
   passAndConfirm(ws, 'demo', 'architecture');
   ws.must('begin', 'demo', 'build');

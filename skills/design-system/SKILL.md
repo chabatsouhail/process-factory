@@ -51,7 +51,7 @@ The orchestrator refuses to submit a design direction unless: the rules copy has
 1. **Take the inventory.** Read every confirmed wireframe and list each component the screens use, with the screens that use it and the states they show: `design/visual/visual.md` starts with this table. It is the scope of your work.
 2. **Reuse before you add.** Mark each row: already in the look, to add to the look (another solution would plausibly reuse it), or solution-only (`visual.md`, with tokens in `design/visual/tokens.json`). Style nothing that no screen uses. What the system already holds from earlier solutions stays.
 3. **Get the brand facts of the look.** Logo, colours, typefaces: from the user's profile or notes, each with its source in `look.json`. This is the first stage that needs them.
-4. **Add, do not change.** As for the rules: a changed or removed token, component, colour, typeface or logo stops every solution designed against it, and adopting it reruns that solution from its prototype. Add beside the old where you can.
+4. **Add, do not change.** As for the rules: a changed or removed token, component, colour, typeface or logo stops every solution designed against it, and taking it reruns that solution from its prototype. Add beside the old where you can.
 5. **Make it visible.** Render every token and component in `design/visual/system/preview/index.html`: colours with their contrast, type scale, spacing, each component in each of its states, light and dark if both exist. Contrast and touch sizes meet what each actor's device and work context demand.
 6. **Number the version**, in `look.json`, as for the rules.
 
@@ -68,10 +68,10 @@ When the user confirms a stage whose part changed, the orchestrator publishes it
 | The new version | What it means for another solution |
 | --- | --- |
 | **Only adds**: new tokens, components, patterns, guide sections, assets | Nothing. It is not interrupted and keeps its copy. Its next design direction or visual design system stage starts from the new version by itself. |
-| **Changes the look**: a token, a component, the logo, the colours, the typefaces, an asset changed or removed | A solution that has confirmed its visual design system stage stops, and its user decides. Adopting reruns it from the **prototype** on. Its design direction, tasks, wireframes and visual design system stage stand. A solution that has not reached that stage is not interrupted. |
-| **Changes the rules**: an interaction pattern, a content guide section, the name, the tone, a language changed or removed | It stops, and its user decides. Adopting reruns it from the **design direction** on. |
+| **Changes the look**: a token, a component, the logo, the colours, the typefaces, an asset changed or removed | A solution that has confirmed its visual design system stage stops, and its user decides. Taking it reruns it from the **prototype** on. Its design direction, tasks, wireframes and visual design system stage stand. A solution that has not reached that stage is not interrupted. |
+| **Changes the rules**: an interaction pattern, a content guide section, the name, the tone, a language changed or removed | It stops, and its user decides. Taking it reruns it from the **design direction** on. |
 
-The user's two choices are `adopt <slug>` and `keep-pin <slug>`, both recorded by the Project Manager (the lead conversation) with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
+The user's two choices are `take-version <slug>` and `keep-pin <slug>`, both recorded by the Project Manager (the lead conversation) with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
 
 The hooks refuse every edit under `factory/design-system/`. A change made there another way does not reach any solution, because each solution reads its own copy.
 
@@ -87,4 +87,4 @@ The hooks refuse every edit under `factory/design-system/`. A change made there 
 
 ## Promoting what a solution proved
 
-`/process-factory:learn` can promote a component or pattern that proved itself in use into the shared system. That is a change to the system, so it goes through the stage that owns the part: reopen the visual design system stage of the solution where a component or token was proven, or its design direction for an interaction pattern, with the promotion as the reason. The Head of Design moves it from the solution's additions into the system copy, raises the version and adds the changelog line. A promotion only adds, so no other solution is interrupted, and each gets it the next time it runs that stage.
+A component or pattern that proved itself in use can be promoted into the shared system. The user asks for it through `/process-factory:build`. It is a change to the system, so it goes through the stage that owns the part: reopen the visual design system stage of the solution where a component or token was proven, or its design direction for an interaction pattern, with the promotion as the reason. The Head of Design moves it from the solution's additions into the system copy, raises the version and adds the changelog line. A promotion only adds, so no other solution is interrupted, and each gets it the next time it runs that stage.
