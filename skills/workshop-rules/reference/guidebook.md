@@ -184,6 +184,8 @@ The order [complete]:
 2. `guidebook <slug> open tasks`, then `add tasks`: the UX Designer writes `design/tasks.json` for the tasks that `design/tasks.md` already holds, with the same ids.
 3. The same for `wireframes`, `prototype` and `build`, each by the role that writes that layer. The orchestrator checks each layer as it would at a hand-in, and follows the routes itself.
 
-A walk that cannot be followed through what was confirmed is a real fault of that phase. It is told to the user, and the phase is reopened only then. Where each statement of phase 1 comes from is not marked for such a product; the guidebook says so.
+4. `guidebook <slug> open origins`, then `add origins`: the Business Analyst adds to each numbered item of the confirmed `spec.json` where it comes from (`"from"`), and sets `"workshop_spec": 4`. No statement, id or other word changes: the orchestrator compares the spec with the confirmed one, with the marks taken away, and refuses any other difference. Every quotation must stand in the notes as the user's own words. A fresh Domain Expert reads whether each quotation says what its statement says, and writes `reports/guidebook/origins-domain-guardian.md` with one line `Verdict: pass` or `Verdict: fail`.
+
+A walk that cannot be followed through what was confirmed is a real fault of that phase. It is told to the user, and the phase is reopened only then. What the user said and is in no note cannot be marked as theirs: it shows as proposed, and they can say that it is theirs.
 
 An imported product has no walks until the first change to its spec, which adds them.

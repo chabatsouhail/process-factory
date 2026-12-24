@@ -329,6 +329,8 @@ function onEdit(input) {
       }
       // Catching the guidebook up: one confirmed phase gains its layer, and nothing else of it is written.
       const adding = state.guidebook && state.guidebook.adding === id;
+      // The same for where each statement of a confirmed spec comes from: only spec.json is written.
+      if (id === 'spec' && state.guidebook && state.guidebook.adding === 'origins' && path.resolve(solutionDir, 'spec.json') === target) continue;
       if (adding && (id === 'build' ? inSpecTests(art, target) && path.basename(target) === GUIDE_ROUTE_NAME : path.resolve(solutionDir, GUIDE_LAYERS[id]) === target)) continue;
       if (open && i === open.index && open.reason === 'drift') {
         deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To see what changed and put it back as confirmed, run: node scripts/workshop.mjs restore ${slug} ${id} . To change the stage properly, run: node scripts/workshop.mjs reopen ${slug} ${id} --reason "..." .`);

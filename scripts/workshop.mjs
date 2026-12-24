@@ -2396,8 +2396,92 @@ function layerFileOf(ctx, stageId) {
   if (stageId !== 'build') return GUIDE_LAYERS[stageId];
   return G.productRouteRel(loadBuildPlan(ctx.solutionDir) || {});
 }
+// The verdict of a fresh auditor on something added while catching up: one
+// report, one line "Verdict: pass" or "Verdict: fail". Nobody judges what they wrote.
+function catchUpVerdict(ctx, agent, report, what, fix) {
+  const reportFile = path.join(ctx.solutionDir, report);
+  if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`The ${what} are checked by a fresh ${who(agent)} before they join what the user confirmed. Its report is missing: ${report}, with one line "Verdict: pass" or "Verdict: fail".`);
+  const verdicts = [...fs.readFileSync(reportFile, 'utf8').matchAll(/^[ \t]*(?:\*\*)?Verdict:(?:\*\*)?[ \t]*(pass|fail)\b/gmi)].map((m) => m[1].toLowerCase());
+  if (verdicts.length !== 1) refuse(`${report} holds ${verdicts.length ? 'more than one verdict' : 'no line "Verdict: pass" or "Verdict: fail"'}. The ${roleTitle(agent)} corrects its report.`);
+  if (verdicts[0] !== 'pass') refuse(`The ${roleTitle(agent)} did not pass the ${what} (${report}). ${fix}, and a fresh ${roleTitle(agent)} reads them again.`);
+  ranAgent(ctx, 'spec', agent, 'checker', { where: `guidebook ${what}`, ...counted('pass', { blocking: 0, major: 0, minor: 0 }) });
+  keepReport(ctx, report);
+  return agent;
+}
+
+// Where each statement of phase 1 comes from, for a spec confirmed before
+// statements were marked. The Business Analyst adds "from" to every numbered
+// item of the confirmed spec, and nothing else: code compares the spec with
+// the confirmed one, item by item, with the marks taken away. The quotations
+// must be the user's own, in their notes; the Domain Expert reads whether
+// each quotation really says what its statement says.
+const ORIGINS = 'origins';
+const ORIGINS_REPORT = 'reports/guidebook/origins-domain-guardian.md';
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+function withoutOrigins(spec) {
+  const copy = JSON.parse(JSON.stringify(spec));
+  for (const item of G.originItems(copy)) delete item.from;
+  delete copy.workshop_spec;
+  return JSON.stringify(sorted(copy));
+}
+function catchUpOrigins(ctx, sub) {
+  const g = ctx.state.guidebook;
+  const st = ctx.state.stages.spec;
+  const maker = roleTitle('spec-writer');
+  if (st.status !== 'confirmed') refuse(`"spec" is ${st.status.replace('_', ' ')}, not confirmed. Its statements are marked when it is handed in.`);
+  if (!G.hasWalks(ctx.solutionDir) || g.adding === 'spec') refuse(`The walks come first: guidebook ${ctx.slug} open spec`);
+  const kept = path.join(lockDir(ctx.solutionDir, 'spec'), 'files', 'spec.json');
+  if (!exists(kept)) refuse(`No copy of the spec as the user confirmed it was kept for ${ctx.slug} (it was confirmed by an early version), so nothing can show that only the marks were added. The statements are marked the next time phase 1 is opened.`);
+  const confirmed = readJson(kept);
+  if (sub === 'open') {
+    if (Number(confirmed.workshop_spec) >= 4) refuse(`The spec of ${ctx.slug} already says where each statement comes from.`);
+    if (g.adding && g.adding !== ORIGINS) refuse(`The layer of "${g.adding}" is open and not added yet. Finish it first: guidebook ${ctx.slug} add ${g.adding}`);
+    if (!stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, 0).valid && g.adding !== ORIGINS) refuse(`"spec" does not stand as the user confirmed it, so nothing is added to it. See: next ${ctx.slug}`);
+    g.adding = ORIGINS;
+    log(ctx.state, 'guidebook-open', 'spec', ORIGINS);
+    saveState(ctx.solutionDir, ctx.state);
+    console.log(`"spec" stays confirmed. One thing may be added to ${ctx.slug}/spec.json: where each numbered statement comes from, and "workshop_spec": 4. Dispatch the ${maker} to add it from the notes, changing no statement, no id and no other word.`);
+    console.log(G.ORIGIN_HELP);
+    console.log(`What the user said and is in no note cannot be marked as theirs: it is marked as proposed, and the user sees it as such and can say so. Then a fresh ${who('domain-guardian')} reads whether each quotation says what its statement says, and writes ${ORIGINS_REPORT} with one line "Verdict: pass" or "Verdict: fail". Then: guidebook ${ctx.slug} add ${ORIGINS}`);
+    return;
+  }
+  if (g.adding !== ORIGINS) refuse(`Nothing is open for the origins. Start with: guidebook ${ctx.slug} open ${ORIGINS}`);
+  const diff = lockDiff(ctx.rootDir, ctx.solutionDir, 'spec');
+  const others = diff ? [...diff.changed.filter((x) => x !== 'spec.json'), ...diff.removed, ...diff.added] : [];
+  if (others.length) refuse(`Marking where the statements come from changes spec.json and nothing else of what the user confirmed. These differ: ${others.join(', ')}. Put them back: restore ${ctx.slug} spec`);
+  let spec;
+  try { spec = loadSpec(ctx.solutionDir); } catch (e) { refuse(`spec.json cannot be read: ${e.message}`); }
+  if (withoutOrigins(spec) !== withoutOrigins(confirmed)) {
+    const was = new Map(G.originItems(confirmed).map((i) => [i.id, JSON.stringify(sorted({ ...i, from: undefined }))]));
+    const changed = G.originItems(spec).filter((i) => was.get(i.id) !== JSON.stringify(sorted({ ...i, from: undefined }))).map((i) => i.id);
+    refuse(`The spec differs from the one the user confirmed in more than its marks${changed.length ? `: ${changed.slice(0, 12).join(', ')}` : ' (outside its numbered statements, or a statement was added or taken away)'}. Only "from" on each numbered item and "workshop_spec": 4 are added. To see the confirmed spec again: restore ${ctx.slug} spec`);
+  }
+  if (Number(spec.workshop_spec) !== 4) refuse('The spec says where its statements come from, and not that it does: "workshop_spec": 4.');
+  const checks = [
+    { name: 'the quotations in the notes are the user\'s own', problems: notesProblems(ctx), help: 'A quotation in a note (a line that starts with ">") is the user speaking, word for word. One they did not write is taken out, and its statement is marked as proposed.' },
+    { name: 'where each statement comes from', problems: G.originProblems(spec, noteQuotes(ctx.solutionDir)), help: G.ORIGIN_HELP },
+  ];
+  for (const check of checks) {
+    ranCheck(ctx, 'spec', `guidebook: ${check.name}`, check.problems.length, { where: 'catching up' });
+    if (check.problems.length) refuse(`The marks do not hold (${check.name}):\n${listed(check.problems)}\n${check.help}`);
+  }
+  const audits = [catchUpVerdict(ctx, 'domain-guardian', ORIGINS_REPORT, 'marks', `The ${maker} corrects the marks in spec.json`)];
+  reseal(ctx.rootDir, ctx.solutionDir, ctx.state, 'spec', STAGE_IDS.length - 1);
+  g.adding = null;
+  (g.caught_up ||= {})[ORIGINS] = { at: now(), file: 'spec.json', audits };
+  log(ctx.state, 'guidebook-added', 'spec', ORIGINS);
+  saveState(ctx.solutionDir, ctx.state);
+  const page = writeGuidebook(ctx);
+  const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: where each statement of phase 1 comes from`, `Added by Atelier while catching the guidebook up (solution "${ctx.slug}"). No statement the ${USER_ROLE} confirmed was changed.`);
+  const c = G.originCounts(spec);
+  console.log(`Every statement of phase 1 now says where it comes from: ${c.user} in the user's own words, ${c.proposed} proposed by the team. No statement changed, and the phase stays confirmed.`);
+  if (committed) console.log(committed);
+  console.log(`${page ? `The guidebook shows each mark: ${page.rel}. ` : ''}Tell the user the two numbers, and that every statement marked as proposed is one they never said in a note: those are the ones to read first. One that is wrong is theirs to have put right (reopen ${ctx.slug} spec --reason "<their words>").`);
+}
+
 function catchUp(ctx, sub, stageId, opt) {
-  if (!G.LAYER_STAGES.includes(stageId)) refuse(`The guidebook gains a layer in these phases: ${G.LAYER_STAGES.join(', ')}. Usage: guidebook ${ctx.slug} ${sub} <phase>`);
+  if (stageId === ORIGINS) return catchUpOrigins(ctx, sub);
+  if (!G.LAYER_STAGES.includes(stageId)) refuse(`The guidebook gains a layer in these phases: ${G.LAYER_STAGES.join(', ')}. A spec confirmed before its statements were marked gains them with "${ORIGINS}". Usage: guidebook ${ctx.slug} ${sub} <phase>`);
   const g = ctx.state.guidebook;
   const st = ctx.state.stages[stageId];
   const idx = stageIndex(stageId);
@@ -2443,17 +2527,7 @@ function catchUp(ctx, sub, stageId, opt) {
   let audits = [];
   if (stageId === 'spec') {
     // Nobody judges walks they wrote: the two auditors of phase 1 read them.
-    for (const agent of CATCH_UP_AUDITORS) {
-      const report = `reports/guidebook/${agent}.md`;
-      const reportFile = path.join(ctx.solutionDir, report);
-      if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`The walks are checked by a fresh ${who(agent)} before they join what the user confirmed. Its report is missing: ${report}, with one line "Verdict: pass" or "Verdict: fail".`);
-      const verdicts = [...fs.readFileSync(reportFile, 'utf8').matchAll(/^[ \t]*(?:\*\*)?Verdict:(?:\*\*)?[ \t]*(pass|fail)\b/gmi)].map((m) => m[1].toLowerCase());
-      if (verdicts.length !== 1) refuse(`${report} holds ${verdicts.length ? 'more than one verdict' : 'no line "Verdict: pass" or "Verdict: fail"'}. The ${roleTitle(agent)} corrects its report.`);
-      if (verdicts[0] !== 'pass') refuse(`The ${roleTitle(agent)} did not pass the walks (${report}). The ${maker} corrects ${rel}, and a fresh ${roleTitle(agent)} reads them again.`);
-      ranAgent(ctx, 'spec', agent, 'checker', { where: 'guidebook walks', ...counted('pass', { blocking: 0, major: 0, minor: 0 }) });
-      keepReport(ctx, report);
-      audits.push(agent);
-    }
+    audits = CATCH_UP_AUDITORS.map((agent) => catchUpVerdict(ctx, agent, `reports/guidebook/${agent}.md`, 'walks', `The ${maker} corrects ${rel}`));
   }
   if (stageId === 'build') st.confirmed.spec_tests = specTestsDigest(ctx.rootDir, ctx.solutionDir);
   else reseal(ctx.rootDir, ctx.solutionDir, ctx.state, stageId, STAGE_IDS.length - 1);
@@ -2467,6 +2541,8 @@ function catchUp(ctx, sub, stageId, opt) {
   for (const n of layer.notes) console.log(n);
   if (committed) console.log(committed);
   const next = G.LAYER_STAGES.slice(G.LAYER_STAGES.indexOf(stageId) + 1).find((id) => ctx.state.stages[id].status === 'confirmed' && !exists(id === 'build' ? path.resolve(projectDir, layerFileOf(ctx, id) || '-') : path.join(ctx.solutionDir, GUIDE_LAYERS[id])) && (!DESIGN_PHASES[id] || interfaceAnswers(ctx.solutionDir).phases[id].applies));
+  const unmarked = (() => { const sp = guideSpec(ctx); return sp && Number(sp.workshop_spec) < 4; })();
+  if (!next && unmarked) console.log(`One thing is left that the guidebook can show: which statements of phase 1 are the user's own words and which the team proposed. To add it: guidebook ${ctx.slug} open ${ORIGINS}`);
   console.log(`${page ? `The guidebook: ${page.rel}. ` : ''}${stageId === 'spec' ? 'Give it to the user now: they read the walks and mark them, and a walk they mark as wrong is theirs to have put right. ' : ''}${next ? `Next: guidebook ${ctx.slug} open ${next}` : 'Every confirmed phase has its layer. The phases still to come add theirs when they are handed in.'}`);
 }
 
@@ -5751,6 +5827,7 @@ const HELP = `atelier orchestrator
   guidebook <slug> withdraw <walk> --by <name> --words "..."   take a mark back, in the user's own words
   guidebook <slug> open <phase>      catch up a product begun before the guidebook: let one confirmed phase gain its layer
   guidebook <slug> add <phase>       check that layer and seal it into the phase, which stays confirmed
+  guidebook <slug> open origins      then "add origins": mark where each statement of a spec confirmed earlier comes from, changing nothing else
   save <slug> [--note "what"]        commit and push the solution now
   sync                               bring this copy up to the product's branch (first thing in a new session)
   branch [name]                      the branch every session saves to; with a name, set it

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   F, passSteps, BUILDER_REPORT, workspace, passAndConfirm, record, writeRules, setProfile, LOOK, changelog, nextOf, mustProve, sprintHandIn, sprintCheck, MAKER_REPORT,
-  confirmSpec, confirmDirection, confirmTasks, confirmVisual, writeTexts, put, denied, ALL_COVERS, msgId,
+  confirmSpec, confirmDirection, confirmTasks, confirmVisual, writeTexts, put, denied, ALL_COVERS, msgId, RISK, RELEASE, passSprints,
 } from './helpers.mjs';
 import * as X from './todo-fixture.mjs';
 
@@ -454,19 +454,23 @@ const leavePlaces = (tasks) => ({ steps: tasks.tasks.flatMap((t) => [
 ]) });
 // The prototype is one page for each state; a click moves to the page the walk comes to next.
 const MOVES = '<script>document.addEventListener("click", (e) => { const next = location.hash.slice(1).split(",").filter(Boolean); if (e.target.closest("button") && next.length) location.href = next[0] + ".html#" + next.slice(1).join(","); });</script>';
-const leavePrototype = () => {
-  const marks = leaveMarks().places[0].marks;
-  const more = (state) => marks.filter((m) => m.message && !['MK-05', 'MK-06'].includes(m.id) && m.in.includes(state)).map((m) => ({ ds: 'notice', variant: state === 'refused' ? 'refusal' : 'fault', mark: m.id, message: m.message, text: F.WORDING(m.message) }));
-  return F.prototypeFiles({ head: MOVES, change: (list, state) => [...list.slice(0, 2), ...more(state), ...list.slice(2)] });
-};
-const leaveRoute = (spec, walks, tasks, places) => {
+const leavePrototype = () => F.prototypeFiles({ head: MOVES, change: leaveThings });
+// `product`: the same walks through the built product, which is one page that takes its state from its address.
+const leaveRoute = (spec, walks, tasks, places, { product = false } = {}) => {
   const then = new Map(places.steps.map((e) => [e.task_step, e.then.state]));
   const pageOf = (state) => (state === 'default' ? 'index' : state);
-  return { start: 'design/prototype/index.html', walks: G.resolveAll(spec, asRead(walks), tasks.tasks).filter((r) => r.human_steps.length).map((r) => ({
+  const first = product ? 'app/pages/request.html?state=default' : 'design/prototype/index.html';
+  return { start: first, walks: G.resolveAll(spec, asRead(walks), tasks.tasks).filter((r) => r.human_steps.length).map((r) => ({
     walk: r.walk.id,
-    start: `design/prototype/index.html#${r.human_steps.map((st) => pageOf(then.get(st.id))).join(',')}`,
+    start: `${first}#${r.human_steps.map((st) => (product ? then.get(st.id) : pageOf(then.get(st.id)))).join(',')}`,
     steps: r.human_steps.map((st) => ({ task_step: st.id, do: [{ click: '[data-mark=MK-01]' }] })),
   })) };
+};
+const PRODUCT_MOVES = '<script>document.addEventListener("click", (e) => { const next = location.hash.slice(1).split(",").filter(Boolean); if (e.target.closest("button") && next.length) location.href = "request.html?state=" + next[0] + "#" + next.slice(1).join(","); });</script>';
+const leaveThings = (list, state) => {
+  const marks = leaveMarks().places[0].marks;
+  const more = marks.filter((m) => m.message && !['MK-05', 'MK-06'].includes(m.id) && m.in.includes(state)).map((m) => ({ ds: 'notice', variant: state === 'refused' ? 'refusal' : 'fault', mark: m.id, message: m.message, text: F.WORDING(m.message) }));
+  return [...list.slice(0, 2), ...more, ...list.slice(2)];
 };
 
 test('a product with screens: by phase 6 the orchestrator has clicked through every walk in the prototype, and the guide says what to click', { skip: findBrowser() ? false : 'no browser on this machine' }, () => {
@@ -535,6 +539,122 @@ test('a product with screens: by phase 6 the orchestrator has clicked through ev
 
 // ---------- a product begun before the guidebook ----------
 
+// A leave request product that was confirmed through its build before the guidebook existed.
+function builtBefore(ws, slug) {
+  ws.must('init', slug, '--name', 'Demo');
+  confirmSpec(ws, slug);
+  confirmDirection(ws, slug, 1);
+  confirmTasks(ws, slug);
+  ws.must('begin', slug, 'wireframes');
+  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>Leave request</title><main data-place="PL-01" data-task="TK-01"><h1>Leave request</h1></main>');
+  writeTexts(ws, slug);
+  ws.write(`${slug}/design/wireframes/marks.json`, leaveMarks());
+  ws.must('submit', slug, 'wireframes');
+  passAndConfirm(ws, slug, 'wireframes');
+  confirmVisual(ws, slug, 2);
+  ws.must('begin', slug, 'prototype');
+  ws.plain = true;
+  for (const [rel, content] of Object.entries(leavePrototype())) ws.write(`${slug}/${rel}`, content);
+  ws.write(`${slug}/design/usability-test.md`, '# Test\n');
+  ws.must('submit', slug, 'prototype');
+  passAndConfirm(ws, slug, 'prototype');
+  ws.must('begin', slug, 'architecture');
+  ws.write(`${slug}/architecture/architecture.md`, '# Architecture\n');
+  ws.write(`${slug}/architecture/data-model.md`, '# Data\n');
+  const spec = ws.read(`${slug}/spec.json`);
+  const ids = [];
+  for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
+  for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
+  for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
+  ids.push(RISK.id);
+  ws.write(`${slug}/architecture/build-plan.json`, { risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', test_report: { format: 'tap' }, run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', interface: F.PLAN_INTERFACE, slices: [{ id: 'SL-01', name: 'all', covers: ids, places: ['PL-01'], depends_on: [], done_when: 'done' }], not_in_code: [], release: RELEASE });
+  ws.must('submit', slug, 'architecture');
+  passAndConfirm(ws, slug, 'architecture');
+  ws.must('begin', slug, 'build');
+  const all = [...ids, ...ALL_COVERS.map((_, i) => msgId(i))];
+  ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
+  ws.project('app/main.js', all.map((id) => `// ${id}`).join('\n') + '\n');
+  ws.project('tests/main.test.js', all.map((id) => `// ${id}`).join('\n') + '\n');
+  for (const [rel, content] of Object.entries(F.productFiles({ head: PRODUCT_MOVES, change: leaveThings }))) ws.project(rel, content);
+  passSprints(ws, slug);
+  ws.must('submit', slug, 'build');
+  passAndConfirm(ws, slug, 'build');
+}
+
+test('a product confirmed through its build before the guidebook is caught up to click-by-click instructions on the product, and no phase is opened again', { skip: findBrowser() ? false : 'no browser on this machine' }, () => {
+  const ws = workspace();
+  const slug = 'demo';
+  builtBefore(ws, slug);
+  const before = ws.read(`${slug}/state.json`);
+  const confirmedAt = (state) => Object.fromEntries(Object.entries(state.stages).map(([id, st]) => [id, [st.status, st.confirmed && st.confirmed.at]]));
+  const spec = ws.read(`${slug}/spec.json`);
+  const [walks, tasks] = [X.leaveWalks(), X.leaveTasks()];
+  const places = leavePlaces(tasks);
+  const edit = (file) => denied(ws.guard('edit', { tool_input: { file_path: file } }));
+  const levels = () => JSON.parse(ws.must('guidebook', slug, '--json')).walks.map((w) => w.level);
+
+  ws.must('guidebook', slug, 'open', 'spec');
+  ws.write(`${slug}/walks.json`, walks);
+  for (const agent of ['spec-auditor', 'domain-guardian']) ws.write(`${slug}/reports/guidebook/${agent}.md`, VERDICT(agent));
+  assert.match(ws.must('guidebook', slug, 'add', 'spec'), /Next: guidebook demo open tasks/);
+  // One layer at a time, in the order of the phases.
+  assert.match(ws.run('guidebook', slug, 'open', 'wireframes').out, /The task steps come before this layer: guidebook demo open tasks/);
+  ws.must('guidebook', slug, 'open', 'tasks');
+  ws.write(`${slug}/design/tasks.json`, tasks);
+  assert.match(ws.run('guidebook', slug, 'open', 'wireframes').out, /The layer of "tasks" is open and not added yet/);
+  assert.match(ws.must('guidebook', slug, 'add', 'tasks'), /Next: guidebook demo open wireframes/);
+
+  // Phase 4: where each step happens, held to the marks the user confirmed.
+  assert.ok(edit(path.join(ws.root, slug, 'design/wireframes/guide.json')));
+  ws.must('guidebook', slug, 'open', 'wireframes');
+  assert.ok(!edit(path.join(ws.root, slug, 'design/wireframes/guide.json')));
+  assert.ok(edit(path.join(ws.root, slug, 'design/wireframes/marks.json')));
+  const off = clone(places);
+  off.steps[0].uses = ['MK-05'];
+  ws.write(`${slug}/design/wireframes/guide.json`, off);
+  assert.match(ws.run('guidebook', slug, 'add', 'wireframes').out, /The layer of "wireframes" does not hold \(where each task step happens\):[\s\S]*it uses MK-05, which does not show in PL-01 in the state "default"/);
+  ws.write(`${slug}/design/wireframes/guide.json`, places);
+  assert.match(ws.must('guidebook', slug, 'add', 'wireframes'), /Next: guidebook demo open prototype/);
+
+  // Phase 6: the orchestrator follows every walk through the prototype the user confirmed.
+  ws.must('guidebook', slug, 'open', 'prototype');
+  const route = leaveRoute(spec, walks, tasks, places);
+  const astray = clone(route);
+  astray.walks[0].start = 'design/prototype/index.html#refused';
+  ws.write(`${slug}/design/prototype/guide.json`, astray);
+  assert.match(ws.run('guidebook', slug, 'add', 'prototype').out, /The layer of "prototype" does not hold \(every walk followed in the prototype\):[\s\S]*WK-01, TK-01\.1/);
+  ws.write(`${slug}/design/prototype/guide.json`, route);
+  const proto = ws.must('guidebook', slug, 'add', 'prototype');
+  assert.match(proto, /The orchestrator followed every walk through the prototype itself/);
+  assert.match(proto, /Next: guidebook demo open build/);
+
+  // Phase 8: the route is the QA Engineer's, among its tests; nothing else of the product may change.
+  const productRoute = path.join(ws.dir, 'tests/spec-tests/guidebook.json');
+  assert.ok(edit(productRoute));
+  assert.match(ws.must('guidebook', slug, 'open', 'build'), /one new file: tests\/spec-tests\/guidebook\.json/);
+  assert.ok(!edit(productRoute));
+  assert.ok(edit(path.join(ws.dir, 'tests/spec-tests/spec.test.js')));
+  assert.ok(edit(path.join(ws.dir, 'app/main.js')));
+  ws.project('tests/spec-tests/guidebook.json', JSON.stringify(leaveRoute(spec, walks, tasks, places, { product: true }), null, 2));
+  const main = fs.readFileSync(path.join(ws.dir, 'app/main.js'), 'utf8');
+  ws.project('app/main.js', `${main}// a fix slipped in on the way\n`);
+  assert.match(ws.run('guidebook', slug, 'add', 'build').out, /Files of the product changed while the route was written/);
+  ws.project('app/main.js', main);
+  assert.match(ws.must('guidebook', slug, 'add', 'build'), /Every confirmed phase has its layer/);
+
+  // Every phase stands exactly as the user confirmed it, and the guide now goes down to the clicks on the product.
+  const after = ws.read(`${slug}/state.json`);
+  assert.deepEqual(confirmedAt(after), confirmedAt(before));
+  assert.equal(nextOf(ws, slug).action, 'begin');
+  assert.ok(levels().filter((l) => l === 'build').length === route.walks.length, levels().join(' '));
+  assert.ok(edit(productRoute));
+  const page = fs.readFileSync(path.join(ws.root, slug, 'guidebook/index.html'), 'utf8');
+  assert.match(page, /Click <strong>Ask for leave<\/strong>\./);
+  assert.match(page, / · on the product/);
+  // The next phase goes on as it would have.
+  ws.must('begin', slug, 'rollout');
+});
+
 const VERDICT = (agent) => `# The walks, read by ${agent}\n\n${'Each walk was read against the confirmed spec, step by step, and against the notes of the user. '.repeat(4)}\n\nVerdict: pass\n`;
 
 test('a product begun before the guidebook is asked nothing, and is caught up one confirmed phase at a time without reopening any', () => {
@@ -589,8 +709,43 @@ test('a product begun before the guidebook is asked nothing, and is caught up on
   assert.match(ws.must('guidebook', slug, 'open', 'tasks'), /one new file: demo\/design\/tasks\.json/);
   assert.match(ws.run('guidebook', slug, 'open', 'spec').out, /already there/);
   ws.write(`${slug}/design/tasks.json`, X.leaveTasks());
-  assert.match(ws.must('guidebook', slug, 'add', 'tasks'), /Every confirmed phase has its layer/);
+  const lastLayer = ws.must('guidebook', slug, 'add', 'tasks');
+  assert.match(lastLayer, /Every confirmed phase has its layer/);
+  assert.match(lastLayer, /To add it: guidebook demo open origins/);
   assert.ok(JSON.parse(ws.must('guidebook', slug, '--json')).walks.some((w) => w.level === 'tasks'));
+  // What is left: which statements of phase 1 the user said, and which the team proposed.
+  // Only the marks are added to the confirmed spec; code compares the rest with what was confirmed.
+  assert.ok(denied(write('spec.json')));
+  assert.match(ws.must('guidebook', slug, 'open', 'origins'), /One thing may be added to demo\/spec\.json/);
+  assert.ok(!denied(write('spec.json')));
+  assert.ok(denied(write('walks.json')));
+  const marked = X.leaveSpec();
+  const confirmed = ws.read(`${slug}/spec.json`);
+  // The marked example is the confirmed spec with its marks, and nothing else.
+  ws.write(`${slug}/spec.json`, { ...marked, solution: confirmed.solution });
+  ws.write(`${slug}/notes/01-intake.md`, X.notesOf(marked));
+  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /quotes the user with words that are in no message of theirs/);
+  ws.say(`How it goes today:\n${X.quotesOf(marked).join('\n')}`);
+  // A statement reworded on the way is not a mark.
+  const reworded = clone({ ...marked, solution: confirmed.solution });
+  reworded.rules[0].statement = `${reworded.rules[0].statement} Unless a supervisor says otherwise.`;
+  ws.write(`${slug}/spec.json`, reworded);
+  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /The spec differs from the one the user confirmed in more than its marks: R-01/);
+  // Nor is a quotation that is not in the notes.
+  const invented = clone({ ...marked, solution: confirmed.solution });
+  invented.rules.find((r) => r.from.note).from.words = 'nobody may take more than five days';
+  ws.write(`${slug}/spec.json`, invented);
+  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /is not in any quotation of notes\/01-intake\.md/);
+  ws.write(`${slug}/spec.json`, { ...marked, solution: confirmed.solution });
+  // Whether a quotation says what its statement says is read by the Domain Expert, not by who marked it.
+  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /Its report is missing: reports\/guidebook\/origins-domain-guardian\.md/);
+  ws.write(`${slug}/reports/guidebook/origins-domain-guardian.md`, VERDICT('domain-guardian'));
+  const origins = ws.must('guidebook', slug, 'add', 'origins');
+  assert.match(origins, /Every statement of phase 1 now says where it comes from: \d+ in the user's own words, \d+ proposed by the team\. No statement changed, and the phase stays confirmed/);
+  assert.deepEqual(['spec', 'design-direction', 'tasks'].map((id) => ws.read(`${slug}/state.json`).stages[id].status), ['confirmed', 'confirmed', 'confirmed']);
+  assert.ok(denied(write('spec.json')));
+  assert.match(fs.readFileSync(file('guidebook/index.html'), 'utf8'), /your words/);
+  assert.match(ws.run('guidebook', slug, 'open', 'origins').out, /already says where each statement comes from/);
   // The phase that comes next adds its own layer when it is handed in.
   ws.must('begin', slug, 'wireframes');
   ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');

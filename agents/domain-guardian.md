@@ -109,3 +109,5 @@ From phase 1 on, the product has walks (`walks.json`; `${CLAUDE_PLUGIN_ROOT}/ski
 - At every later phase: does the layer that phase added (the task steps, where each step happens, the route) still tell the same story as the walk, or did the story change on the way without the spec changing?
 
 When your task message says the guidebook is being caught up, you read `walks.json` against the notes and the confirmed spec on the first point only, and save `reports/guidebook/domain-guardian.md` with your findings and one line `Verdict: pass` or `Verdict: fail`.
+
+When your task message says the statements of a confirmed spec were marked with where they come from (`guidebook <slug> open origins`), read every item of `spec.json` that is marked as the user's words: does the quotation under `"from"` really say what the statement says, all of it? A statement that goes further than its quotation is the team's proposal, and a fail. Save `reports/guidebook/origins-domain-guardian.md` with each such item by its id and one line `Verdict: pass` or `Verdict: fail`.
