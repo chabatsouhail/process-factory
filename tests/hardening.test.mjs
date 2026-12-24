@@ -222,6 +222,8 @@ test('a domain question raised in a report stays open until the user answers', (
   assert.match(r.out, /must quote the user's own message/);
   ws.say('The director approves then. And yes, confirmed.');
   assert.match(ws.must('answer', 'demo', 'DQ-01', '--by', 'Tester', '--words', 'The director approves then.'), /No domain question is open/);
+  // Their words stand in the notes as they typed them, copied by the orchestrator.
+  assert.match(fs.readFileSync(path.join(ws.root, 'demo/notes/answers.md'), 'utf8'), /## DQ-01, asked by [^\n]*\n\nMessage \d+, [^\n]*\n\n> The director approves then\.\n/);
   assert.match(ws.must('questions', 'demo'), /DQ-01 answered by Tester: "The director approves then\."/);
   assert.equal(nextOf(ws, 'demo').action, 'confirm');
   assert.ok(ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'yes, confirmed').ok);
@@ -233,7 +235,30 @@ test('a domain question raised in a report stays open until the user answers', (
   ws.write('demo/reports/design-direction/design-lead-r1.md', '# Design direction, round 1\n\n## Domain questions\nShould long lists page or scroll?\n\n## For the user\nNothing.\n\n' + NOTHING_ELSE);
   assert.match(ws.must('submit', 'demo', 'design-direction'), /kept as DQ-02/);
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'design-direction', a);
-  ws.must('answer', 'demo', 'DQ-02', '--settled', 'a layout choice inside the design lead\'s craft');
+  // Whoever proposes that does not decide it: the Domain Expert does, in a report of its own.
+  const settle = (id, why) => ws.run('answer', 'demo', id, '--settled', why);
+  assert.match(settle('DQ-02', 'craft').out, /REFUSED[^]*needs its reason/);
+  const craft = 'a layout choice inside the design lead\'s craft';
+  assert.match(settle('DQ-02', craft).out, /DQ-02 stays open until the Domain Expert agrees\.[^]*reports\/questions\/DQ-02-r1\.md/);
+  assert.equal(nextOf(ws, 'demo').action, 'question-check');
+  assert.match(ws.run('confirm', 'demo', 'design-direction', '--by', 'Tester', '--words', 'yes, confirmed').out, /REFUSED/);
+  assert.match(ws.run('answer', 'demo', 'DQ-02', '--checked').out, /REFUSED[^]*is not there/);
+  const judged = (verdict, by = 'domain-guardian', n = 1) => ws.write(`demo/reports/questions/DQ-02-r${n}.md`, `# Question DQ-02 by ${by}, round ${n}\n\nVerdict: ${verdict}\n\n${'The spec says nothing about lists that depends on the process, and no fact of the trade stands behind it. '.repeat(3)}\n`);
+  judged('agree', 'design-lead');
+  assert.match(ws.run('answer', 'demo', 'DQ-02', '--checked').out, /does not open with "# Question DQ-02 by domain-guardian, round 1"/);
+  judged('disagree');
+  assert.match(ws.must('answer', 'demo', 'DQ-02', '--checked'), /does not agree: DQ-02 needs the user\. It stays open/);
+  assert.equal(nextOf(ws, 'demo').action, 'questions');
+  assert.match(settle('DQ-02', craft).out, /has judged DQ-02 already and says it needs the user/, 'it is not proposed again until it passes');
+  // The same way, a question it agrees on.
+  const state = path.join(ws.root, 'demo/state.json');
+  const s = JSON.parse(fs.readFileSync(state, 'utf8'));
+  delete s.questions[1].for_user;
+  fs.writeFileSync(state, JSON.stringify(s));
+  ws.fromElsewhere();
+  ws.must('answer', 'demo', 'DQ-02', '--settled', craft);
+  judged('agree');
+  assert.match(ws.must('answer', 'demo', 'DQ-02', '--checked'), /DQ-02 is closed/);
   assert.match(nextOf(ws, 'demo').instruction, /closed without asking them, and why: DQ-02 \(a layout choice/);
 });
 
@@ -544,4 +569,30 @@ test('in a cloud session: started above the repository, on a new machine, with t
   r = confirm('Yes, the spec is confirmed.');
   assert.ok(r.ok, r.out);
   assert.match(r.out, /Pushed to origin, branch work\./);
+});
+
+test('the user\'s words are copied by the orchestrator, as they typed them', async () => {
+  const { asTyped } = await import('../scripts/lib.mjs');
+  assert.equal(asTyped('Oui, c’est « ça » !\nParfait.', 'oui c est ça'), 'Oui, c’est « ça');
+  assert.equal(asTyped('No. Yes, CONFIRMED!! Thanks', 'yes confirmed'), 'Yes, CONFIRMED!!');
+  assert.equal(asTyped('nothing of the kind', 'yes'), null);
+  const ws = workspace();
+  ws.must('init', 'demo', '--name', 'Demo');
+  ws.write('demo/spec.json', JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8')));
+  ws.say('We lose track of the days.\n\nIt costs "$40" a week, and it\'s   always `me` who pays.');
+  const n = JSON.parse(ws.must('messages', '--json')).slice(-1)[0].message;
+  ws.must('quote', 'demo', '--message', String(n), '--to', 'notes/01-intake.md', '--title', 'First call');
+  assert.match(fs.readFileSync(path.join(ws.root, 'demo/notes/01-intake.md'), 'utf8'), /## First call\n\nMessage \d+, [^\n]*\n\n> We lose track of the days\.\n>\n> It costs "\$40" a week, and it's {3}always `me` who pays\.\n$/);
+  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'notes/../../x.md').out, /is not a note/);
+  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'goal', '--only', 'it saves a day').out, /does not hold/);
+  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'goal').out, /The spec is written while its phase is being worked on/);
+  ws.must('begin', 'demo', 'spec');
+  ws.must('quote', 'demo', '--message', String(n), '--to', 'goal', '--only', 'we lose track of the DAYS');
+  assert.equal(ws.read('demo/spec.json').goal.confirmed_words, 'We lose track of the days.');
+  // A decision quoted with small changes is recorded as they wrote it.
+  ws.say('Yes: the   Goal is right.');
+  const r = ws.run('quote', 'demo', '--message', String(n + 1), '--to', 'AS-02', '--only', 'yes the goal is right');
+  assert.ok(r.ok, r.out);
+  const a = ws.read('demo/spec.json').assumptions.find((x) => x.id === 'AS-02');
+  assert.deepEqual([a.confirmed, a.confirmed_words], [true, 'Yes: the Goal is right.']);
 });

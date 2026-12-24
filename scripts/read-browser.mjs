@@ -5,8 +5,8 @@
 // It speaks to the browser through its own debugging channel. No dependencies
 // beyond Node itself (22 or later, which brings WebSocket).
 //
-// Input:  { chrome, cwd, start, base, wait, openers: [{ place, state, url, steps }], model }
-// Output: { ok, error, places: [{ place, state, opened, error, findings: [{ rule, text }] }] }
+// Input:  { chrome, cwd, start, base, wait, openers: [{ place, state, url, steps, on }], sizes: [{ width, height, kind, touch }], model }
+// Output: { ok, error, places: [{ place, state, size, opened, error, findings: [{ rule, text }] }] }
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -154,6 +154,28 @@ function inspect(model, want) {
     }
     if (style(el).backgroundImage !== 'none' && !covered.has('background-image') && !covered.has('background')) say('values', `${name(el)}: it has a background picture (${style(el).backgroundImage.slice(0, 80)}), which no token of the design system gives it.`);
   }
+  // At this size nobody has to move the page sideways, and nothing stands
+  // outside the window or is cut off.
+  const wide = document.documentElement.clientWidth;
+  if (want.touch && wide > want.width + 1) say('size', `the page is laid out ${wide} px wide and then shrunk, so everything on it is tiny. It says how wide it is to be laid out: <meta name="viewport" content="width=device-width, initial-scale=1">.`);
+  else {
+    const scrolls = (el, how) => /(auto|scroll)/.test(style(el)[how]);
+    const inScroller = (el) => { for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) if (scrolls(p, 'overflowX') && p.scrollWidth > p.clientWidth) return true; return false; };
+    const over = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - wide;
+    const outside = all.filter((el) => el !== document.body && !(el.closest('svg') && el.tagName.toLowerCase() !== 'svg') && !inScroller(el)).filter((el) => { const r = el.getBoundingClientRect(); const x = window.scrollX; return r.right + x > wide + 1 || r.left + x < -1; });
+    // The innermost ones say where it comes from.
+    const inner = outside.filter((el) => !outside.some((o) => o !== el && el.contains(o)));
+    if (over > 1) say('size', `the page is ${over} px wider than the window, so a person has to move it sideways to read it.${inner.length ? ` What sticks out: ${inner.slice(0, 3).map(name).join(', ')}.` : ''}`);
+    else for (const el of inner.slice(0, 5)) if (el.closest('[data-ds],[data-mark]')) say('size', `${name(el)} stands partly or wholly outside the window, and the page does not move to it.`);
+    for (const el of all) {
+      if (el === document.body || !el.closest('[data-ds]') || el.matches(REPLACED.replace('button,', ''))) continue;
+      const cs = style(el);
+      if (!(el.textContent || '').trim() || el.clientWidth < 1 || cs.position === 'absolute' && el.clientWidth <= 1) continue;
+      const cutX = /(hidden|clip)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1 && cs.textOverflow !== 'ellipsis';
+      const cutY = /(hidden|clip)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1 && (!cs.webkitLineClamp || cs.webkitLineClamp === 'none');
+      if (cutX || cutY) say('size', `${name(el)} is cut off: what it holds is ${cutX ? `${el.scrollWidth} px wide and it shows ${el.clientWidth}` : `${el.scrollHeight} px high and it shows ${el.clientHeight}`}.`);
+    }
+  }
   // Each mark of this place and state shows as the component the choosing rules computed.
   const here = model.choices.filter((c) => c.place === want.place && c.states.includes(want.state));
   for (const c of here) {
@@ -268,8 +290,8 @@ function address(url) {
   return pathToFileURL(path.resolve(input.cwd, m[1])).href + m[2];
 }
 
-async function openOne(cdp, opener, assets) {
-  const out = { place: opener.place, state: opener.state, opened: false, findings: [] };
+async function openOne(cdp, opener, assets, size, first) {
+  const out = { place: opener.place, state: opener.state, size: `${size.width}x${size.height}`, opened: false, findings: [] };
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   try {
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -283,13 +305,16 @@ async function openOne(cdp, opener, assets) {
     await send('Runtime.enable');
     await send('DOM.enable');
     await send('CSS.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, screenWidth: size.width, screenHeight: size.height, deviceScaleFactor: 1, mobile: size.touch });
+    if (size.touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
     const loaded = cdp.once('Page.loadEventFired', sessionId, LOAD_MS);
     const nav = await send('Page.navigate', { url: address(opener.url) });
     if (nav.errorText) throw new Error(`${address(opener.url)} does not open (${nav.errorText}).`);
     await loaded.catch(() => { throw new Error(`${address(opener.url)} did not finish loading in ${LOAD_MS / 1000} seconds.`); });
     await sleep(150);
-    for (const step of Array.isArray(opener.steps) ? opener.steps : []) {
+    // A place may be reached another way on a small screen: "on" holds the steps for that kind of device.
+    const own = opener.on && Array.isArray(opener.on[size.kind]) ? opener.on[size.kind] : null;
+    for (const step of own || (Array.isArray(opener.steps) ? opener.steps : [])) {
       const sel = JSON.stringify(String(step.click || step.fill || step.for || ''));
       if (step.click) { if (!await evaluate(`(() => { const el = document.querySelector(${sel}); if (!el) return false; el.click(); return true; })()`)) throw new Error(`The step "click ${step.click}" finds nothing to click.`); } else if (step.fill) { if (!await evaluate(`(() => { const el = document.querySelector(${sel}); if (!el) return false; el.focus(); el.value = ${JSON.stringify(String(step.value ?? ''))}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`)) throw new Error(`The step "fill ${step.fill}" finds nothing to fill.`); } else if (step.for) {
         const until = Date.now() + 10000;
@@ -299,7 +324,7 @@ async function openOne(cdp, opener, assets) {
       await sleep(60);
     }
     const model = JSON.stringify(input.model);
-    const read = await evaluate(`(${inspect.toString()})(${model}, ${JSON.stringify({ place: opener.place, state: opener.state })})`);
+    const read = await evaluate(`(${inspect.toString()})(${model}, ${JSON.stringify({ place: opener.place, state: opener.state, width: size.width, touch: size.touch })})`);
     out.findings.push(...read.findings);
     out.opened = !read.findings.some((f) => f.rule === 'opens');
     if (!out.opened) { out.error = read.findings.find((f) => f.rule === 'opens').text; return out; }
@@ -318,15 +343,15 @@ async function openOne(cdp, opener, assets) {
         if (!digest || !assets.has(digest)) out.findings.push({ rule: 'values', text: `${img.name}: the picture it shows is no file of the design system (${input.model.assets_dir}/). A logo or a picture comes from there, or is data the person supplied, named as an exception.` });
       }
     }
-    // The states the pointer and the keyboard bring about.
-    if (read.pseudo.length) {
+    // The states the pointer and the keyboard bring about: the same at every size, so read once.
+    if (first && read.pseudo.length) {
       const { root } = await send('DOM.getDocument', { depth: 0 });
       for (const p of read.pseudo.slice(0, 40)) {
         const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-atelier-n="${p.n}"]` });
         if (!nodeId) continue;
         for (const state of p.states) {
           await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [state === 'focus' ? 'focus-visible' : state, ...(state === 'focus' ? ['focus'] : [])] });
-          out.findings.push(...await evaluate(`(${inspectForced.toString()})(${model}, ${p.n}, ${JSON.stringify(p.id)}, ${JSON.stringify(p.variant)}, ${JSON.stringify(state)})`));
+          out.findings.push(...(await evaluate(`(${inspectForced.toString()})(${model}, ${p.n}, ${JSON.stringify(p.id)}, ${JSON.stringify(p.variant)}, ${JSON.stringify(state)})`)).map((f) => ({ ...f, once: true })));
           await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
         }
       }
@@ -350,7 +375,7 @@ async function main() {
     await waitForBase(product);
     const cdp = await connect(await browser.ready);
     const places = [];
-    for (const opener of input.openers) places.push(await openOne(cdp, opener, assets));
+    for (const opener of input.openers) for (const size of input.sizes) places.push(await openOne(cdp, opener, assets, size, size === input.sizes[0]));
     cdp.close();
     return { ok: true, places };
   } finally {

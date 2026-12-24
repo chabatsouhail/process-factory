@@ -225,16 +225,21 @@ workshop/
     reports/<stage>/         maker notes and audit reports, one file per agent per round
     reports/build/sprints/<slice>/   the same for each sprint of the build
     reports/<stage>/steps/   the Design QA Analyst's check of each step of the design system
-    reports/**/checks-r<n>.json, run-r<n>.json, reports/build/read.json, run-proof.json
+    reports/questions/       the Domain Expert's judgement of each question proposed to be closed
+                             without the user
+    reports/**/checks-r<n>.json, run-r<n>.json, reports/build/read.json, run-proof.json,
+    breaks-proof.json        (each rule broken on purpose, and the tests that then failed):
                              what the orchestrator checked and ran itself. Nobody edits them.
     reports/build/screens/   screenshots of the running product, when the UX Researcher took them
     review/<stage>/index.html   the review page of each phase, for the user. Written by the
                              orchestrator from the files above. Nobody edits it.
     locks/                   the orchestrator's copy of every confirmed stage. Hands off.
+    costs.jsonl              what the work cost and which checks found something, counted by the
+                             orchestrator (`costs <slug>`). Hands off.
     state.json               the orchestrator's own record. Hands off.
 ```
 
-The code itself lives in the project, outside `workshop/`, in the folders the build plan names.
+The code itself lives in the project, outside `workshop/`, in the folders the build plan names. So does `breaks.json`, at the top of a test folder: how each rule is broken on purpose, written by the Software Engineer.
 
 ## What the user sees: the review page
 

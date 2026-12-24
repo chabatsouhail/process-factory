@@ -67,7 +67,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | platform | Where the product runs, in plain words. Required. Follows from where and on what each actor uses it. Not picked from a list. |
 | platform_reason | Why, in terms of the actors' work context |
 | interface | Required. In plain words: does anyone or anything interact with the product, who or what, and how do they give it something and get something back. An interface is any point where someone, or something, exchanges with the product; it does not have to be a screen. The design phases follow this answer. |
-| devices | What the actors really have to use it with |
+| devices | What the actors really have to use it with, one entry per device: `{ "name": "<whose, and what it is>", "kind": "phone", "size": "390x844" }`. `kind` is `phone`, `tablet`, `computer`, `other`, or `none` for a thing no page is shown on. `size` (width x height, as a page sees it) is given when it is known, and always for `other`; without it the usual small and large sizes of that kind stand in. Every screen is opened and checked at these sizes. |
 | stack | What it is built with, when the user or the profile fixed it, or "open" for the Solution Architect to propose |
 | hosting | Where it runs, when fixed, or "open" |
 | ui_language | Language or languages of the interface |

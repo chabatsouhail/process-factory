@@ -147,6 +147,8 @@ test('the architecture names what could harm the user or their data in this prod
   assert.ok(trace.must_prove.includes('RK-01'));
   assert.deepEqual(trace.gaps.build.risks_not_in_code, ['RK-01']);
   assert.deepEqual(trace.gaps.build.risks_not_in_tests, ['RK-01']);
+  assert.throws(() => sprintHandIn(ws, 'demo'), /No entry says how to break RK-01/);
+  writeBuild(ws, 'demo', ids);
   sprintHandIn(ws, 'demo');
   writeProof(ws, 'demo', mustProve(ws, 'demo').filter((id) => id !== 'RK-01'));
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /RK-01/);

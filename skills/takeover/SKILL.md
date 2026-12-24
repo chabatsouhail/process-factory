@@ -43,7 +43,7 @@ The user picks how much is theirs alone. The names are fixed.
 
 ## Starting one [complete]
 
-1. **Run `sync`**, as in every session, and `takeover status`. If a takeover already runs, say so and carry on with it.
+1. **Run `sync`**, as in every session, and `takeover status`. If a takeover already runs, say so and carry on with it. Otherwise it also lists the keys it finds within reach of this session that can pay, publish or manage a host, by name and place and never with their value. **When it lists any, tell the user before you ask your question**: which keys, that the workshop refuses the commands it recognises and cannot recognise every one, and that the sure protection is to take those keys out of the project and this session before they leave. Add the connectors of this session that can pay, publish or delete: the orchestrator cannot see those, and you can. The list is what it knows how to recognise `[starting points]`, so finding none is not proof that there is none, and you say that too.
 2. **Read what they wrote with the command.** Words after `/atelier:takeover` are custom instructions for this takeover only. They can do these things, and nothing else:
    - **allow opening accounts or spending money**, by naming it. Only what they name is allowed, for this takeover only;
    - **hold back** an export, putting the product online, or changes to data and files git holds no copy of ("don't put it online before I'm back");

@@ -12,7 +12,7 @@ import {
   DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, VISUAL_STAGE, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_PARTS, PART_NAMES, partOfStage,
   MESSAGE_TEXTS, PROTOTYPE_TOKENS, designSystemDir, versionDir, partDir, partDigest, digestPaths,
   publishedVersions, latestVersion, readSystemIndex, readManifest, readPartLock, comparePart, compareSystems, partPinHolds,
-  LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords,
+  LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords, asTyped,
   SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
   IMPORT_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
@@ -22,6 +22,8 @@ import {
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds, refusingRules, extensionOwners, withRequired, reachOf, takeoverMark, takeoverMarks, TAKEOVER_KINDS } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
+import { COSTS_FILE, note as noteCost, readCosts, sumCosts } from './costs.mjs';
+import { compareWithSaved, takeSaved, signedHere } from './origin.mjs';
 import { startList, saveAsLeft, touchedSince } from './unsaved.mjs';
 import { renderReview, renderReviewIndex, renderAway } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
@@ -29,7 +31,10 @@ import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretV
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as D from './design.mjs';
-import { testResults, provenBy, checkerTestTexts, packModel, sourceCheck, readOpeners, runningCheck } from './checks.mjs';
+import { keysInReach, reachLines } from './reach.mjs';
+import { screenSizes, sizeLabel } from './screens.mjs';
+import { BREAKS_FILE, BREAKS_HELP, readBreaks, checkBreaks, breakKey, breakEach, snapshot } from './breaks.mjs';
+import { testResults, provenBy, checkerTestTexts, packModel, sourceCheck, readOpeners, runningCheck, namesId, browserProblem } from './checks.mjs';
 import {
   EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, editionFile, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, productFiles, secretLines, targetProblem, deliver, RUN_MARKER, RUN_MARKERS, EXPORT_MARKER, EXPORT_MARKERS,
 } from './editions.mjs';
@@ -92,7 +97,7 @@ function context(opt, slug, { mustExist = true } = {}) {
   if (!slug) return { rootDir };
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse(`"${slug}" is not a valid solution name. Use lowercase letters, digits and hyphens.`);
   const solutionDir = path.join(rootDir, slug);
-  const state = loadState(solutionDir);
+  const state = openState(rootDir, solutionDir);
   if (!state && mustExist) refuse(`No solution "${slug}" in ${rootDir}. Known: ${solutions(rootDir).join(', ') || 'none'}.`);
   // A solution from before confirmations were checked against the user's
   // messages keeps the confirmations it already holds.
@@ -120,10 +125,26 @@ function wordsByNumber(rootDir, opt) {
   opt.message_turn = n;
 }
 
+// A solution's state. A machine that never wrote it compares it first with the
+// last one saved on the server; after that its own signature vouches for it.
+let recordNotice = '';
+class NotTheSaved extends Tampered {}
+function openState(rootDir, solutionDir) {
+  if (exists(path.join(solutionDir, 'state.json')) && !signedHere(solutionDir)) {
+    const c = compareWithSaved(rootDir, solutionDir);
+    const slug = path.basename(solutionDir);
+    if (!c.ok) throw new NotTheSaved(c.kind === 'behind'
+      ? `The progress record of ${slug} on this machine is an earlier one than the last saved (${c.where}).${c.unreached || ''} Nothing goes on from it. ${c.can_sync ? 'Run: sync' : `This is not only a copy that is behind: the record alone was put back to an earlier state. Tell the user. To take the saved one: restore ${slug} state`}`
+      : `The progress record of ${slug} on this machine is not the one last saved (${c.where}), and this machine did not write it: something other than the orchestrator changed it, or it was never saved.${c.unreached || ''} Nothing goes on from a record nobody can vouch for. Tell the user. To take the saved one: restore ${slug} state. If the user says the one here is right: accept-state ${slug} --by <name> --words "<their reply>". The other solutions are not affected.`);
+    if (c.note) recordNotice = recordNotice ? `${recordNotice}\n${c.note}` : c.note;
+  }
+  return loadState(solutionDir);
+}
+
 // A solution's state, or null when its file is damaged: one damaged solution
 // does not stop the others.
 function tryState(dir) {
-  try { return loadState(dir); } catch (e) { if (e instanceof Damaged) return null; throw e; }
+  try { return openState(path.dirname(dir), dir); } catch (e) { if (e instanceof Damaged) return null; throw e; }
 }
 
 const wordsKey = (words) => sha256(plainWords(words));
@@ -166,6 +187,12 @@ function solutions(rootDir) {
 function log(state, event, stage, detail) {
   state.history.push({ at: now(), event, stage, detail: detail || '' });
 }
+
+// What the work cost, for the record alone: an agent's run that was handed
+// in, and a check code made with how many things it found.
+const ranAgent = (ctx, phase, agent, as, more = {}) => noteCost(ctx.solutionDir, { phase, agent, as, ...more });
+const ranCheck = (ctx, phase, check, found, more = {}) => noteCost(ctx.solutionDir, { phase, check, found: Number(found) || 0, ...more });
+const counted = (verdict, counts) => ({ sent_back: verdict !== 'pass', blocking: counts.blocking, major: counts.major, minor: counts.minor });
 
 function loadSpec(solutionDir) {
   const file = path.join(solutionDir, 'spec.json');
@@ -421,7 +448,7 @@ function notesProblems(ctx) {
   }
   return problems;
 }
-const notesHelp = (rootDir) => `In notes/, a quotation (lines that start with ">") is the user's own words, copied from their message without a change; ${path.basename(rootDir)}/${WORDS_DIRNAME}/ holds every message word for word, with its number. What is not their own words (what a file they handed over says, a summary of a call) is written as plain text that names where it comes from.`;
+const notesHelp = (rootDir) => `In notes/, a quotation (lines that start with ">") is the user's own words, copied from their message without a change: the orchestrator copies it with quote <slug> --message <n> --to notes/<file>.md, so nobody types it again. ${path.basename(rootDir)}/${WORDS_DIRNAME}/ holds every message word for word, with its number. What is not their own words (what a file they handed over says, a summary of a call) is written as plain text that names where it comes from.`;
 
 // ---------- domain questions ----------
 // Makers and auditors raise questions only the user can answer, in their
@@ -454,7 +481,53 @@ const openQuestions = (state) => (state.questions || []).filter((q) => q.status 
 function questionsNote(ctx) {
   const open = openQuestions(ctx.state);
   if (!open.length) return '';
-  return `\nOpen domain questions (no stage can be confirmed while one is open). Put each to the user in plain words, end your turn, then record their reply with: answer ${ctx.slug} <id> --by <name> --words "<their reply, word for word>"\n${open.map((q) => `  ${q.id} from ${q.from} at ${q.stage} (${q.report}): ${q.text.slice(0, 240)}${q.text.length > 240 ? '…' : ''}`).join('\n')}`;
+  const proposed = open.filter((q) => q.proposal);
+  const ask = open.filter((q) => !q.proposal);
+  const waits = proposed.length ? `\nQuestions the ${roleTitle(QUESTION_CHECKER)} judges before they close:\n${proposed.map((q) => `  ${proposalLine(q).replace('<slug>', ctx.slug)}`).join('\n')}` : '';
+  if (!ask.length) return waits;
+  return `${waits}\nOpen domain questions (no stage can be confirmed while one is open). Put each to the user in plain words, end your turn, then record their reply with: answer ${ctx.slug} <id> --by <name> --words "<their reply, word for word>"\n${ask.map((q) => `  ${q.id}${q.for_user ? ` (the ${roleTitle(QUESTION_CHECKER)} says it needs the user: ${q.for_user.report})` : ''} from ${q.from} at ${q.stage} (${q.report}): ${q.text.slice(0, 240)}${q.text.length > 240 ? '…' : ''}`).join('\n')}`;
+}
+
+// A question closed without the user: the Product Manager proposes it, and a
+// fresh Domain Expert, who did not propose it, agrees or does not.
+const QUESTION_CHECKER = 'domain-guardian';
+const questionReport = (q) => `reports/questions/${q.id}-r${q.proposal.n}.md`;
+const proposalLine = (q) => `${q.id}: the ${LEAD_ROLE} proposes to close it without the user, because ${q.proposal.why.replace(/[.\s]+$/, '')}. Dispatch a fresh ${who(QUESTION_CHECKER)} with the question, that reason and the report that raised it (${q.report}). It writes ${questionReport(q)}: first line "# Question ${q.id} by ${QUESTION_CHECKER}, round ${q.proposal.n}", then "Verdict: agree" or "Verdict: disagree", then why, from the spec and the user's own words. Then: answer <slug> ${q.id} --checked`;
+function checkSettled(ctx, q) {
+  if (!q.proposal) refuse(`Nothing was proposed for ${q.id}. A question that needs nothing from the user is closed in two steps: answer ${ctx.slug} ${q.id} --settled "<why>", then the ${roleTitle(QUESTION_CHECKER)} agrees.`);
+  const rel = questionReport(q);
+  const file = path.join(ctx.solutionDir, rel);
+  if (!exists(file) || fs.statSync(file).size < MIN_REPORT_BYTES) refuse(`${rel} is not there, or too short to be a judgement. ${proposalLine(q).replace('<slug>', ctx.slug)}`);
+  const text = fs.readFileSync(file, 'utf8');
+  const heading = (text.split(/\r?\n/).find((l) => /^#\s/.test(l)) || '');
+  if (!namesId(q.id, heading) || !new RegExp(`\\bby\\s+(?:atelier:)?${QUESTION_CHECKER}\\b`, 'i').test(heading) || !new RegExp(`\\bround\\s+${q.proposal.n}\\b`, 'i').test(heading)) refuse(`${rel} does not open with "# Question ${q.id} by ${QUESTION_CHECKER}, round ${q.proposal.n}". Only the ${roleTitle(QUESTION_CHECKER)}'s own report on this proposal counts.`);
+  const verdicts = [...text.matchAll(/^[ \t]*(?:\*\*)?Verdict:(?:\*\*)?[ \t]*(agree|disagree)\b/gmi)].map((m) => m[1].toLowerCase());
+  if (verdicts.length !== 1) refuse(`${rel} holds ${verdicts.length ? 'more than one verdict' : 'no line "Verdict: agree" or "Verdict: disagree"'}. The ${roleTitle(QUESTION_CHECKER)} corrects its report. Nobody else edits it.`);
+  keepReport(ctx, rel);
+  ranAgent(ctx, q.stage, QUESTION_CHECKER, 'checker', { where: q.id, ...counted(verdicts[0] === 'agree' ? 'pass' : 'fail', { blocking: 0, major: 0, minor: 0 }) });
+  if (verdicts[0] === 'agree') {
+    Object.assign(q, { status: 'settled', reason: q.proposal.why, checked: { by: QUESTION_CHECKER, report: rel, at: now() }, closed_at: now() });
+    delete q.proposal;
+    log(ctx.state, 'question-settled', q.stage, `${q.id}: ${q.reason} (${QUESTION_CHECKER} agrees, ${rel})`);
+    return true;
+  }
+  q.for_user = { report: rel, at: now(), proposed: q.proposal.why };
+  delete q.proposal;
+  log(ctx.state, 'question-kept', q.stage, `${q.id}: ${QUESTION_CHECKER} does not agree that it needs nothing from the user (${rel})`);
+  return false;
+}
+
+// The user's words, put into a file by the orchestrator and not typed again.
+const quoted = (text) => String(text).trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join('\n');
+function writeNote(ctx, rel, heading, message, only = null) {
+  const file = path.resolve(ctx.solutionDir, 'notes', rel.replace(/^notes\//, ''));
+  if (!isInside(path.join(ctx.solutionDir, 'notes'), file) || !/\.md$/i.test(file)) refuse(`"${rel}" is not a note. The user's words go into a .md file in the solution's notes/ folder.`);
+  const words = only === null ? message.text.trim() : only;
+  const before = exists(file) ? `${fs.readFileSync(file, 'utf8').trimEnd()}\n\n` : `# ${path.basename(file, '.md')}\n\n`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, `${before}## ${heading}\n\nMessage ${message.turn}, ${String(message.at).slice(0, 16).replace('T', ' ')} UTC\n\n${quoted(words)}\n`);
+  if (Array.isArray(ctx.state.accepted_notes)) ctx.state.accepted_notes.push(noteKey(words));
+  return path.relative(ctx.solutionDir, file).split(path.sep).join('/');
 }
 
 // ---------- sprints ----------
@@ -527,10 +600,16 @@ function sprintSubmit(ctx) {
   if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`${sprintLabel(board, row)} cannot be handed in without the ${roleTitle('builder')}'s sprint report, ${report}. Its "For the user" section says what works now and how to try it: the user's note after the sprint is made from it.`);
   const lackingElse = whatElseProblem(fs.readFileSync(reportFile, 'utf8'));
   if (lackingElse) refuse(`Report ${report} is not complete: ${lackingElse}`);
+  // How each rule of the slice is broken on purpose is written before its tests are.
+  const how = checkBreaks(path.dirname(ctx.rootDir), loadBuildPlan(ctx.solutionDir) || {}, sliceDuties(ctx, row).mustProve);
+  ranCheck(ctx, 'build', 'how each rule is broken is written down', how.problems.length, { where: row.id });
+  if (how.problems.length) refuse(`${sprintLabel(board, row)} cannot be handed in: the ${roleTitle('builder')} says how each rule of the slice is broken on purpose, so that the orchestrator can check that its test then fails.\n${listed(how.problems)}\n${BREAKS_HELP}`);
   // The interface code is read last: it is what the checkers would otherwise be sent to find.
   const source = conformSource(ctx, 'build', placesUpTo(ctx, row));
+  if (source.applies) ranCheck(ctx, 'build', 'interface code against the design system', source.problems.length, { where: row.id });
   if (source.problems.length) refuse(`${sprintLabel(board, row)} cannot be handed in: the interface code does not follow the design system.\n${listed(source.problems)}\nA value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around.`);
   Object.assign(rec, { status: 'checking', round, digest, submitted_at: now(), checks: [] });
+  ranAgent(ctx, 'build', 'builder', 'maker', { where: row.id, round });
   log(ctx.state, 'sprint-submitted', 'build', `${row.id}, round ${round}`);
   const asked = registerQuestions(ctx, 'build', 'builder', report, fs.readFileSync(reportFile, 'utf8'));
   saveState(ctx.solutionDir, ctx.state);
@@ -567,7 +646,7 @@ function sprintCheck(ctx, opt) {
   if (currentDigest(ctx.rootDir, ctx.solutionDir, 'build') !== rec.digest) refuse(`The code changed after ${sprintLabel(board, row)} was handed in. Run: sprint ${ctx.slug} submit again, and both checkers check what is there now.`);
   // The Senior Software Engineer reviews the QA Engineer's tests too, so it comes second.
   if (agent === 'code-reviewer' && !rec.checks.some((c) => c.agent === 'tester')) refuse(`The ${roleTitle('code-reviewer')} checks a sprint after the ${roleTitle('tester')}: it reviews the code and the tests the ${roleTitle('tester')} wrote, with the result of the orchestrator's own run of them (${sprintDir(row.id)}/run-r${rec.round}.json). Record the ${roleTitle('tester')}'s check first.`);
-  if (agent === 'code-reviewer') { const lack = testsReviewProblem(text); if (lack) refuse(`Report ${opt.report} is not complete: ${lack} The checker (${agent}) completes its report. Nobody else edits it.`); }
+  if (agent === 'code-reviewer') { const lack = testsReviewProblem(text, sprintLeft(ctx, row, rec)); if (lack) refuse(`Report ${opt.report} is not complete: ${lack} The checker (${agent}) completes its report. Nobody else edits it.`); }
   const prior = rec.checks.find((c) => c.agent === agent);
   if (prior) refuse(`${agent} already reported on this round of the sprint: ${prior.verdict}, in ${prior.report}. The first verdict of a round stands. A fail is answered by a fix and a new round, never by a second report.`);
   const counts = read.counts;
@@ -581,11 +660,17 @@ function sprintCheck(ctx, opt) {
   if (verdict === 'pass') {
     if (counts.blocking || counts.major) refuse(`A pass with ${counts.blocking} blocking and ${counts.major} major finding(s) is not a pass. The verdict is fail, or upstream if an earlier stage must change.`);
     const duties = sliceDuties(ctx, row);
+    ranCheck(ctx, 'build', 'ids of the spec left out', countGaps(duties.gaps), { where: row.id });
     if (countGaps(duties.gaps)) refuse(`The sprint cannot pass while what its slice covers is not traceable in code and tests:\n${formatGaps(duties.gaps)}\nEach id appears in the code and in a test, or the confirmed build plan lists it under not_in_code with a reason.`);
     const apart = extensionsProblems(ctx);
     if (apart.length) refuse(`The sprint cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
     if (agent === 'tester') {
-      const off = sprintRun(ctx, row, rec, duties.mustProve, placesUpTo(ctx, row));
+      const { problems: off, more } = sprintRun(ctx, row, rec, duties.mustProve, placesUpTo(ctx, row));
+      if (more) {
+        console.log(`MORE TO RUN: the tests pass, and ${more} rule(s) of this slice are still to be broken on purpose. Each call stops after about ${Math.round(proveBudget() / 60)} minutes so that no command runs too long, and keeps what it has. The check is not recorded yet. Run the same command again now.`);
+        process.exitCode = 1;
+        return;
+      }
       if (off.length) refuse(`The ${roleTitle('tester')}'s pass cannot be recorded. The orchestrator ran the tests itself in a clean copy${conforms(ctx) ? ' and opened every place built so far' : ''}, and (${sprintDir(row.id)}/run-r${rec.round}.json):\n${listed(off)}\nIf a test or the way a place is opened is at fault, the ${roleTitle('tester')} corrects it and its check is recorded again. If the product is, its verdict is fail.`);
     }
   } else if (!counts.blocking && !counts.major) {
@@ -595,6 +680,7 @@ function sprintCheck(ctx, opt) {
   if (target) entry.target = target.id;
   rec.checks.push(entry);
   keepReport(ctx, reportRel);
+  ranAgent(ctx, 'build', agent, 'checker', { where: row.id, round: rec.round, ...counted(verdict, counts) });
   log(ctx.state, `sprint-check-${verdict}`, 'build', `${row.id} ${agent}: ${entry.summary}`);
   const asked = registerQuestions(ctx, 'build', agent, reportRel, text);
   if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
@@ -602,7 +688,7 @@ function sprintCheck(ctx, opt) {
   const saved = (what) => { saveState(ctx.solutionDir, ctx.state); checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) ${what}`); };
   if (waiting.length) {
     saved(`checked by ${agent}: ${verdict}`);
-    console.log(`Recorded: ${agent} says ${verdict}.${agent === 'tester' && verdict === 'pass' ? ` The orchestrator ran its tests in a clean copy: they pass, and each id of the slice is proven by a test named with it (${sprintDir(row.id)}/run-r${rec.round}.json).` : ''} Still to report: ${whoAll(waiting)}.`);
+    console.log(`Recorded: ${agent} says ${verdict}.${agent === 'tester' && verdict === 'pass' ? ` The orchestrator ran its tests in a clean copy: they pass, and each id of the slice is proven by a test named with it (${sprintDir(row.id)}/run-r${rec.round}.json). ${brokenLine((readRunOf(ctx, row, rec).held || []).length, sprintLeft(ctx, row, rec))}` : ''} Still to report: ${whoAll(waiting)}.`);
     return;
   }
   const ups = rec.checks.filter((c) => c.verdict === 'upstream');
@@ -1050,10 +1136,23 @@ function traceReport(ctx) {
 // The Senior Software Engineer reviews the QA Engineer's tests as well as the
 // code: its report says so in a section of its own.
 const TESTS_REVIEW = 'The QA Engineer\'s tests';
-function testsReviewProblem(text) {
+// The rules code cannot break are its to judge, so it names each of them there.
+function testsReviewProblem(text, left = []) {
   const after = String(text).split(new RegExp(`^##[ \\t]+${TESTS_REVIEW.replace(/'/g, "['’]")}[ \\t]*$`, 'mi'))[1];
   const body = after === undefined ? '' : after.split(/^#{1,2}[ \t]+\S/m)[0].trim();
+  const unnamed = left.filter((x) => !namesId(x.id, body));
+  if (body.length >= MIN_WHY_CHARS && unnamed.length) return `its section "## ${TESTS_REVIEW}" does not name ${unnamed.map((x) => x.id).join(', ')}. The orchestrator breaks each rule on purpose and its test must fail; ${unnamed.length > 1 ? 'these' : 'this one'} it cannot break safely, so whether the test would fail is the ${roleTitle('code-reviewer')}'s to say, id by id.`;
   return body.length >= MIN_WHY_CHARS ? null : `it has no section "## ${TESTS_REVIEW}" that says what was found in them: whether each test would fail if the rule it names were broken, and what the orchestrator's run of them showed.`;
+}
+// What the orchestrator's run of a sprint showed when it broke the rules, and
+// the ids it could not break.
+function readRunOf(ctx, row, rec) {
+  try { return readJson(path.join(ctx.solutionDir, sprintDir(row.id), `run-r${rec.round}.json`)).broken || {}; } catch { return {}; }
+}
+const sprintLeft = (ctx, row, rec) => readRunOf(ctx, row, rec).left_to_review || [];
+// The same for the whole product, from the build plan's test folders as they stand.
+function leftToReview(ctx) {
+  return checkBreaks(path.dirname(ctx.rootDir), loadBuildPlan(ctx.solutionDir) || {}, breakDuty(ctx).ids).left;
 }
 // The places built once this slice is: its own and those of the slices before it.
 function placesUpTo(ctx, row) {
@@ -1377,12 +1476,14 @@ function stepSubmit(ctx) {
   if (!row) refuse(`Every step of "${stageId}" is confirmed. The Head of Design finishes the phase, then: submit ${ctx.slug} ${stageId}`);
   const rec = stepRecord(ctx, step);
   const res = stepCheck(ctx, step);
+  ranCheck(ctx, stageId, 'files of a design system step', res.problems.length, { where: `step ${step.n}` });
   if (res.problems.length) refuse(`${stepLabel(row)} is not ready:\n- ${res.problems.slice(0, 40).join('\n- ')}${res.problems.length > 40 ? `\n- and ${res.problems.length - 40} more` : ''}`);
   if (['submitted', 'checked'].includes(rec.status) && rec.digest === res.digest) refuse(`${stepLabel(row)} is already handed in and waits for ${rec.status === 'submitted' ? `the ${roleTitle('design-auditor')}` : `the ${LEAD_ROLE}`}. Run: next ${ctx.slug}`);
   if (rec.status === 'back' && rec.digest === res.digest) refuse(`Nothing in ${step.files.join(', ')} changed since ${stepLabel(row)} was sent back. The ${who('design-lead')} answers what it was sent back for first.`);
   const wrote = step.n === 6 ? writeDesignGenerated(ctx) : [];
   Object.assign(rec, { status: 'submitted', round: rec.round + 1, digest: res.digest, submitted_at: now(), check: null, confirmed: null, on: null });
   const version = asPublished(ctx, step);
+  if (!version) ranAgent(ctx, stageId, 'design-lead', 'maker', { where: `step ${step.n}`, round: rec.round });
   if (version) {
     Object.assign(rec, { status: 'confirmed', confirmed: { as_published: version, at: now() }, on: stepOn(ctx, step) });
     log(ctx.state, 'step-as-published', stageId, `step ${step.n}, version ${version}`);
@@ -1421,6 +1522,7 @@ function stepChecked(ctx, opt) {
   keepReport(ctx, reportRel);
   if (pass) rec.status = 'checked';
   else { rec.status = 'back'; rec.backs = (rec.backs || 0) + 1; rec.last_failure = { round: rec.round, by: agent, report: reportRel, summary: rec.check.summary }; }
+  ranAgent(ctx, stageId, agent, 'checker', { where: `step ${step.n}`, round: rec.round, ...counted(rec.check.verdict, read.counts) });
   log(ctx.state, `step-check-${rec.check.verdict}`, stageId, `step ${step.n}: ${rec.check.summary}`);
   const asked = registerQuestions(ctx, stageId, agent, reportRel, text);
   saveState(ctx.solutionDir, ctx.state);
@@ -1577,11 +1679,12 @@ function conformRunning(ctx, where, { cwd = null, places = null } = {}) {
   if (runsOff()) return { applies: true, problems: ['The orchestrator opens every place itself and reads what shows, and runs are switched off here (ATELIER_RUN). Nobody\'s word stands in for that.'], record: null };
   const due = dueOf(c.model, places);
   const kind = readAsOf(ctx);
+  const sizes = kind === 'browser' ? screenSizes(loadSpec(ctx.solutionDir)) : [];
   let res;
   if (where === 'prototype') {
     const o = readOpeners(path.join(ctx.solutionDir, PROTOTYPE_OPENERS));
     if (o.problem) return { applies: true, problems: [`${PROTOTYPE_OPENERS}: ${o.problem}`], record: null };
-    res = runningCheck({ kind, cwd: ctx.solutionDir, openers: o.openers, due: due.states, packed: c.packed, timeout: runTimeout() });
+    res = runningCheck({ kind, cwd: ctx.solutionDir, openers: o.openers, due: due.states, packed: c.packed, sizes, timeout: runTimeout() });
   } else {
     const plan = loadBuildPlan(ctx.solutionDir) || {};
     const i = planInterface(plan);
@@ -1590,11 +1693,18 @@ function conformRunning(ctx, where, { cwd = null, places = null } = {}) {
     if (strangers.length) return { applies: true, problems: [`${D.EXCEPTIONS_FILE} names content embedded from ${strangers.join(', ')}, and the build plan lists no such outside service ("outside_services": [{ "name": "...", "what": "..." }]).`], record: null };
     const o = readOpeners(path.resolve(cwd, i.open.openers));
     if (o.problem) return { applies: true, problems: [`${i.open.openers}: ${o.problem} The ${roleTitle('tester')} writes it.`], record: null };
-    res = runningCheck({ kind, cwd, start: i.open.start || null, base: i.open.base || null, wait: i.open.wait, openers: o.openers, due: due.states, packed: c.packed, timeout: runTimeout() });
+    res = runningCheck({ kind, cwd, start: i.open.start || null, base: i.open.base || null, wait: i.open.wait, openers: o.openers, due: due.states, packed: c.packed, sizes, timeout: runTimeout() });
   }
-  return { applies: true, problems: res.problems, record: { read_as: kind, opened: res.places.filter((p) => p.opened).length, of: due.states.length, places: res.places } };
+  return { applies: true, problems: res.problems, record: { read_as: kind, ...(sizes.length ? { sizes } : {}), opened: res.places.filter((p) => p.opened).length, of: due.states.length * (sizes.length || 1), places: res.places } };
 }
 const PROTOTYPE_OPENERS = 'design/prototype/openers.json';
+// Said at the start and with every next step, so that a missing browser is
+// found by the user on the first day and not by a hand-in on the last.
+function browserNote(ctx = null) {
+  if (ctx) { const i = interfaceAnswers(ctx.solutionDir); if (i.declared && i.read_as !== 'browser') return ''; }
+  const lack = browserProblem();
+  return lack ? `NOT READY TO CHECK SCREENS: ${lack} If the product has screens, the orchestrator opens each of them itself from the prototype on, and nothing can be handed in there without it.` : '';
+}
 const listed = (problems, n = 30) => `- ${problems.slice(0, n).join('\n- ')}${problems.length > n ? `\n- and ${problems.length - n} more` : ''}`;
 
 // ---------- the tests, run by the orchestrator ----------
@@ -1603,6 +1713,17 @@ const listed = (problems, n = 30) => `- ${problems.slice(0, n).join('\n- ')}${pr
 function proofDuty(ctx, trace = traceReport(ctx)) {
   const found = new Set(trace.as_found || []);
   return trace.must_prove.filter((id) => !found.has(id));
+}
+// Which of the product's ids the orchestrator breaks on purpose: every one a
+// slice built here covers. What an import recorded as found has nobody who
+// knows how to break it safely; its safety net is reviewed by the Senior
+// Software Engineer, until a change gives the id a slice of its own.
+function breakDuty(ctx, trace = traceReport(ctx)) {
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const built = new Set((Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && !x.as_found).flatMap((x) => (Array.isArray(x.covers) ? x.covers : [])));
+  const found = new Set(trace.as_found || []);
+  const ids = trace.must_prove.filter((id) => built.has(id) || !found.has(id));
+  return { ids, asFound: trace.must_prove.filter((id) => !ids.includes(id)) };
 }
 // Reads the result of every single test of a run and says which ids it proves.
 function readRun(plan, cwd, run, ids) {
@@ -1614,34 +1735,94 @@ const unprovenLine = (list) => `No test that ran and passed proves: ${list.slice
 
 // The run behind the QA Engineer's pass of a sprint: the tests in a clean
 // copy, read test by test, and every place built so far opened and read.
+// Then each rule of the slice is broken on purpose, and its test must fail.
+// Returns { problems, more }: `more` when the time for one command is up.
 function sprintRun(ctx, row, rec, mustProve, places) {
-  if (runsOff()) return ['The orchestrator runs the tests itself before the QA Engineer\'s pass counts, and runs are switched off here (ATELIER_RUN).'];
+  if (runsOff()) return { problems: ['The orchestrator runs the tests itself before the QA Engineer\'s pass counts, and runs are switched off here (ATELIER_RUN).'], more: 0 };
+  const started = Date.now();
+  let kept = null;
+  let more = 0;
   const plan = loadBuildPlan(ctx.solutionDir) || {};
   const spec = loadSpec(ctx.solutionDir);
   const all = (spec.extensions || []).map((x) => x.id);
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-sprint-'));
   const problems = [];
-  const record = { at: now(), hand_in: handInMark(rec.digest), command: plan.test_command, ok: false, tests: [], proven: [], unproven: [], read: null };
+  const record = { at: now(), hand_in: handInMark(rec.digest), command: plan.test_command, ok: false, tests: [], proven: [], unproven: [], read: null, broken: null };
   try {
     copySetup(ctx, { off: [], settings: settingsFor(spec, all) }, dest, null);
-    const r = runProduct(dest, plan.setup_command, plan.test_command, true);
+    const r = runProduct(dest, plan.setup_command, plan.test_command, true, () => { kept = snapshot(dest); });
     record.seconds = (r.run || r.setup).seconds;
+    if (!r.ok) ranCheck(ctx, 'build', 'the tests, run in a clean copy', 1, { where: row.id });
     if (!r.ok) problems.push(`The tests do not pass in a clean copy of the product: ${runLine(r)}\n${COPY_HOLDS} If they pass in the project, the product needs a file the plan does not name: the Solution Architect adds it under "project_files".`);
     else {
       const read = readRun(plan, dest, r.run, mustProve);
       Object.assign(record, { tests: read.tests, proven: read.proven, unproven: read.unproven });
       if (read.problem) problems.push(read.problem);
       else if (read.unproven.length) problems.push(unprovenLine(read.unproven));
+      ranCheck(ctx, 'build', 'the tests, run in a clean copy', read.problem ? 1 : read.unproven.length, { where: row.id });
       const shown = conformRunning(ctx, 'build', { cwd: dest, places });
       record.read = shown.record;
+      if (shown.record) ranCheck(ctx, 'build', 'screens opened and read at the users\' sizes', shown.problems.length, { where: row.id });
       problems.push(...shown.problems);
+      if (!problems.length) {
+        const b = breakRules(ctx, plan, dest, mustProve, read.tests, kept, started);
+        record.broken = b.record;
+        problems.push(...b.problems);
+        more = b.more;
+        if (b.problems.length || !more) ranCheck(ctx, 'build', 'each rule broken on purpose', b.problems.length, { where: row.id });
+      }
     }
     record.ok = !problems.length;
     record.problems = problems;
-  } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+  } finally { if (kept) kept.drop(); fs.rmSync(dest, { recursive: true, force: true }); }
+  if (more) Object.assign(record, { ok: false, unfinished: `${more} rule(s) still to be broken` });
   writeJson(path.join(ctx.solutionDir, sprintDir(row.id), `run-r${rec.round}.json`), record);
-  return problems;
+  return { problems, more };
 }
+
+// ---------- each rule, broken on purpose ----------
+// What held is kept, id by id, with the fingerprint of what it rests on, so
+// that a command that ran out of time goes on where it stopped and an
+// unchanged rule is not broken again.
+const BREAKS_PROOF = 'reports/build/breaks-proof.json';
+function readBroken(ctx) {
+  try { const d = readJson(path.join(ctx.solutionDir, BREAKS_PROOF)); return d && d.ids && typeof d.ids === 'object' ? d.ids : {}; } catch { return {}; }
+}
+// Which of these ids are shown, are left to the Senior Software Engineer, or
+// are still to be broken, for the files as they stand at `cwd`.
+function brokenStanding(ctx, plan, cwd, ids) {
+  const checked = checkBreaks(cwd, plan, ids);
+  const known = readBroken(ctx);
+  const texts = checkerTestTexts(cwd, plan.test_paths);
+  const todo = [];
+  const held = [];
+  for (const x of checked.breaks) {
+    const key = breakKey(cwd, plan, x, texts);
+    if (known[x.id] && known[x.id].key === key) held.push({ id: x.id, ...known[x.id] });
+    else todo.push({ ...x, key });
+  }
+  return { ...checked, held, todo };
+}
+function breakRules(ctx, plan, dest, ids, before, kept, started) {
+  const s = brokenStanding(ctx, plan, dest, ids);
+  if (s.problems.length) return { problems: s.problems.map((p) => `How to break each rule is not written down as it must be: ${p}`).concat([BREAKS_HELP]), more: 0, record: null };
+  const limit = runTimeout();
+  const out = s.todo.length ? breakEach({ cwd: dest, plan, breaks: s.todo, before, kept, run: () => runCommand(plan.test_command, dest, limit, { keep: true }), setup: () => runCommand(plan.setup_command, dest, limit), until: started + proveBudget() * 1000 }) : { results: [], left: 0, problem: null };
+  const held = [...s.held];
+  if (!out.problem) {
+    const known = readBroken(ctx);
+    for (const r of out.results.filter((x) => x.ok)) {
+      const { id, ok, ...rest } = r;
+      known[id] = { key: s.todo.find((x) => x.id === id).key, at: now(), ...rest };
+      held.push({ id, ...known[id] });
+    }
+    writeJson(path.join(ctx.solutionDir, BREAKS_PROOF), { note: 'Written by the orchestrator: each rule it broke on purpose in a copy, and the tests that then failed.', ids: known });
+  }
+  const failed = out.results.filter((x) => !x.ok);
+  const problems = out.problem ? [out.problem] : failed.map((r) => `${r.id}: ${r.why}${r.passes ? `. The orchestrator broke it in ${r.file} (${String(r.effect).trim()}) and no test noticed. Either the test checks nothing, and the ${roleTitle('tester')} writes it again from the spec, or the break does not break the rule, and the ${roleTitle('builder')} corrects ${BREAKS_FILE}` : ''}`);
+  return { problems, more: problems.length ? 0 : out.left, record: { held: held.map(({ id, file, effect, fell, others_fell, others }) => ({ id, file, effect, fell, others_fell, others })), left_to_review: s.left, failed: failed.map(({ id, why }) => ({ id, why })) } };
+}
+const brokenLine = (n, left) => `${n ? `The orchestrator broke ${n} rule(s) on purpose, one at a time, and each time a test named with that rule failed.` : 'No rule was broken by the orchestrator.'}${left.length ? ` ${left.length} cannot be broken safely by code and are left to the ${roleTitle('code-reviewer')}, who says of each, by its id, whether its test would fail: ${left.map((x) => `${x.id} (${x.why})`).join('; ')}.` : ''}`;
 
 // ---------- files of phases that are not open ----------
 // The hooks stop an agent's file tools from writing where no phase is open.
@@ -2044,7 +2225,11 @@ function requireHooks(ctx) {
   refuse(`Nothing can be recorded in the user's name here: no message of theirs is on record, because the plugin's hooks have not run in this workspace. Their words cannot be checked, so the workshop does not record them. Tell the user where things stand and end your turn: when the hooks run, their next message is on record and this command goes through. If it is refused again after they have written, the hooks do not run in this place (the plugin is not installed or enabled for this session). Tell them that plainly. Only if they then decide, in their own words, to go on without the check: unchecked on. Every confirmation recorded that way is marked "not checked".`);
 }
 
-function requireUserWords(ctx, words, afterTurn, verb, afterAt) {
+// `opt` holds the words as the command gave them. Once found, they are replaced
+// by the user's own, copied out of their message: what is recorded in their
+// name is never what someone typed again.
+function requireUserWords(ctx, opt, afterTurn, verb, afterAt) {
+  const words = opt.words;
   const turn = readTurn(ctx.rootDir);
   if (turn === null) return null; // the user switched the check off for this project (requireHooks let it through)
   const trusted = trustedMessages(ctx.rootDir);
@@ -2052,18 +2237,18 @@ function requireUserWords(ctx, words, afterTurn, verb, afterAt) {
   if (trusted.problem) refuse(`The record of the user's messages is signed, and the key that checks it is not on this machine, so none of it can be trusted. Tell the user where things stand and end your turn: their next message is signed with a new key.`);
   const messages = trusted.messages;
   const found = findQuoted(messages, words, afterTurn, afterAt);
-  if (found) return found;
+  if (found) { opt.words = (asTyped(found.text, words) || words).trim().replace(/\s+/g, ' '); return found; }
   const recent = messagesAfter(messages, afterTurn, afterAt);
   const last = recent[recent.length - 1];
   const shown = last && last.text.trim() ? ` Their latest message reads: "${last.text.trim().replace(/\s+/g, ' ').slice(0, 300)}".` : ' No message of theirs with words is on record since then.';
   refuse(`--words must quote the user's own message, word for word, and "${String(words).trim().slice(0, 120)}" is not in anything they wrote since they could ${verb}.${shown} Quote the part of their reply that gives the decision. If their reply does not give it, ask them and end your turn.`);
 }
 
-function requireUserWrote(ctx, latest, verb, words) {
+function requireUserWrote(ctx, latest, verb, opt) {
   const entry = readSystemIndex(ctx.rootDir).versions.find((v) => v.version === latest);
   const turn = readTurn(ctx.rootDir);
   if (entry && Number.isFinite(entry.turn) && turn !== null && turn <= entry.turn) refuse(`The user has not written since design system version ${latest} was published. Tell them in plain words what changed, end your turn, and ${verb} only with their own reply. Never decide it on their behalf.`);
-  if (words !== undefined) requireUserWords(ctx, words, entry && Number.isFinite(entry.turn) ? entry.turn : null, verb, entry && Number.isFinite(entry.turn) ? entry.at : null);
+  if (opt.words !== undefined) requireUserWords(ctx, opt, entry && Number.isFinite(entry.turn) ? entry.turn : null, verb, entry && Number.isFinite(entry.turn) ? entry.at : null);
 }
 
 // The ids an imported product already realizes, recorded as found: what the
@@ -2552,10 +2737,12 @@ function requireUntouched(ctx, stageId) {
 const runsOff = () => switchedOff('ATELIER_RUN');
 
 // The product's own commands, run by the orchestrator: setup, then the given one.
-function runProduct(cwd, setup, command, keep = false) {
+// `ready` is called between the two, when the copy is set up and nothing has run.
+function runProduct(cwd, setup, command, keep = false, ready = null) {
   const limit = runTimeout();
   const first = setup ? runCommand(setup, cwd, limit) : null;
   if (first && !first.ok) return { ok: false, setup: first, run: null };
+  if (ready) ready();
   const run = runCommand(command, cwd, limit, { keep });
   return { ok: run.ok, setup: first, run };
 }
@@ -2707,6 +2894,7 @@ function runProofProblems(ctx, digest = currentDigest(ctx.rootDir, ctx.solutionD
   const proof = readRunProof(ctx);
   if (!proof) return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself, in a clean copy${ctx.state.imported ? ', the safety net among them' : ''}.`];
   if (proof.digest !== digest || (proof.spec_tests !== undefined && proof.spec_tests !== specTestsDigest(ctx.rootDir, ctx.solutionDir))) return [`${RUN_PROOF} was made on other files than the ones that stand now. Run again: prove ${ctx.slug}`];
+  if (proof.runs.some((r) => r.ok && !r.without.length && !r.broken)) return [`${RUN_PROOF} was made before the orchestrator broke each rule on purpose. Run again: prove ${ctx.slug}`];
   const failed = proof.runs.filter((r) => !r.ok);
   if (failed.length) return failed.map((r) => `The orchestrator's own run failed for ${r.what}: ${r.line}`);
   let sets;
@@ -2743,7 +2931,7 @@ function prove(ctx) {
   // Runs that passed on exactly these files, with these settings and this command, stand.
   const before = readRunProof(ctx);
   const kept = before && before.digest === digest && before.command === plan.test_command && before.spec_tests === specTestsDigest(rootDir, solutionDir)
-    ? before.runs.filter((r) => r.ok && sets.some((x) => x.key === r.key) && (r.editions || []).every((id) => r.edition_files && r.edition_files[id] === editionDigest(solutionDir, id)))
+    ? before.runs.filter((r) => r.ok && (r.broken || r.without.length || r.key !== sets[0].key) && sets.some((x) => x.key === r.key) && (r.editions || []).every((id) => r.edition_files && r.edition_files[id] === editionDigest(solutionDir, id)))
     : [];
   const runs = sets.map((x) => kept.find((r) => r.key === x.key) || null);
   const started = Date.now();
@@ -2754,15 +2942,17 @@ function prove(ctx) {
   };
   let ranNow = 0;
   let stopped = false;
+  let toBreak = 0;
   for (let i = 0; i < sets.length; i++) {
     if (runs[i]) continue;
     if (ranNow && (Date.now() - started) / 1000 > proveBudget()) { stopped = true; break; }
     const set = sets[i];
     const missing = all.filter((x) => !set.on.includes(x));
     const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-prove-'));
+    let files = null;
     try {
       const copy = copySetup(ctx, { off: missing, settings: set.settings }, dest, null);
-      const r = runProduct(dest, plan.setup_command, plan.test_command, true);
+      const r = runProduct(dest, plan.setup_command, plan.test_command, true, i === 0 ? () => { files = snapshot(dest); } : null);
       const editions = [...new Set([...set.editions, ...sets.filter((x) => x.key === set.key).flatMap((x) => x.editions)])];
       // A run that ends well proves an id only when a test named with it ran
       // and passed in this very copy: the core's ids without any extension,
@@ -2770,20 +2960,39 @@ function prove(ctx) {
       let line = r.ok ? 'passed' : runLine(r);
       let ok = r.ok;
       let tests = 0;
+      let broken;
+      let ran = [];
       if (ok) {
         const read = readRun(plan, dest, r.run, duty.filter((id) => !owner.has(id) || set.on.includes(owner.get(id))));
         tests = read.tests.length;
+        ran = read.tests;
         if (i === 0) proven = read.proven;
         if (read.problem) { ok = false; line = read.problem; } else if (read.unproven.length) { ok = false; line = unprovenLine(read.unproven); }
       }
+      ranCheck(ctx, 'build', 'the tests, run in a clean copy', ok ? 0 : 1, { where: set.what });
       // The whole product is opened, place by place, and read.
       if (ok && i === 0) {
         const shown = conformRunning(ctx, 'build', { cwd: dest });
         if (shown.problems.length) { ok = false; line = `The tests pass, and what the product shows does not follow the design system:\n${listed(shown.problems, 20)}`; }
+        if (shown.record) ranCheck(ctx, 'build', 'screens opened and read at the users\' sizes', shown.problems.length, { where: 'the whole product' });
         if (shown.record) writeJson(path.join(solutionDir, 'reports/build/read.json'), { at: now(), digest, ...shown.record });
       }
-      runs[i] = { key: set.key, what: set.what, without: missing, editions, edition_files: Object.fromEntries(editions.map((id) => [id, editionDigest(solutionDir, id)])), files: copy.files, ok, tests, seconds: (r.run || r.setup).seconds, line, at: now() };
-    } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+      // Each rule is broken on purpose. What the sprints showed stands for
+      // every rule whose code, tests and break are still the same. A build
+      // confirmed before breaks were written down cannot gain them without
+      // being built again, so there it says that none was broken.
+      if (ok && i === 0) {
+        const { ids: breakable, asFound } = breakDuty(ctx);
+        const none = stands && !readBreaks(dest, plan).files;
+        const b = none ? { problems: [], more: 0, record: { held: [], left_to_review: [], note: 'this build was confirmed before rules were broken on purpose' } } : breakRules(ctx, plan, dest, breakable, ran, files, started);
+        if (b.problems.length) { ok = false; line = `The tests pass, and not every test checks the rule it names:\n${listed(b.problems, 20)}`; }
+        if (b.more) { toBreak = b.more; stopped = true; }
+        if (!none && (b.problems.length || !b.more)) ranCheck(ctx, 'build', 'each rule broken on purpose', b.problems.length, { where: 'the whole product' });
+        if (b.record) broken = { rules: b.record.held.length, left_to_review: b.record.left_to_review, as_found: asFound.length, ...(b.record.note ? { note: b.record.note } : {}) };
+      }
+      if (toBreak) break; // not recorded as passed: the next call goes on breaking
+      runs[i] = { key: set.key, what: set.what, without: missing, editions, edition_files: Object.fromEntries(editions.map((id) => [id, editionDigest(solutionDir, id)])), files: copy.files, ok, tests, seconds: (r.run || r.setup).seconds, line, at: now(), ...(i === 0 && broken ? { broken } : {}) };
+    } finally { if (files) files.drop(); fs.rmSync(dest, { recursive: true, force: true }); }
     ranNow++;
     write(); // kept after every run, so that a call that is cut short loses nothing
     if (!runs[i].ok) break; // a failure is corrected first: the other setups would be run again anyway
@@ -2793,12 +3002,19 @@ function prove(ctx) {
   for (const r of runs.filter(Boolean)) console.log(`${r.ok ? 'PASSED' : 'FAILED'}: ${r.what} (a clean copy of ${r.files} files${r.tests ? `, ${r.tests} tests read one by one` : ''}), ${r.seconds} s${kept.includes(r) ? ', from the run before on the same files' : ''}${r.ok ? '' : `\n  ${r.line.split('\n').join('\n  ')}`}`);
   const failed = runs.filter((r) => r && !r.ok);
   if (failed.length) refuse(`The build is not proven. ${failed.some((r) => r.without.length) ? 'A copy without an extension fails: something in the shared code needs that extension, or a test of the core sits where it does not belong. ' : ''}${COPY_HINT} Once it is corrected: prove ${ctx.slug}`);
+  if (toBreak) {
+    console.log(`MORE TO RUN: the whole product passes its tests, and ${toBreak} rule(s) are still to be broken on purpose. Each call stops after about ${Math.round(proveBudget() / 60)} minutes so that no command runs too long, and keeps what it has. Run again now: prove ${ctx.slug}`);
+    process.exitCode = 1;
+    return;
+  }
   if (stopped) {
     const left = runs.filter((r) => !r).length;
     console.log(`MORE TO RUN: ${sets.length - left} of ${sets.length} setups are proven, ${left} are left. Each call stops after about ${Math.round(proveBudget() / 60)} minutes so that no command runs too long, and keeps what it has. Run again now: prove ${ctx.slug}`);
     process.exitCode = 1;
     return;
   }
+  const b = runs[0].broken;
+  if (b && !b.note) console.log(brokenLine(b.rules, b.left_to_review) + (b.as_found ? ` ${b.as_found} rule(s) of the product as it was found were not broken: their safety net is the ${roleTitle('code-reviewer')}'s to judge.` : ''));
   console.log(`Proven by the orchestrator's own run, ${sets.length} setup(s), each in a clean copy. Recorded in ${RUN_PROOF}. It holds for the files and the editions as they are now${atWork && st.status === 'in_progress' ? ': after any change, run it again once the build is submitted' : ''}.`);
 }
 
@@ -3037,9 +3253,13 @@ function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
   if (sprint) {
     own.push(`The generated files are what the design system, the message wording and the settings produce: the orchestrator wrote them at this hand-in.`);
     if (conforms(ctx)) own.push(`The interface code was read against the design system: every look value is a token, each component is built once in ${planInterface(loadBuildPlan(ctx.solutionDir) || {}).components || 'the components folder'}, and nothing else draws one.`);
-    own.push(`When the QA Engineer's check is recorded, the orchestrator runs the tests itself in a clean copy, reads the result of every test${conforms(ctx) ? ' and opens every place built so far' : ''}. The result is ${sprintDir(sprint.id)}/run-r${round}.json. The Senior Software Engineer reads it.`);
+    own.push(`When the QA Engineer's check is recorded, the orchestrator runs the tests itself in a clean copy, reads the result of every test${conforms(ctx) ? ', opens every place built so far' : ''} and breaks each rule of the slice on purpose, as ${BREAKS_FILE} says: a test named with that rule must then fail. The result is ${sprintDir(sprint.id)}/run-r${round}.json. The Senior Software Engineer reads it.`);
   } else if (stageId === 'prototype' && conforms(ctx)) own.push(`The prototype was read against the design system and every place was opened in every state: the look values are tokens, each mark shows as the component the choosing rules give (${D.CHOICES_FILE}), each message shows the wording of the catalogue. The record is reports/prototype/checks-r${round}.json. Do not check these again; judge what code cannot.`);
-  else if (stageId === 'build') own.push(`The generated files were written at this hand-in.${conforms(ctx) ? ' The interface code of the whole product was read against the design system.' : ''} The orchestrator runs the tests itself in clean copies and reads the result of every test: ${RUN_PROOF}${conforms(ctx) ? ', and what every place shows: reports/build/read.json' : ''}.`);
+  else if (stageId === 'build') own.push(`The generated files were written at this hand-in.${conforms(ctx) ? ' The interface code of the whole product was read against the design system.' : ''} The orchestrator runs the tests itself in clean copies and reads the result of every test: ${RUN_PROOF}. It breaks each rule on purpose, and a test named with that rule must then fail: ${BREAKS_PROOF}${conforms(ctx) ? ', and what every place shows: reports/build/read.json' : ''}.`);
+  if (stageId === 'build') {
+    const left = leftToReview(ctx).filter((x) => !sprint || sprint.covers.includes(x.id));
+    if (left.length) own.push(`These rules cannot be broken safely by code, as the ${roleTitle('builder')} says. The ${roleTitle('code-reviewer')} judges each reason, reads the test, and says by its id whether the test would fail: ${left.map((x) => `${x.id} (${x.why})`).join('; ')}.`);
+  }
   const stepRows = stepBoard(ctx, stageId).rows;
   if (stepRows.length) own.push(...stepRows.map((r) => `Step ${r.n}, ${r.title}: ${r.confirmed ? (r.confirmed.as_published ? `stands as published in version ${r.confirmed.as_published}` : `checked by the orchestrator and the Design QA Analyst (${r.check ? r.check.report : 'no report'}), confirmed by the ${LEAD_ROLE}: ${r.confirmed.why}`) : r.status}.`));
   const leftOut = (state.stages[stageId] && state.stages[stageId].gaps_left) || [];
@@ -3276,6 +3496,8 @@ const commands = {
     checkpoint(made.ctx, 'solution created');
     console.log(`Created ${path.relative(process.cwd(), made.ctx.solutionDir) || made.ctx.solutionDir}`);
     made.lines.forEach((l) => console.log(l));
+    const eyes = browserNote();
+    if (eyes) console.log(`${eyes} Tell the user now.`);
     console.log(`Next: begin ${slug} spec`);
   },
 
@@ -3291,6 +3513,9 @@ const commands = {
     const ctx = context(opt, pos[0]);
     const stage = requireStage(ctx, pos[1]);
     requireCurrent(ctx, stage.id, 'begin');
+    // From here on the orchestrator opens the screens itself: better to stop
+    // before the work than at its hand-in.
+    if (['prototype', 'build'].includes(stage.id) && conforms(ctx) && interfaceAnswers(ctx.solutionDir).read_as === 'browser' && browserProblem()) refuse(`${phaseName(stage.id)} cannot begin on this machine: ${browserProblem()} The orchestrator opens every screen itself in this phase, at the sizes of the users' devices, and nobody's word stands in for that. Nothing was started or lost. Tell the user.`);
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') st.round += 1;
     else if (st.status === 'submitted' || st.status === 'ready') st.round += 1;
@@ -3364,6 +3589,7 @@ const commands = {
     if (importing(ctx.state)) importGates(ctx, stage, notes);
     if (stage.id === 'spec' || stage.id === 'process-found') {
       const result = checkSpec(loadSpec(ctx.solutionDir));
+      ranCheck(ctx, stage.id, 'gaps in the spec', result.errors.length + result.blockers.length);
       if (!result.ok) refuse(`The spec has gaps, so it cannot go to audit. Close model gaps from the user's notes, and put every ASK USER point to the user.\n${formatCheck(result)}`);
       // A confirmation recorded in the user's words must be words they wrote.
       const spec = loadSpec(ctx.solutionDir);
@@ -3418,6 +3644,7 @@ const commands = {
       for (const label of wroteNow) notes.push(`Wrote ${label} from the design system.`);
       // Code checks the prototype against the design system itself.
       const checked = handInChecks(ctx, 'prototype', st.round);
+      if (checked.applies) ranCheck(ctx, 'prototype', 'screens opened and read at the users\' sizes', checked.problems.length);
       if (checked.problems.length) refuse(`The prototype does not follow the design system. The orchestrator read its files and opened every place in every state:\n${listed(checked.problems)}\nThe ${who(stage.maker)} corrects the prototype. A value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around. The full list: ${checked.rel}`);
       if (checked.applies) notes.push(`The orchestrator checked the prototype against the design system: its source, the component each mark shows as, and what each of the ${checked.record.running ? checked.record.running.of : 0} place-and-state pairs really shows. All hold (${checked.rel}).`);
     }
@@ -3439,6 +3666,7 @@ const commands = {
       requireStandards(ctx);
       for (const label of writeGenerated(ctx, 'build')) notes.push(`Wrote ${label} again: it was not what the design system, the message wording and the settings produce. Nobody edits those files by hand.`);
       const source = conformSource(ctx, 'build');
+      if (source.applies) ranCheck(ctx, 'build', 'interface code against the design system', source.problems.length);
       if (source.problems.length) refuse(`The interface code does not follow the design system:\n${listed(source.problems)}\nA value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around.`);
       const apart = extensionsProblems(ctx, { complete: true });
       if (apart.length) refuse(`The build is not ready: an extension does not stand apart from the shared code.\n- ${apart.join('\n- ')}`);
@@ -3453,6 +3681,7 @@ const commands = {
     const trace = traceReport(ctx);
     const group = stage.id === 'build' ? null : trace.gaps[stage.id];
     st.gaps_left = [];
+    if (group) ranCheck(ctx, stage.id, 'ids of the spec left out', countGaps(group));
     if (group && countGaps(group)) {
       const left = gapsLeft(ctx, stage.id, group);
       const open = Object.fromEntries(Object.entries(group).map(([name, list]) => [name, list.filter((id) => left.unlisted.includes(id))]));
@@ -3471,6 +3700,7 @@ const commands = {
     st.audits = carried.map((a) => ({ ...a, digest: st.digest, round: st.round, carried_from: a.carried_from || a.round }));
     st.carry = null;
     st.ready_turn = null;
+    for (const maker of makersOf(stage)) ranAgent(ctx, stage.id, maker, 'maker', { round: st.round });
     log(ctx.state, 'submitted', stage.id, `round ${st.round}`);
     for (const maker of makersOf(stage)) {
       const makerReport = `reports/${stage.id}/${maker}-r${st.round}.md`;
@@ -3574,7 +3804,7 @@ const commands = {
           const off = runProofProblems(ctx, st.digest);
           if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the orchestrator's own run of the tests:\n- ${off.join('\n- ')}`);
         }
-        if (agent === 'code-reviewer') { const lack = testsReviewProblem(fs.readFileSync(reportPath, 'utf8')); if (lack) refuse(`Report ${opt.report} is not complete: ${lack} The auditor (${agent}) completes its report. Nobody else edits it.`); }
+        if (agent === 'code-reviewer') { const lack = testsReviewProblem(fs.readFileSync(reportPath, 'utf8'), leftToReview(ctx)); if (lack) refuse(`Report ${opt.report} is not complete: ${lack} The auditor (${agent}) completes its report. Nobody else edits it.`); }
       }
     } else if (!counts.blocking && !counts.major) {
       refuse(`A ${effective} verdict names at least one blocking or major finding.`);
@@ -3584,6 +3814,7 @@ const commands = {
     // verdict is lost and the maker gets all findings at once.
     st.audits = st.audits.filter((a) => !(a.agent === agent && a.digest === digest)).filter((a) => a.digest === digest).concat(entry);
     keepReport(ctx, reportRel);
+    ranAgent(ctx, stage.id, agent, 'checker', { round: st.round, ...counted(effective, counts) });
     log(ctx.state, `audit-${effective}`, stage.id, `${agent}: ${entry.summary}`);
     const asked = registerQuestions(ctx, stage.id, agent, reportRel, fs.readFileSync(reportPath, 'utf8'));
     if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
@@ -3664,7 +3895,7 @@ const commands = {
     if (!stand && st.ready_turn !== null && turn !== null && turn === st.ready_turn) {
       refuse(`The user has not written since the audits of "${stage.id}" passed. Present the stage to them, end your turn, and wait for their reply. Never confirm on their behalf.`);
     }
-    const quoted = stand ? { turn: stand.tk.turn } : requireUserWords(ctx, opt.words, st.ready_turn, `confirm "${stage.id}"`, st.ready_at);
+    const quoted = stand ? { turn: stand.tk.turn } : requireUserWords(ctx, opt, st.ready_turn, `confirm "${stage.id}"`, st.ready_at);
     // In a change: what this phase now holds against what was confirmed
     // before, read before the new confirmation is sealed over the old copy.
     const diff = ctx.state.change ? stageChange(ctx, stage.id) : null;
@@ -3728,7 +3959,7 @@ const commands = {
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
     if (open && stageIndex(stage.id) > open.index) refuse(`Stage "${open.id}" is still open and comes before "${stage.id}". "${stage.id}" is looked at again anyway once "${open.id}" is confirmed.`);
     // A change the user asked for is recorded in their own words.
-    if (typeof opt.words === 'string' && opt.words.trim()) { requireHooks(ctx); requireUserWords(ctx, opt.words, null, 'ask for this change'); }
+    if (typeof opt.words === 'string' && opt.words.trim()) { requireHooks(ctx); requireUserWords(ctx, opt, null, 'ask for this change'); }
     const reason = `${opt.kind ? `[${opt.kind}] ` : ''}${opt.reason.trim()}${typeof opt.words === 'string' && opt.words.trim() ? ` (the user: "${opt.words.trim()}")` : ''}`;
     const rerun = reopenFrom(ctx, stage.id, reason, typeof opt.by === 'string' ? opt.by : 'orchestrator', { full: Boolean(opt.full), kind: opt.kind || null });
     saveState(ctx.solutionDir, ctx.state);
@@ -3850,7 +4081,7 @@ const commands = {
     if (PART_NAMES.every((part) => partPinHolds(ctx.rootDir, ctx.solutionDir, ctx.state, part))) refuse(`${ctx.slug} has nothing to decide: no published version changes what it was designed against.`);
     requireHooks(ctx);
     if (stand) takeoverEntry(ctx.rootDir, { kind: 'choice', slug: ctx.slug, stage: DIRECTION_STAGE, text: `Kept the older design system version against version ${latest}`, why: stand.why });
-    else requireUserWrote(ctx, latest, 'keep the older version', opt.words);
+    else requireUserWrote(ctx, latest, 'keep the older version', opt);
     const on = Math.min(...(changed.length ? changed.map((p) => p.lock.version) : locks.map((l) => l.version)));
     ctx.state.design_system_kept = { version: latest, lock_version: on, by: opt.by, words: opt.words.trim(), at: now() };
     log(ctx.state, 'kept-pin', SYSTEM_PARTS[changed.length ? changed[0].part : 'rules'].stage, `${opt.by}: "${opt.words.trim()}" (stays on version ${on}, latest is ${latest})`);
@@ -3887,7 +4118,7 @@ const commands = {
     }
     requireHooks(ctx);
     if (stand) takeoverEntry(ctx.rootDir, { kind: 'choice', slug: ctx.slug, stage: DIRECTION_STAGE, text: `Took design system version ${latest}`, why: stand.why });
-    else requireUserWrote(ctx, latest, 'take it', opt.words);
+    else requireUserWrote(ctx, latest, 'take it', opt);
     const from = Math.min(...behind.map((b) => b.lock.version));
     const words = `${opt.by}: "${opt.words.trim()}"`;
     const reason = `take design system version ${latest}: ${behind.flatMap((b) => b.cmp.changes.filter((c) => c.breaking).map((c) => c.what)).join('; ')}`;
@@ -3944,7 +4175,7 @@ const commands = {
       if (state.imported && (state.change || (state.changes || []).length || STAGE_IDS.some((id) => !state.stages[id].confirmed || !state.stages[id].confirmed.as_found))) refuse(`${slug} has been changed since it was imported, so its import can no longer be taken away as a whole: the changes build on it.`);
       if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking an import away is the user\'s decision: --by <name> --words "<their reply>".');
       requireHooks(ctx);
-      requireUserWords(ctx, opt.words, null, 'take the import away');
+      requireUserWords(ctx, opt, null, 'take the import away');
       const projectDir = path.dirname(rootDir);
       let baseline = { files: {} };
       try { baseline = readJson(baselineFile(solutionDir)); } catch { /* nothing recorded: only the solution's folder goes */ }
@@ -3992,6 +4223,8 @@ const commands = {
     console.log(`Import of "${made.ctx.state.name}" started in ${path.relative(process.cwd(), made.ctx.solutionDir) || made.ctx.solutionDir}.`);
     console.log(`${Object.keys(files).length} file(s) of the product are on record with their fingerprints${commit ? `, at commit ${commit.slice(0, 12)}` : ' (this project is not a git repository: the record is the only proof)'}. From now on no file of the product may change: every step is compared against this record, and the edit guard refuses edits to the product.`);
     made.lines.forEach((l) => console.log(l));
+    const eyes = browserNote();
+    if (eyes) console.log(`${eyes} Tell the user now.`);
     console.log(`Five steps: ${IMPORT_STEPS.map((x) => x.id).join(' > ')}. To take the import away at any point before the first change: import ${slug} undo --by <name> --words "<their reply>"`);
     console.log(`Next: begin ${slug} survey`);
   },
@@ -4134,7 +4367,7 @@ const commands = {
     if (allowed) { opt.by = `${LEAD_ROLE} for ${tk.by}`; opt.words = allowed.words; }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Exporting is the user\'s decision: --by <name> --words "<their reply>".');
     requireHooks(ctx);
-    if (!allowed) requireUserWords(ctx, opt.words, shown.turn, 'export it', shown.at);
+    if (!allowed) requireUserWords(ctx, opt, shown.turn, 'export it', shown.at);
     if (runsOff()) refuse('An export is tested before it leaves, and runs are switched off here (ATELIER_RUN).');
     const marker = { product: ctx.slug, name: ctx.state.name || ctx.slug, edition: setup.edition, edition_name: setup.edition_name, extensions: setup.extensions, settings: setup.settings, release: ctx.state.releases || 0, source_commit: commit || null, exported_at: now() };
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-export-'));
@@ -4179,7 +4412,7 @@ const commands = {
     if (stand) { opt.by = stand.by; opt.words = `(decided for ${stand.tk.by} during takeover ${stand.tk.n}: ${stand.why})`; takeoverEntry(ctx.rootDir, { kind: 'choice', slug: ctx.slug, stage: 'build', text: `Edition "${r.edition.name}" holds: ${r.edition.extensions.join(', ') || 'no extension'}; ${Object.keys(r.edition.settings).length} setting(s) of its own`, why: stand.why }); }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('What an edition holds is the user\'s decision: --by <name> --words "<their reply>" (or --message <number>).');
     requireHooks(ctx);
-    const quoted = stand ? { turn: stand.tk.turn } : requireUserWords(ctx, opt.words, null, 'decide what this edition holds');
+    const quoted = stand ? { turn: stand.tk.turn } : requireUserWords(ctx, opt, null, 'decide what this edition holds');
     ctx.state.editions = { ...(ctx.state.editions || {}), [id]: { digest: editionDigest(ctx.solutionDir, id), by: opt.by, words: opt.words.trim(), at: now(), ...(quoted ? { message_turn: quoted.turn } : { unchecked: true }) } };
     log(ctx.state, 'edition', 'build', `${opt.by}: "${opt.words.trim().slice(0, 300)}" (${id}: ${r.edition.extensions.join(', ') || 'no extension'}; ${Object.keys(r.edition.settings).length} setting(s) of its own)`);
     saveState(ctx.solutionDir, ctx.state);
@@ -4203,6 +4436,58 @@ const commands = {
     console.log('A decision of theirs is recorded by quoting it (--words "...") or by its number (--message <n>).');
   },
 
+  // The user's own words, copied by the orchestrator to where they belong.
+  quote({ pos, opt }) {
+    const n = opt.message;
+    const only = opt.only;
+    delete opt.message;
+    const ctx = context(opt, pos[0]);
+    const usage = 'quote <slug> --message <the number of their message> --to <notes/<file>.md | goal | AS-01 | brand.<fact>> [--only "<the part of it that says it>"]';
+    if (!ctx.state || typeof opt.to !== 'string' || n === undefined) refuse(`Usage: ${usage}   (see the numbers with: messages)`);
+    const o = { message: n };
+    wordsByNumber(ctx.rootDir, o);
+    const message = trustedMessages(ctx.rootDir).messages.find((m) => m.turn === o.message_turn);
+    let words = message.text.trim();
+    if (only !== undefined) {
+      words = typeof only === 'string' ? asTyped(message.text, only) : null;
+      if (!words) refuse(`Message ${n} does not hold "${String(only).slice(0, 120)}". --only names a part of that message, word for word; the orchestrator then copies it as they typed it.`);
+    }
+    const to = opt.to.trim();
+    if (/^notes\//.test(to)) {
+      const rel = writeNote(ctx, to, typeof opt.title === 'string' && opt.title.trim() ? opt.title.trim().replace(/\s+/g, ' ') : `What the user wrote`, message, words);
+      saveState(ctx.solutionDir, ctx.state);
+      checkpoint(ctx, `the user's words copied into ${rel}`);
+      console.log(`Copied into ${rel}, as they typed it.`);
+      return;
+    }
+    const one = words.replace(/\s+/g, ' ');
+    const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+    const brand = /^brand\.([\w-]+)$/.exec(to);
+    let file;
+    let data;
+    let what;
+    if (brand) {
+      const part = PART_NAMES.find((p) => { const m = readManifest(partDir(ctx.solutionDir, p), p); return m && m.brand && m.brand[brand[1]]; });
+      if (!part) refuse(`No brand fact "${brand[1]}" stands in the design system of ${ctx.slug} yet.`);
+      if (!open || partOfStage(open.id) !== part || ctx.state.stages[open.id].status !== 'in_progress') refuse(`The brand fact "${brand[1]}" is written while its phase is being worked on, and it is not.`);
+      file = path.join(partDir(ctx.solutionDir, part), SYSTEM_PARTS[part].manifest);
+      data = readJson(file);
+      what = data.brand[brand[1]];
+    } else {
+      if (!open || !['spec', 'process-found'].includes(open.id) || ctx.state.stages[open.id].status !== 'in_progress') refuse(`The spec is written while its phase is being worked on, and it is not. To begin it: next ${ctx.slug}`);
+      file = path.join(ctx.solutionDir, 'spec.json');
+      data = loadSpec(ctx.solutionDir);
+      what = to === 'goal' ? data.goal : (Array.isArray(data.assumptions) ? data.assumptions : []).find((a) => a && a.id === to);
+      if (!what) refuse(`"${to}" is neither "goal" nor an assumption of the spec. Usage: ${usage}`);
+    }
+    what.confirmed_words = one;
+    if (to !== 'goal') what.confirmed = true;
+    delete what.takeover;
+    writeJson(file, data);
+    checkpoint(ctx, `the user's words recorded for ${to}`);
+    console.log(`Recorded for ${to}, as they typed it: "${one.slice(0, 300)}"`);
+  },
+
   // The user has one of their messages taken out of what the project keeps.
   strike({ pos, opt }) {
     const ctx = context(opt, null);
@@ -4210,7 +4495,7 @@ const commands = {
     if (!Number.isInteger(n) || n < 1) refuse('Usage: strike <the number of the message> --by NAME --words "their request"   (see the numbers with: messages)');
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a message out is the user\'s decision: --by <name> --words "<their request>" (or --message <number>).');
     requireHooks(ctx);
-    requireUserWords(ctx, opt.words, null, 'ask for this');
+    requireUserWords(ctx, opt, null, 'ask for this');
     const dir = path.join(ctx.rootDir, WORDS_DIRNAME);
     const heading = new RegExp(`^## [^\\n]*\\bmessage ${n}[ \\t]*$`, 'm');
     let done = null;
@@ -4263,7 +4548,7 @@ const commands = {
     const ctx = { rootDir, solutionDir, state, slug };
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a state file that something else changed is the user\'s decision: --by <name> --words "<their reply>" (or --message <number>).');
     requireHooks(ctx);
-    requireUserWords(ctx, opt.words, null, 'decide this');
+    requireUserWords(ctx, opt, null, 'decide this');
     log(state, 'state-accepted', idsOf(state)[0], `${opt.by}: "${opt.words.trim().slice(0, 300)}"`);
     saveState(solutionDir, state);
     console.log(`The state file of ${slug} is taken as it stands, on ${opt.by}'s word, and signed again. Run: status ${slug}`);
@@ -4282,6 +4567,17 @@ const commands = {
   },
 
   restore({ pos, opt }) {
+    // The progress record itself, from the last save on the server.
+    if (pos[1] === 'state') {
+      const { rootDir } = context(opt, null);
+      const dir = path.join(rootDir, pos[0]);
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(pos[0]) || !exists(path.join(dir, 'state.json'))) refuse(`No solution "${pos[0]}" in ${rootDir}.`);
+      if (signedHere(dir)) refuse(`This machine wrote the progress record of ${pos[0]} itself and checks it by its own signature. If a command says that the signature does not hold, do what that message says.`);
+      const c = takeSaved(rootDir, dir);
+      if (!c) refuse(`The progress record of ${pos[0]} is the last saved one already, or there is no saved one to take. Nothing was changed.`);
+      console.log(`The progress record of ${pos[0]} is the last saved one again (${c.where}). What stood here is kept beside it, in state.json.bak. Tell the user what was found. Next: status ${pos[0]}`);
+      return;
+    }
     const ctx = context(opt, pos[0]);
     // Files changed where no work is open: a phase after the open one, or a recorded report.
     const off = untouchedDiff(ctx).find((d) => d.stage === pos[1]);
@@ -4323,13 +4619,39 @@ const commands = {
     if (!diff.length) refuse(`No file of ${ctx.slug} changed where no work is open, so there is nothing to accept.`);
     if (typeof opt.by !== 'string' || !opt.by.trim() || typeof opt.words !== 'string' || !opt.words.trim()) refuse(`Accepting changed files records who said so and their own words: accept-files ${ctx.slug} --by <name> --words "<their own words>".`);
     requireHooks(ctx);
-    requireUserWords(ctx, opt.words, null, 'accept these files');
+    requireUserWords(ctx, opt, null, 'accept these files');
     const names = diff.map((d) => `${d.stage}: ${[...d.added, ...d.changed, ...d.removed].join(', ')}`).join(' | ');
     log(ctx.state, 'files-accepted', null, `${opt.by}: "${opt.words.trim()}" (${names})`);
     settleUntouched(ctx, { accept: true });
     saveState(ctx.solutionDir, ctx.state);
     checkpoint(ctx, 'changed files accepted by the user');
     console.log(`Accepted on ${opt.by}'s word. Work goes on from the files as they stand: ${names}`);
+  },
+
+  // What the product cost so far and which checks found something. It is read
+  // by the person who decides; no command skips a check because of it.
+  costs({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse('Usage: costs <slug> [--json]');
+    const sum = sumCosts(readCosts(ctx.solutionDir));
+    let size = null;
+    try {
+      const spec = loadSpec(ctx.solutionDir);
+      const plan = loadBuildPlan(ctx.solutionDir) || {};
+      size = { ids_in_the_spec: Object.values(specIds(spec)).flat().length, slices: Array.isArray(plan.slices) ? plan.slices.length : 0 };
+    } catch (e) { if (!(e instanceof Refusal)) throw e; }
+    if (opt.json) { console.log(JSON.stringify({ solution: ctx.slug, size, ...sum }, null, 2)); return; }
+    if (!sum.since) { console.log(`Nothing is counted for ${ctx.slug} yet. Every agent run that is handed in, and every check the orchestrator makes, is counted from its next hand-in on.`); return; }
+    console.log(`${ctx.state.name}: ${sum.agent_runs} agent run(s) handed in since ${sum.since.slice(0, 10)}${size ? `, for a product of ${size.ids_in_the_spec} id(s) in the spec and ${size.slices} slice(s)` : ''}.`);
+    const levels = (x) => ['blocking', 'major', 'minor'].filter((k) => x[k]).map((k) => `${x[k]} ${k}`).join(', ') || 'nothing';
+    console.log('By phase:');
+    for (const p of sum.phases) console.log(`  ${p.phase}: ${p.makers} run(s) that made something, ${p.checkers} that checked it and found ${levels(p)}; ${p.code_checks} check(s) by code, ${p.code_found} of them found something`);
+    if (sum.checkers.length) console.log('Who checked, and what came of it:');
+    for (const c of sum.checkers) console.log(`  ${roleTitle(c.agent)} at ${c.phase}: ${c.runs} run(s), sent the work back ${c.sent_back} time(s), found ${levels(c)}`);
+    if (sum.code_checks.length) console.log('What the orchestrator checked by code:');
+    for (const c of sum.code_checks) console.log(`  ${c.check}: ran ${c.ran} time(s), found something ${c.found_something} time(s)`);
+    if (sum.unread) console.log(`${sum.unread} line(s) of ${COSTS_FILE} cannot be read and are not counted.`);
+    console.log('Not counted: an agent that handed nothing in, a report that had to be written again, and the tokens used. A check that found nothing here may still find something in the next product: nothing is skipped because of these numbers.');
   },
 
   questions({ pos, opt }) {
@@ -4348,13 +4670,25 @@ const commands = {
     const q = (ctx.state.questions || []).find((x) => x.id === pos[1]);
     if (!q) refuse(`No domain question "${pos[1]}" in ${ctx.slug}. See: questions ${ctx.slug}`);
     if (q.status !== 'open') refuse(`${q.id} is already closed.`);
-    if (typeof opt.settled === 'string' && opt.settled.trim()) {
-      // A point that turned out to need nothing from the user. The reason is
-      // kept and shown to them when the stage is presented.
-      q.status = 'settled';
-      q.reason = opt.settled.trim();
-      q.closed_at = now();
-      log(ctx.state, 'question-settled', q.stage, `${q.id}: ${q.reason}`);
+    if (opt.settled !== undefined) {
+      // A point that seems to need nothing from the user. Whoever proposes
+      // that does not decide it: the Domain Expert does. The reason is kept
+      // and shown to the user when the stage is presented.
+      if (typeof opt.settled !== 'string' || opt.settled.trim().length < MIN_REASON_CHARS) refuse(`Closing a question without the user needs its reason, in a sentence the ${roleTitle(QUESTION_CHECKER)} and the user can judge: --settled "<why it needs nothing from them>".`);
+      if (q.for_user) refuse(`The ${roleTitle(QUESTION_CHECKER)} has judged ${q.id} already and says it needs the user (${q.for_user.report}). Put it to them, and record their reply with: answer ${ctx.slug} ${q.id} --by <name> --words "<their reply>"`);
+      q.proposal = { n: (q.proposal ? q.proposal.n : 0) + 1, why: opt.settled.trim(), at: now() };
+      log(ctx.state, 'question-proposed', q.stage, `${q.id} to be closed without the user: ${q.proposal.why}`);
+      saveState(ctx.solutionDir, ctx.state);
+      checkpoint(ctx, `question ${q.id}: closing it without the user is proposed`);
+      console.log(`${q.id} stays open until the ${roleTitle(QUESTION_CHECKER)} agrees.\n${proposalLine(q).replace('<slug>', ctx.slug)}`);
+      return;
+    } else if (opt.checked) {
+      if (!checkSettled(ctx, q)) {
+        saveState(ctx.solutionDir, ctx.state);
+        checkpoint(ctx, `question ${q.id} goes to the user`);
+        console.log(`The ${roleTitle(QUESTION_CHECKER)} does not agree: ${q.id} needs the user. It stays open. Put it to them in plain words, with what ${q.for_user.report} says is at stake, and end your turn.`);
+        return;
+      }
     } else if (opt.decided !== undefined) {
       // In a takeover the Product Manager answers what the user never said:
       // a preference is decided for them, a fact is assumed with the most
@@ -4371,19 +4705,22 @@ const commands = {
       takeoverEntry(ctx.rootDir, { kind, slug: ctx.slug, stage: q.stage, text: `${q.id}: ${q.text.replace(/\s+/g, ' ').slice(0, 400)} Answer: ${q.words}`, why: opt.why.trim(), touches });
       log(ctx.state, 'question-decided', q.stage, `${q.id} decided for the user in takeover ${tk.n} (${kind}): "${q.words}"`);
     } else {
-      if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('An answer records who gave it and their own words: answer <slug> <id> --by <name> --words "<their reply>". For a point that needs nothing from the user: --settled "<why>".');
+      let from = null;
+      if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('An answer records who gave it and their own words: answer <slug> <id> --by <name> --words "<their reply>". For a point that needs nothing from the user: --settled "<why>", and the Domain Expert has to agree.');
       requireHooks(ctx);
-      requireUserWords(ctx, opt.words, q.turn, `answer ${q.id}`, q.at);
+      from = requireUserWords(ctx, opt, q.turn, `answer ${q.id}`, q.at);
       q.status = 'answered';
       q.by = opt.by;
       q.words = opt.words.trim();
       q.closed_at = now();
+      delete q.proposal;
+      if (from) q.note = writeNote(ctx, 'answers.md', `${q.id}, asked by the ${roleTitle(q.from)}: ${q.text.replace(/\s+/g, ' ').slice(0, 300)}`, from, asTyped(from.text, opt.words) || opt.words);
       log(ctx.state, 'question-answered', q.stage, `${q.id} ${opt.by}: "${q.words}"`);
     }
     saveState(ctx.solutionDir, ctx.state);
     checkpoint(ctx, `question ${q.id} closed`);
     const left = openQuestions(ctx.state);
-    console.log(`${q.id} is closed.${left.length ? ` Still open: ${left.map((x) => x.id).join(', ')}.` : ' No domain question is open.'} Save the user's answer word for word in notes/, and reopen the spec if it changes how the process works.`);
+    console.log(`${q.id} is closed.${left.length ? ` Still open: ${left.map((x) => x.id).join(', ')}.` : ' No domain question is open.'}${q.note ? ` The user's words are copied into ${q.note}.` : ''}${q.status === 'answered' ? ' Reopen the spec if the answer changes how the process works.' : ''}`);
   },
 
   sprint({ pos, opt }) {
@@ -4501,6 +4838,8 @@ const commands = {
       if (s.active) { console.log(`Takeover ${s.active.n} is running since ${String(s.active.started_at).slice(0, 16).replace('T', ' ')} UTC, for ${s.active.by} (${choiceName(s.active.choice)}). It ends with their next message.${takeoverNote(ctx, s.active)}`); return; }
       if (s.unverifiable) { console.log('A takeover is on record, but the record of the user\'s messages cannot be checked on this machine, so it gives no authority here. Their next message ends it and starts a record that can be checked.'); return; }
       const last = s.record.log.slice(-1)[0];
+      // Asked before a takeover starts, while the user is still there to act on it.
+      reachLines(keysInReach(path.dirname(rootDir), rootDir)).forEach((l) => console.log(l));
       console.log(last ? `No takeover is running. Takeover ${last.n} ended on ${String(last.ended_at).slice(0, 16).replace('T', ' ')} UTC, when ${last.by} wrote again. What it decided: takeover report` : 'No takeover is running, and none has run in this workspace.');
       return;
     }
@@ -4554,11 +4893,14 @@ const commands = {
         const saved = saveAsLeft(rootDir, n);
         unsaved = { count: startList(rootDir, n).length, saved };
       } catch (e) { unsaved = { failed: String((e && (e.code || e.message)) || e).slice(0, 160) }; }
-      const record = { n, by: opt.by.trim(), started_at: now(), turn, asked_turn: asked.turn, choice, choice_checked: Boolean(picked), instructions, allow, hold, leave, note_on: noteOn, unsaved, entries: [] };
+      const record = { n, by: opt.by.trim(), started_at: now(), turn, asked_turn: asked.turn, choice, choice_checked: Boolean(picked), instructions, allow, hold, leave, note_on: noteOn, unsaved, keys: keysInReach(path.dirname(rootDir), rootDir).filter((k) => k.kind !== 'other'), entries: [] };
       writeTakeover(rootDir, { n: record.n, active: record, log: s.record.log });
       for (const slug of solutions(rootDir)) { const dir = path.join(rootDir, slug); const st = tryState(dir); if (st) { log(st, 'takeover-started', idsOf(st)[0], `takeover ${record.n} for ${record.by} (${choice})`); saveState(dir, st); } }
       console.log(`Takeover ${record.n} has started, for ${record.by}, on their message ${asked.turn}${picked ? '' : ' (their choice on the popup is recorded as you gave it: no message of theirs holds it)'}. It ends with their next message.${takeoverNote(ctx, record)}`);
       if (unsaved.saved) console.log(unsaved.saved);
+      reachLines(record.keys).forEach((l) => console.log(l));
+      const eyes = browserNote();
+      if (eyes) console.log(`${eyes} Tell the user before they leave: the work would stop there without them.`);
       if (leave.length) console.log('Say to them now, in one or two plain sentences, how far the work can get with those subjects left open: a phase that cannot be finished without one of them waits for them.');
       console.log('Carry on: run next <slug> and do what it says, phase after phase, to the end.');
       return;
@@ -4633,7 +4975,7 @@ const commands = {
     let quoted = null;
     for (const id of ids) {
       const tk = of(ctx.state.stages[id].confirmed.takeover.n);
-      quoted = requireUserWords(ctx, opt.words, tk ? tk.turn : null, `keep "${id}"`, tk ? tk.started_at : null);
+      quoted = requireUserWords(ctx, opt, tk ? tk.turn : null, `keep "${id}"`, tk ? tk.started_at : null);
     }
     for (const id of ids) {
       const c = ctx.state.stages[id].confirmed;
@@ -4698,7 +5040,9 @@ function nextAction(ctx) {
   const base = { stage: stage.id, phase: open.index + 1, of: pipelineOf(ctx.state).length, word: phaseWord(stage.id), title: stage.title, framework_steps: stage.steps, maker: stage.maker, makers: makersOf(stage), maker_title: roleTitle(stage.maker), auditors: stage.auditors, round: st.round };
   const result = nextStep(ctx, open, stage, st, base, tk);
   // Open questions travel with every instruction until the user has answered.
-  if (result.action !== 'questions') result.instruction += questionsNote(ctx);
+  if (!['questions', 'question-check'].includes(result.action)) result.instruction += questionsNote(ctx);
+  const eyes = browserNote(ctx);
+  if (eyes) { result.browser_missing = true; result.instruction += `\n${eyes} Tell the user, once.`; }
   if (tk) { result.takeover = tk.n; result.instruction += takeoverNote(ctx, tk); }
   else if (keepNote) { result.unendorsed = toKeep; result.instruction += keepNote; }
   return result;
@@ -4738,6 +5082,7 @@ function nextStep(ctx, open, stage, st, base, tk = null) {
     return { ...base, action: 'audit', waiting, carried, hand_in: handInMark(st.digest), brief, instruction: `${proof}Dispatch a fresh auditor for each of: ${whoAll(waiting)}. Give each the round (${st.round}), the fingerprint of this hand-in (${handInMark(st.digest)}) and the orchestrator's brief, ${brief}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
   }
   const waitingOn = openQuestions(ctx.state);
+  if (waitingOn.some((q) => q.proposal)) return { ...base, action: 'question-check', questions: waitingOn, instruction: `The audits of "${stage.id}" passed. Before it can be confirmed, the ${roleTitle(QUESTION_CHECKER)} judges what you proposed to close without the user.${questionsNote(ctx)}` };
   if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) ${tk ? `are open. Decide each for ${tk.by}, unless it is about a subject they kept for themselves: answer ${ctx.slug} <id> --decided "<the answer>" --kind <choice | assumption> --why "<why>". A question about a subject they kept stays open, and this phase waits for them` : 'wait for the user'}.${questionsNote(ctx)}` };
   const minors = st.audits.reduce((n, a) => n + (Number(a.minor) || 0), 0);
   const settled = (ctx.state.questions || []).filter((q) => q.status === 'settled' && q.stage === stage.id && q.round === st.round);
@@ -4810,6 +5155,7 @@ function earlierScreensNote(ctx, stageId) {
 const ALWAYS_REAUDIT = new Set(['domain-guardian', 'tester', 'code-reviewer']);
 
 function damagedMessage(rootDir, slug, e) {
+  if (e instanceof NotTheSaved) return e.message;
   if (e instanceof Tampered) {
     const file = String(e.message).split(' was changed by')[0];
     return `The state file of ${slug || 'this solution'} was changed by something other than the orchestrator (${file}): its signature does not hold. Nothing goes on from a state nobody can vouch for. Tell the user. To put it back as the last save holds it: git checkout -- <that file> in the project (a state file the orchestrator wrote on this machine is taken again). If newer work was pulled in by hand, run: sync. If the user says the file is right as it stands: accept-state ${slug || '<slug>'} --by <name> --words "<their reply>". Its files stay closed until then, and the other solutions are not affected.`;
@@ -4915,6 +5261,7 @@ const HELP = `atelier orchestrator
                                      a state file changed outside the orchestrator is taken as it stands, on the user's word
   reopen <slug> <stage> --reason "..." [--kind "<a short label>"] [--by NAME --words "their words"] [--full]
                                      change a confirmed stage; a later stage runs again only if the change touches it (--full: all of them)
+  costs <slug> [--json]              the agent runs per phase so far, and which checks found something (for a later decision: nothing is skipped because of it)
   changes <slug> [--json]            every change: what changed by id, which phases ran again and why, which kept their confirmation and on what evidence
   run <slug> [--edition NAME] [--json]
                                      the edition to try (Base is the core alone); kept until changed. --on X-01 / --off X-02 for one trial only
@@ -4944,12 +5291,16 @@ const HELP = `atelier orchestrator
   keep-pin <slug> --by NAME --words "their reply"
                                      the user keeps the older version for a solution
   generate <slug>                    write the generated files now (every hand-in writes them too)
+  restore <slug> state               take the progress record last saved on the server, when the one on a new machine is not it
   restore <slug> <stage>             put a confirmed stage's files back as the user confirmed them
   restore <slug> <stage>|reports     put back files that changed where no work is open: a phase after the open one, or recorded reports
   accept-files <slug> --by NAME --words "their reply"
                                      the user says those changed files are right as they stand
   questions <slug> [--json]          the domain questions raised in reports, open and closed
-  answer <slug> <id> --by NAME --words "their reply"   (or --settled "why it needs nothing from the user")
+  answer <slug> <id> --by NAME --words "their reply"   (copied into notes/answers.md as they typed it)
+  answer <slug> <id> --settled "why it needs nothing from the user"   (stays open until the Domain Expert agrees)
+  answer <slug> <id> --checked   reads the Domain Expert's report on that proposal: closes the question, or puts it to the user
+  quote <slug> --message N --to <notes/FILE.md | goal | AS-01 | brand.FACT> [--only "the part that says it"]   copies the user's own words, as they typed them
   takeover start --by NAME --choice restricted|custom|full [--instructions "..."] [--allow-export "their words"] [--allow-accounts-money "their words"]
         [--allow-online "their words"] [--leave "subject | subject"] [--note-on "part | part"]
                                      the user asked the Product Manager to stand in for them while they are away; it ends with their next message
@@ -4992,6 +5343,7 @@ try {
     if (lastCtx && (MOVES_WORK.has(cmd) || SETTLES.has(cmd) || !lastCtx.state.untouched)) settleUntouched(lastCtx);
     runPendingSave();
     if (takeoverNotice && !args.opt.json) console.log(takeoverNotice);
+    if (recordNotice && !args.opt.json) console.log(recordNotice);
   }
 } catch (e) {
   if (e instanceof Refusal) {

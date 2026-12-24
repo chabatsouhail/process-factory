@@ -311,6 +311,12 @@ What holds [complete]:
 
 In a browser an opener names a `url` (a file path, or a path under the address the product answers at) and optional `steps`: `click`, `fill` with `value`, and `for`, which waits for something to show. In a terminal or in speech it names `run`: a command that prints that place in that state. A place or a state without an opener fails.
 
+A browser opens every place in every state once at each size of the devices the spec names (`technology.devices`): a phone small and large, a tablet upright and lying, a computer small and large, or the exact size where the spec gives one. Phones and tablets are opened as touch devices. At each size the orchestrator refuses a page that scrolls sideways, that holds something outside the window, that cuts off a text, or that lacks `<meta name="viewport" content="width=device-width, initial-scale=1">`. When a kind of device needs other steps to reach the state, the opener gives them under `on`, by kind, in place of `steps`:
+
+```json
+{ "place": "PL-02", "state": "default", "url": "design/prototype/index.html", "steps": [{ "click": "#list" }], "on": { "phone": [{ "click": "#menu" }, { "click": "#list" }] } }
+```
+
 ## interface.json (the interface, and the form of phases 4 to 6)
 
 `design/direction/interface.json`, written by the Head of Design in the design direction and read by every later design phase, by the orchestrator and by the user at confirmation.

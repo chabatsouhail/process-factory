@@ -375,3 +375,30 @@ test('opening accounts and spending money are lifted only by the user\'s own wor
   ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'full');
   assert.ok(bash(ws, MONEY[0]), 'a permission does not carry over to the next takeover');
 });
+
+test('keys that can pay or publish are named before the user leaves, and never their values', async () => {
+  const { keysInReach } = await import('../scripts/reach.mjs');
+  const ws = workspace();
+  atDirection(ws);
+  const secret = `sk_live_${'a1B2'.repeat(6)}`;
+  ws.project('.env', `STRIPE_SECRET_KEY=${secret}\nSTRIPE_TEST_KEY=sk_test_123456789\nVERCEL_TOKEN=abcdef123456\nMAIL_PASSWORD="hunter2hunter2"\nPORT=3000\nAPP_KEY=\n`);
+  ws.project('.env.example', 'STRIPE_SECRET_KEY=your-key-here\nAWS_SECRET_ACCESS_KEY=abc123abc123\n');
+  ws.project('config/settings.yml', 'paypal:\n  paypalClientSecret: "qwertyqwerty"\n');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-'));
+  fs.mkdirSync(path.join(home, '.aws'));
+  fs.writeFileSync(path.join(home, '.aws/credentials'), 'aws_secret_access_key = zzz\n');
+  const keys = keysInReach(ws.dir, ws.root, { env: { CLOUDFLARE_API_TOKEN: 'tok-tok-tok', SOME_PASSWORD: 'x1x1x1x1', HOME: '/x' }, home });
+  assert.deepEqual(keys.map((k) => [k.name, k.kind]), [['STRIPE_SECRET_KEY', 'payment'], ['paypalClientSecret', 'payment'], ['VERCEL_TOKEN', 'deployment'], ['signed in to Amazon Web Services', 'deployment'], ['CLOUDFLARE_API_TOKEN', 'deployment'], ['MAIL_PASSWORD', 'other']].sort((a, b) => keys.findIndex((k) => k.name === a[0]) - keys.findIndex((k) => k.name === b[0])));
+  assert.deepEqual(keys.slice(0, 2).map((k) => k.kind), ['payment', 'payment']);
+  // While the user is still there, and again when it starts.
+  const before = ws.must('takeover', 'status');
+  assert.match(before, /WARNING, tell the user before they leave: \d+ key\(s\)[^]*STRIPE_SECRET_KEY, in \.env: can move money/);
+  ws.say('/atelier:takeover');
+  ws.say(PICK('Restricted Permissions'));
+  const out = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
+  assert.match(out, /WARNING[^]*VERCEL_TOKEN, in \.env/);
+  ws.must('takeover', 'report');
+  const page = fs.readFileSync(path.join(ws.root, 'while-you-were-away.html'), 'utf8');
+  assert.match(page, /Keys that were within reach[^]*STRIPE_SECRET_KEY/);
+  for (const text of [before, out, page, fs.readFileSync(path.join(ws.root, 'takeover.json'), 'utf8')]) assert.ok(!text.includes(secret) && !text.includes('hunter2'));
+});

@@ -79,12 +79,14 @@ export function checkerTestTexts(cwd, testPaths) {
   for (const rel of arr(testPaths)) walk(path.resolve(cwd, String(rel)), false);
   return out;
 }
+// Does this text name this id, and not a longer one that starts with it?
+export const namesId = (id, text) => new RegExp(`(^|[^A-Za-z0-9-])${id}(?![A-Za-z0-9-])`).test(text);
 // Which ids a run proves. An id is proven when a test named with it ran and
 // passed, and no test named with it failed or was skipped.
 export function provenBy(tests, ids, checkerTests = null) {
   const proven = [];
   const unproven = [];
-  const holds = (id, text) => new RegExp(`(^|[^A-Za-z0-9-])${id}(?![A-Za-z0-9-])`).test(text);
+  const holds = namesId;
   for (const id of ids) {
     const named = tests.filter((t) => holds(id, t.name));
     const bad = named.filter((t) => !t.ok || t.skipped);
@@ -388,7 +390,15 @@ export function findBrowser() {
   }
   return null;
 }
-const OPENERS_HELP = 'The openers say how each place is brought into each state: { "openers": [{ "place": "PL-01", "state": "default", "url": "<a page, or a path>", "steps": [{ "click": "<selector>" }, { "fill": "<selector>", "value": "..." }, { "for": "<selector>" }] }] } for a product read in a browser, and { "place": "PL-01", "state": "default", "run": "<a command that prints that place in that state>" } for one read as a terminal or as speech.';
+// What stands in the way of reading a page on this machine, or null. Asked
+// at the start as well, so that nobody finds out at the end of a phase.
+export function browserProblem() {
+  if (typeof WebSocket === 'undefined') return `This machine runs Node ${process.versions.node}, and reading a page in a browser needs Node 22 or later. Install a newer Node.`;
+  if (findBrowser()) return null;
+  const named = (process.env.ATELIER_BROWSER || '').trim();
+  return named ? `ATELIER_BROWSER names "${named}", and nothing is there.` : 'No Chrome or Chromium was found on this machine. Install Google Chrome or Chromium, or name the browser that is there: ATELIER_BROWSER=<path to it>.';
+}
+const OPENERS_HELP = 'The openers say how each place is brought into each state: { "openers": [{ "place": "PL-01", "state": "default", "url": "<a page, or a path>", "steps": [{ "click": "<selector>" }, { "fill": "<selector>", "value": "..." }, { "for": "<selector>" }] }] } for a product read in a browser (it is opened at every size the users\' devices have; where a small screen is reached another way, "on": { "phone": [<steps>] } gives the steps there), and { "place": "PL-01", "state": "default", "run": "<a command that prints that place in that state>" } for one read as a terminal or as speech.';
 export function readOpeners(file) {
   let data;
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { openers: [], problem: `${fs.existsSync(file) ? `The openers file is not valid JSON (${e.message}).` : 'The openers file is missing.'} ${OPENERS_HELP}` }; }
@@ -399,7 +409,8 @@ export function readOpeners(file) {
 // design system. Returns { problems: [text], places: [{ place, state, opened, error, findings }] }.
 //   due     [{ place, state }] that must be openable now
 //   kind    browser | terminal | speech
-export function runningCheck({ kind, cwd, start = null, base = null, wait = null, openers, due, packed, timeout = 120 }) {
+//   sizes   what a page is opened at, for a browser (screens.mjs)
+export function runningCheck({ kind, sizes = [], cwd, start = null, base = null, wait = null, openers, due, packed, timeout = 120 }) {
   const problems = [];
   const mine = [];
   for (const d of due) {
@@ -410,13 +421,14 @@ export function runningCheck({ kind, cwd, start = null, base = null, wait = null
   }
   let places = [];
   if (kind === 'browser' && mine.length) {
+    const lack = browserProblem();
+    if (lack) return { problems: [`${lack} The pages cannot be read without it, and the orchestrator does not take anyone's word for what a page shows.`], places: [] };
     const chrome = findBrowser();
-    if (!chrome) return { problems: ['No Chrome or Chromium was found on this machine, so the pages cannot be read. Install one, or name it: ATELIER_BROWSER=<path to the browser>. The orchestrator does not take anyone\'s word for what a page shows.'], places: [] };
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-read-'));
     try {
       const [inFile, outFile] = [path.join(tmp, 'in.json'), path.join(tmp, 'out.json')];
-      fs.writeFileSync(inFile, JSON.stringify({ chrome, cwd, start, base, wait, openers: mine, model: packed }));
-      const r = spawnSync(process.execPath, [path.join(HERE, 'read-browser.mjs'), inFile, outFile], { encoding: 'utf8', timeout: (timeout + mine.length * 30) * 1000 });
+      fs.writeFileSync(inFile, JSON.stringify({ chrome, cwd, start, base, wait, openers: mine, sizes, model: packed }));
+      const r = spawnSync(process.execPath, [path.join(HERE, 'read-browser.mjs'), inFile, outFile], { encoding: 'utf8', timeout: (timeout + mine.length * sizes.length * 30) * 1000 });
       let out = null;
       try { out = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch { /* told below */ }
       if (!out) return { problems: [`The pages could not be read: the reader ${r.error ? `stopped (${r.error.message})` : `ended with exit code ${r.status}`}.${r.stderr ? ` ${r.stderr.trim().slice(-400)}` : ''}`], places: [] };
@@ -431,9 +443,17 @@ export function runningCheck({ kind, cwd, start = null, base = null, wait = null
       places.push({ place: o.place, state: o.state, ...read });
     }
   }
+  // What is off at every size is said once; what is off at some of them says where.
+  const told = new Map();
+  const tell = (p, line, once = false) => { if (!told.has(line)) told.set(line, []); if (p.size && !once) told.get(line).push(p.size); };
   for (const p of places) {
-    if (!p.opened) problems.push(`${p.place}, state "${p.state}" cannot be opened: ${p.error} A place or a state that cannot be opened fails.`);
-    for (const f of p.findings) if (f.rule !== 'opens') problems.push(`${p.place}, state "${p.state}": ${f.text}`);
+    if (!p.opened) tell(p, `${p.place}, state "${p.state}" cannot be opened: ${p.error} A place or a state that cannot be opened fails.`);
+    for (const f of p.findings) if (f.rule !== 'opens') tell(p, `${p.place}, state "${p.state}": ${f.text}`, f.once);
+  }
+  const labels = sizes.map((s) => `${s.width}x${s.height}`);
+  for (const [line, at] of told) {
+    const where = [...new Set(at)];
+    problems.push(where.length && where.length < labels.length ? `${line} (In a window of ${where.map((k) => { const s = sizes[labels.indexOf(k)]; return `${s.width} by ${s.height}, ${s.of[0]}`; }).join('; ')}.)` : line);
   }
   return { problems, places };
 }

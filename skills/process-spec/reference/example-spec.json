@@ -27,8 +27,8 @@
     "platform_reason": "Operators have only their own phones on the floor and supervisors share an office PC, so a responsive web app reaches both without installs.",
     "interface": "Employees, supervisors and the HR officer use it in a browser, on a phone or the office PC: they fill in short forms and tap to decide, and they get back lists, the state of each request and the leave balance. Nothing else exchanges with it.",
     "devices": [
-      "operator's own phone",
-      "shared office PC"
+      { "name": "operator's own phone", "kind": "phone" },
+      { "name": "shared office PC", "kind": "computer" }
     ],
     "stack": "open",
     "hosting": "open",

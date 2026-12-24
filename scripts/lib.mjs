@@ -588,14 +588,15 @@ export function readTakeover(rootDir) {
 
 // Where a takeover stands. It runs while the user has written nothing since
 // the message it started on. `ended_by` is the number of the message that
-// ended it, when one did.
+// ended it, when one did. The numbers start again on another machine, so a
+// message written after the takeover started ends it whatever its number.
 export function takeoverStanding(rootDir) {
   const record = readTakeover(rootDir);
   const active = record.active;
   if (!active) return { record, active: null, ended_by: null };
   const turn = readTurn(rootDir);
   const trusted = trustedMessages(rootDir);
-  const later = trusted && !trusted.problem ? trusted.messages.filter((m) => m.turn > active.turn).map((m) => m.turn) : [];
+  const later = trusted && !trusted.problem ? trusted.messages.filter((m) => m.turn > active.turn || Date.parse(m.at) > Date.parse(active.started_at)).map((m) => m.turn) : [];
   const endedBy = later.length ? Math.min(...later) : turn !== null && turn > active.turn ? turn : null;
   // A record of messages that cannot be checked here vouches for nothing:
   // the Product Manager then has no more authority than on any other day.
@@ -1215,6 +1216,27 @@ export function findQuoted(messages, words, afterTurn, afterAt) {
   const recent = messagesAfter(messages, afterTurn, afterAt);
   for (let i = recent.length - 1; i >= 0; i--) {
     if (` ${plainWords(recent[i].text)} `.includes(` ${wanted} `)) return recent[i];
+  }
+  return null;
+}
+
+// The part of a message that some quoted words stand for, exactly as the user
+// typed it: capitals, accents, punctuation and line breaks. Whoever quoted
+// them may have changed any of that, and what is kept is never the copy.
+export function asTyped(text, words) {
+  const body = String(text);
+  const wanted = plainWords(words).split(' ').filter(Boolean);
+  if (!wanted.length) return null;
+  const found = [];
+  for (const m of body.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) for (const w of plainWords(m[0]).split(' ').filter(Boolean)) found.push({ w, from: m.index, to: m.index + m[0].length });
+  for (let i = found.length - wanted.length; i >= 0; i--) {
+    if (!wanted.every((w, k) => found[i + k].w === w)) continue;
+    const from = found[i].from;
+    let to = found[i + wanted.length - 1].to;
+    // The mark that ends the sentence belongs to it.
+    const tail = /^[.!?…)"'”’]+/.exec(body.slice(to));
+    if (tail) to += tail[0].length;
+    return body.slice(from, to);
   }
   return null;
 }

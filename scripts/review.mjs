@@ -13,6 +13,7 @@ import {
   phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseOf, brandKeys,
 } from './lib.mjs';
 import { takeoverMark, WIDER_QUESTIONS } from './spec.mjs';
+import { deviceNames } from './screens.mjs';
 
 const MAX_SCREEN_FILES = 150;
 const MAX_SCREEN_BYTES = 8 * 1024 * 1024;
@@ -336,7 +337,7 @@ function specTabs(spec, names) {
     <h3>How success is measured</h3>${list(goal.success_measures).length ? `<ul>${list(goal.success_measures).map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : '<p class="muted">No measure yet.</p>'}
     ${goal.confirmed_words ? `<p class="said">You confirmed this goal in your words: “${esc(goal.confirmed_words)}”</p>` : takeoverMark(goal.takeover) ? `<p class="warn">This goal was chosen for you by the ${esc(LEAD_ROLE)} while you were away (takeover ${esc(goal.takeover.n)}). Why: ${esc(goal.takeover.why)}</p>` : '<p class="warn">You have not confirmed this goal in your own words yet.</p>'}`)
     + block('The process today and tomorrow', facts([['In one sentence', esc(sol.summary)], ['Today', esc(sol.current_process)], ['With the product', esc(sol.target_process)], ['Left out on purpose', list(sol.out_of_scope).length ? `<ul class="tight">${list(sol.out_of_scope).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '']]))
-    + block('Where it runs', facts([['Where it runs', esc(tech.platform)], ['Why', esc(tech.platform_reason)], ['Who or what uses it, and how', esc(tech.interface)], ['Devices', esc(list(tech.devices).join(', '))], ['Interface language', esc(tech.ui_language)], ['Stack', esc(tech.stack)], ['Hosting', esc(tech.hosting)], ['Constraints', esc(list(tech.constraints).join('; '))]]));
+    + block('Where it runs', facts([['Where it runs', esc(tech.platform)], ['Why', esc(tech.platform_reason)], ['Who or what uses it, and how', esc(tech.interface)], ['Devices', esc(deviceNames(spec).join(', '))], ['Interface language', esc(tech.ui_language)], ['Stack', esc(tech.stack)], ['Hosting', esc(tech.hosting)], ['Constraints', esc(list(tech.constraints).join('; '))]]));
 
   const exceptionsAt = new Map();
   for (const x of list(spec.exceptions)) for (const at of list(x.arises_at)) (exceptionsAt.get(at) || exceptionsAt.set(at, []).get(at)).push(x);
@@ -411,8 +412,12 @@ function proofHtml(solutionDir, spec, names, trace) {
   const must = (trace ? trace.must_prove : []).filter((id) => !found.has(id));
   const by = new Map(list(proof && proof.proven).filter((p) => p && typeof p.id === 'string').map((p) => [p.id, list(p.tests)]));
   const proven = must.filter((id) => by.has(id)).length;
+  const whole = list(proof && proof.runs).find((r) => r && r.broken && !r.broken.note);
+  const broke = whole ? ((readData(path.join(solutionDir, 'reports/build/breaks-proof.json')) || {}).ids || {}) : {};
+  const left = new Map(list(whole && whole.broken.left_to_review).map((x) => [x.id, x.why]));
+  const checked = (id) => (left.has(id) ? `Not broken by code: ${esc(left.get(id))} The Senior Software Engineer read this test instead.` : broke[id] ? `Broken on purpose: ${esc(broke[id].effect || '')} The test then failed.` : '<span class="muted">not broken</span>');
   const run = proof ? `<p>The workshop ran the tests itself, in a clean copy, with <code>${esc(proof.command || '')}</code>, and read the result of every single test. ${proof.ok ? 'Every run passed.' : proof.complete ? 'Not every run passed.' : 'Not every run is done yet.'}</p>` : '<p class="muted">The workshop has not run the tests of the whole product yet.</p>';
-  return `${run}<p>${proven} of ${must.length} rules, state changes and exceptions that the system must enforce are proven: a test named with the id ran and passed.</p>${table(['', 'What must hold', 'Proven by'], must.map((id) => [idTag(id), esc(names.get(id) || ''), by.has(id) ? by.get(id).map((t) => `<div><code>${esc(t)}</code></div>`).join('') : '<span class="muted">not proven yet</span>']))}`;
+  return `${run}<p>${proven} of ${must.length} rules, state changes and exceptions that the system must enforce are proven: a test named with the id ran and passed.</p>${whole ? `<p>To see that a test really checks its rule, the workshop breaks the rule on purpose in a copy, and that test must then fail. This was so for ${must.filter((id) => broke[id] && !left.has(id)).length}. ${left.size ? `${left.size} cannot be broken safely by code, and the Senior Software Engineer read their tests instead: they are marked below.` : ''}</p>` : ''}${table(['', 'What must hold', 'Proven by', ...(whole ? ['Does the test notice?'] : [])], must.map((id) => [idTag(id), esc(names.get(id) || ''), by.has(id) ? by.get(id).map((t) => `<div><code>${esc(t)}</code></div>`).join('') : '<span class="muted">not proven yet</span>', ...(whole ? [checked(id)] : [])]))}`;
 }
 
 // ---------- the design system model ----------
@@ -708,7 +713,7 @@ function checksTab(ctx) {
   const questions = settled.length ? block('Questions raised', `<h3>Questions the team raised in this phase</h3>${table(['', 'From', 'Question', 'Outcome'], settled.map((q) => [idTag(q.id), esc(roleTitle(q.from)), esc(q.text), q.status === 'answered' ? `You answered: “${esc(q.words)}”` : q.status === 'settled' ? `Closed without asking you: ${esc(q.reason)}` : '<span class="warn">still open</span>']))}`) : '';
   // What the workshop checked itself, and what the maker left out on purpose.
   const own = readData(path.join(solutionDir, `reports/${stageId}/checks-r${st.round}.json`)) || (stageId === 'build' ? readData(path.join(solutionDir, 'reports/build/read.json')) : null);
-  const ownNote = own ? `<p>The workshop itself read ${stageId === 'build' ? 'the product' : 'this phase'} against the design system: every look value is a value of the design system, each mark shows as the component the choosing rules give, and each message shows the wording of the catalogue. ${own.running || own.of ? `It opened ${esc((own.running || own).of)} place-and-state pairs to read what is really shown.` : ''}</p>` : '';
+  const ownNote = own ? `<p>The workshop itself read ${stageId === 'build' ? 'the product' : 'this phase'} against the design system: every look value is a value of the design system, each mark shows as the component the choosing rules give, and each message shows the wording of the catalogue. ${own.running || own.of ? `It opened ${esc((own.running || own).of)} views (each place, in each state${list((own.running || own).sizes).length ? `, in windows of ${list((own.running || own).sizes).map((z) => `${esc(z.width)} by ${esc(z.height)}`).join(', ')}, the sizes of your users' devices` : ''}) to read what is really shown, whether the page fits and whether anything is cut off.` : ''}</p>` : '';
   const left = list(st.gaps_left);
   const gaps = left.length ? block('Left out on purpose', `<h3>Left out of this phase on purpose</h3><p>The maker left these out and says why. The auditors judged each reason. Do you agree?</p>${table(['', 'What it is', 'Why it was left out'], left.map((g) => [idTag(g.id), esc(specNames(readData(path.join(solutionDir, 'spec.json')) || {}).get(g.id) || ''), esc(g.why)]))}`) : '';
   return { label: 'How it was checked', html: `<p class="honest">${esc(honest)}</p>${ownNote}${gaps}${sprintNote}<div class="cards">${cards.map((c) => `<article class="card" data-title="${esc(c.title)}" data-tags="" data-c="Check by ${esc(c.title)}">${c.html}</article>`).join('\n')}</div>${questions}` };
@@ -949,7 +954,8 @@ ${tk.instructions ? `<p>Your instructions, as they were understood: ${esc(tk.ins
 <p>Waited for you whatever happened: ${esc(waits.join('; ') || 'nothing')}.</p>
 ${lifted.length ? `<p>Done without waiting for you, by your choice of ${esc(choiceName(tk.choice))}: ${esc(lifted.join('; '))}.</p>` : ''}
 ${allowed.length ? `<p>Allowed by name, for this takeover only: ${esc(allowed.join('; '))}.</p>` : ''}
-${(tk.leave || []).length ? `<p>Subjects you kept for yourself: ${esc(tk.leave.join('; '))}.</p>` : ''}</section>
+${(tk.leave || []).length ? `<p>Subjects you kept for yourself: ${esc(tk.leave.join('; '))}.</p>` : ''}
+${list(tk.keys).length ? `<p class="warn">Keys that were within reach while you were away: ${list(tk.keys).map((k) => `<code>${esc(k.name)}</code> in ${esc(k.where)}`).join(', ')}. Nothing here shows whether one was used. Take them out of the project and keep them only where the product runs.</p>` : ''}</section>
 ${part(1, 'The goal chosen for you', 'Everything else is built towards it. If it is wrong, reopen phase 1.', data.goals.map((g) => ({ slug: g.slug, text: g.text, why: g.why })), 'No goal was chosen for you: every goal carries your own words.')}
 ${part(2, 'Assumptions about money, law, safety or personal data', 'Facts you never stated, taken with the most cautious answer and built as a setting where that was possible.', data.sensitive, 'None.')}
 ${part(3, 'Other assumptions', 'Facts you never stated, taken with the most cautious answer.', data.assumptions, 'None.')}

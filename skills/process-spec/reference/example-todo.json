@@ -26,7 +26,7 @@
     "platform_reason": "A task comes to mind anywhere, and the phone is the one thing always at hand; some of those places have no connection.",
     "interface": "One person uses it, on a phone screen, by touch: they type a task and tap to tick it off or drop it, and they get back the list of what is open, what is due today and what is late.",
     "devices": [
-      "the person's own phone"
+      { "name": "the person's own phone", "kind": "phone" }
     ],
     "stack": "open",
     "hosting": "open",

@@ -213,7 +213,7 @@ const ARRANGE = 'body{margin:0}main{display:flex;flex-direction:column;align-ite
 export function prototypeFiles({ change = (list) => list, head = '', states = STATES } = {}) {
   const out = {};
   for (const state of states) {
-    out[`design/prototype/${state === 'default' ? 'index' : state}.html`] = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Leave request</title>\n<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="components.css">\n<style>${ARRANGE}</style>${head}</head>\n<body><main data-place="PL-01" data-state="${state}">\n${change(things(state), state).map((t) => (typeof t === 'string' ? t : tagOf(t))).join('\n')}\n</main></body></html>\n`;
+    out[`design/prototype/${state === 'default' ? 'index' : state}.html`] = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leave request</title>\n<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="components.css">\n<style>${ARRANGE}</style>${head}</head>\n<body><main data-place="PL-01" data-state="${state}">\n${change(things(state), state).map((t) => (typeof t === 'string' ? t : tagOf(t))).join('\n')}\n</main></body></html>\n`;
   }
   out['design/prototype/openers.json'] = J({ openers: states.map((state) => ({ place: 'PL-01', state, url: `design/prototype/${state === 'default' ? 'index' : state}.html` })) });
   return out;
@@ -229,14 +229,35 @@ export function productFiles({ change = (list) => list, head = '', extra = {} } 
   for (const ds of Object.keys(TAG)) out[`app/components/${ds}.js`] = build(ds);
   const byState = Object.fromEntries(STATES.map((s) => [s, change(things(s), s)]));
   out['app/pages/request.js'] = `// The place PL-01, built from the components of the design system.\nconst state = new URLSearchParams(location.search).get('state') || 'default';\nconst THINGS = ${JSON.stringify(byState, null, 1)};\nconst place = document.getElementById('place');\nplace.setAttribute('data-place', 'PL-01');\nplace.setAttribute('data-state', state);\nplace.innerHTML = THINGS[state].map((t) => (typeof t === 'string' ? t : window.ui[t.ds](t))).join('');\n`;
-  out['app/pages/request.html'] = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Leave request</title>\n<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="../components.css">\n<style>${ARRANGE}</style>${head}</head>\n<body><main id="place"></main>\n${Object.keys(TAG).map((ds) => `<script src="../components/${ds}.js"></script>`).join('\n')}\n<script src="request.js"></script>\n</body></html>\n`;
+  out['app/pages/request.html'] = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leave request</title>\n<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="../components.css">\n<style>${ARRANGE}</style>${head}</head>\n<body><main id="place"></main>\n${Object.keys(TAG).map((ds) => `<script src="../components/${ds}.js"></script>`).join('\n')}\n<script src="request.js"></script>\n</body></html>\n`;
   out[OPENERS] = J({ openers: STATES.map((state) => ({ place: 'PL-01', state, url: `app/pages/request.html?state=${state}`, steps: [{ for: '[data-ds]' }] })) });
   return { ...out, ...extra };
 }
 // What the build plan says about the interface of that product.
 export const PLAN_INTERFACE = { paths: ['app/pages', 'app/components'], components: 'app/components', components_css: 'app/components.css', open: { kind: 'browser', openers: OPENERS } };
-// The QA Engineer's tests: each is named with the id it proves.
-export const specTests = (ids, body = '() => {}') => `const test = require('node:test');\n${ids.map((id) => `test('${id} holds', ${body});`).join('\n')}\n`;
+// The QA Engineer's tests: each is named with the id it proves, and fails when
+// that rule is broken. In this product a rule is a line that names it, and a
+// broken one says so. Whether real behaviour is broken and noticed is tested
+// on a product with real behaviour, in breaks.test.mjs.
+const LOOK_FOR = `const fs = require('node:fs');
+const path = require('node:path');
+const code = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (['node_modules', '.git', 'workshop', 'breaks.json', 'spec-tests'].includes(d.name) ? [] : d.isDirectory() ? code(path.join(dir, d.name)) : [fs.readFileSync(path.join(dir, d.name), 'utf8')]));
+const all = code(process.cwd()).join('\\n');
+const holds = (id) => { if (all.includes(id + ' BROKEN')) throw new Error(id + ' does not hold'); };
+`;
+export const specTests = (ids, body = null) => `const test = require('node:test');\n${body ? '' : LOOK_FOR}${ids.map((id) => `test('${id} holds', ${body || `() => holds('${id}')`});`).join('\n')}\n`;
+// How the Software Engineer says each of those rules is broken: { file: content }.
+// \`read\` gives the code files as { file: content }; \`folderOf\` the tests folder an entry belongs to.
+export function breaksFor(ids, code, folderOf) {
+  const out = {};
+  for (const id of ids) {
+    const hit = Object.entries(code).map(([file, content]) => [file, [`// ${id}\n`, `"${id}"`].find((f) => content.split(f).length === 2)]).find(([, find]) => find);
+    if (!hit) continue;
+    const [file, find] = hit;
+    (out[`${folderOf(file)}/breaks.json`] ||= []).push({ id, file, find, replace: find.replace(id, `${id} BROKEN`), effect: `What ${id} forbids is let through.` });
+  }
+  return Object.fromEntries(Object.entries(out).map(([file, breaks]) => [file, J({ breaks })]));
+}
 
 // ---------- any spec, and a product that is printed, not drawn ----------
 // What a Head of Design and a UX Designer would write for a spec the fixture

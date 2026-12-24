@@ -1,6 +1,8 @@
 // Spec gap checker and renderer for the eight-part process model.
 // A spec is plain JSON so that agents and scripts read the same source of truth.
 
+import { readDevice, deviceNames, DEVICES_HELP } from './screens.mjs';
+
 const PREFIX = {
   outcomes: 'O', actors: 'A', entities: 'E', events: 'EV', workflows: 'W',
   rules: 'R', records: 'RC', exceptions: 'EX', config: 'C', assumptions: 'AS', open_questions: 'Q', extensions: 'X',
@@ -237,6 +239,9 @@ export function checkSpec(spec, { whole = true } = {}) {
     const message = 'Whether the product has an interface is not decided. Answer in plain words: does anyone or anything interact with this product, who or what, and how do they give it something and get something back? An interface is any point where someone, or something, exchanges with the product. It does not have to be a screen. The design phases follow this answer.';
     if (Number(spec.workshop_spec) >= 2) err('technology.interface', message); else warn('technology.interface', message);
   }
+  // The devices say at which sizes every screen is opened and read.
+  arr(tech.devices).forEach((d, i) => { const { problem } = readDevice(d); if (problem) (typeof d === 'string' ? warn : err)(`technology.devices[${i}]`, problem); });
+  if (!arr(tech.devices).length) warn('technology.devices', `No device is named, so a product with screens is looked at as a phone and as a computer. ${DEVICES_HELP}`);
   if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The Solution Architect will propose one at the architecture stage unless the user or the workshop profile names it.');
 
   // IDs: format and uniqueness.
@@ -506,7 +511,7 @@ export function renderSpec(spec, lockLine) {
   out.push(table(['Item', 'Decision'], [
     ['Where it runs', `${tech.platform || 'open'}${tech.platform_reason ? ' (' + tech.platform_reason + ')' : ''}`],
     ['Interface', tech.interface || ''],
-    ['Devices', arr(tech.devices).join(', ')],
+    ['Devices', deviceNames(spec).join(', ')],
     ['Stack', tech.stack || 'open'],
     ['Hosting', tech.hosting || 'open'],
     ['Interface language', tech.ui_language || ''],

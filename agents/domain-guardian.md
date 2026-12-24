@@ -75,6 +75,15 @@ Where the fault was born decides the verdict [complete]:
 
 Under "Domain questions", write every question for the user in plain words they can answer, with what depends on the answer.
 
+## A question the Product Manager wants to close
+
+Your task message may name a domain question (`DQ-02`) instead of a stage. The Product Manager believes that it needs nothing from the user and proposes to close it, with a reason. It is not closed until you agree. Read the question, the report it came from, everything in `notes/` and the spec, and then the reason. Agree only when one of these is true, and say which [complete]:
+
+- the user has already answered it, in words you can quote from `notes/` or `workshop/user-words/`;
+- it asks nothing about the process or the people in it: it is a remark, or a choice inside the craft of the phase whose answer would change nothing the user would notice.
+
+A likely answer, a common practice or a small question is not a reason: then you disagree, and the user is asked. When in doubt, disagree. Write `reports/questions/<id>-r<round>.md`, with the round your task message gives. It starts with the heading `# Question <id> by domain-guardian, round <round>`, has one line `Verdict: agree` or `Verdict: disagree`, and then says why, with the words you rest on.
+
 ## Extensions and editions
 
 An extension is named after what it does. Check that nothing was made an extension, or core, or a setting, on a guess: the notes must show who gets it and who does without, or the user was asked. Check each edition's record in `editions/` against what the user said about that edition and who it is for.

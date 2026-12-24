@@ -9,7 +9,7 @@ import path from 'node:path';
 import {
   EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
   RELEASE, workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
-  confirmTasks, writeTexts, confirmWireframes, nextOf, denied, passSprints,
+  confirmTasks, writeTexts, confirmWireframes, nextOf, denied, passSprints, writeBreaks,
   RISK, NOTHING_ELSE, F, put, passSteps, STEP_WHY, BUILDER_REPORT,
 } from './helpers.mjs';
 
@@ -522,6 +522,7 @@ test('message wording is written with the wireframes, and tokens and wording are
   project('app/main.js', ids.map((id) => `// ${id}`).join('\n') + '\n');
   project('tests/main.test.js', ids.map((id) => `// ${id}`).join('\n') + '\n');
   ws.write('demo/reports/build/sprints/SL-01/builder-r1.md', BUILDER_REPORT('SL-01'));
+  writeBreaks(ws, 'demo');
   r = ws.run('sprint', 'demo', 'submit');
   assert.match(r.out, /cannot be handed in: the interface code does not follow the design system\.[^]*The component "button" is built nowhere in the components folder, and marks of the wireframes resolve to it\.[^]*Mark MK-01 \(action "ask-leave"\) stands nowhere in the interface code/);
   // The generated files are written by the orchestrator at every hand-in: nobody has to remember to.
@@ -615,6 +616,9 @@ test('an audit is read from the auditor\'s report, not from the command', () => 
   assert.equal(entry.verdict, 'fail');
   assert.equal(entry.blocking, 1);
   assert.equal(entry.summary, 'The refusal has no way out');
+  // The count of what the checks found has it too, once: the refused reports are not counted.
+  const mine = JSON.parse(ws.must('costs', 'demo', '--json')).checkers.filter((x) => x.agent === first && x.phase === 'design-direction');
+  assert.deepEqual(mine.map((x) => [x.sent_back, x.blocking]), [[1, 1]]);
 });
 
 test('a confirmation must quote what the user wrote after the audits passed', () => {

@@ -14,6 +14,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" next <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" sprint <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" costs <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" changes <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" system
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" branch
@@ -36,6 +37,8 @@ Then tell the user, in this order and in plain words [complete]:
 7. **Open domain questions and unconfirmed assumptions**, from `questions <slug>` (the register of what agents asked, with what is still open) and from `check`, brand questions from the Head of Design included.
 8. **The design system**, when it matters: which version this solution is designed against for its rules and for its look, from `system`, whether a newer version only adds to it (nothing to do) or changes it (the user decides to take it or keep theirs), and whether this solution's own design direction or visual design system stage will publish a new version when confirmed.
 9. **Where the work is saved**, when they ask or when something is off: the branch from `branch`. Work is saved after every step, confirmed or not.
+
+When they ask what the work costs, or which checks are worth it, `costs <slug>` gives the agent runs per phase and which checks found something. Give the numbers and say what they do not hold (the command prints it). Never propose to skip a check on them yourself: that is the user's decision, after more than one product.
 
 Say honestly how things were checked: before phase 8 on paper, from phase 8 on by tests that run.
 

@@ -416,11 +416,23 @@ const BUILDER_REPORT = (slice, round = 1) => `# Build sprint ${slice}, by builde
 // What the system must prove with a test: rules it enforces, transitions, exceptions.
 const mustProve = (ws, slug) => JSON.parse(ws.must('trace', slug, '--json')).must_prove;
 
+// How each rule is broken on purpose, as the Software Engineer writes it down.
+function writeBreaks(ws, slug) {
+  const plan = ws.read(`${slug}/architecture/build-plan.json`);
+  const code = {};
+  const walk = (rel) => { for (const d of fs.readdirSync(path.join(ws.dir, rel), { withFileTypes: true })) { const p = `${rel}/${d.name}`; if (d.isDirectory()) walk(p); else code[p] = fs.readFileSync(path.join(ws.dir, p), 'utf8'); } };
+  for (const p of plan.code_paths) if (fs.existsSync(path.join(ws.dir, p))) walk(p);
+  for (const k of ['tokens_path', 'messages_path', 'settings_path']) delete code[plan[k]];
+  const extension = (file) => (plan.extensions || []).find((x) => file.startsWith(`${x.code}/`));
+  for (const [rel, content] of Object.entries(F.breaksFor(mustProve(ws, slug), code, (file) => (extension(file) ? extension(file).tests : plan.test_paths[0])))) ws.project(rel, content);
+}
+
 // The Software Engineer hands in the slice that is due.
 function sprintHandIn(ws, slug) {
   const next = nextOf(ws, slug);
   assert.equal(next.action, 'sprint-build', `expected a sprint to build, got ${next.action}`);
   ws.write(`${slug}/reports/build/sprints/${next.sprint.id}/builder-r${next.sprint.round}.md`, BUILDER_REPORT(next.sprint.id, next.sprint.round));
+  writeBreaks(ws, slug);
   ws.must('sprint', slug, 'submit');
   return next.sprint;
 }
@@ -449,7 +461,7 @@ function passSprints(ws, slug = 'demo') {
 }
 
 export {
-  F, put, passSteps, withPlaces, STEP_WHY, TESTS_REVIEW, SPRINT_REPORT, BUILDER_REPORT, mustProve, sprintHandIn, sprintCheck, passSprints,
+  F, put, passSteps, withPlaces, STEP_WHY, TESTS_REVIEW, SPRINT_REPORT, BUILDER_REPORT, mustProve, writeBreaks, sprintHandIn, sprintCheck, passSprints,
   SCREENS, RELEASE, RISK, NOTHING_ELSE, MAKER_REPORT, usualList, PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,

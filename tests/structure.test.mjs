@@ -122,7 +122,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   // The QA Engineer proves what this slice covers, and no more is asked of it yet.
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /The QA Engineer's pass cannot be recorded[^]*No test that ran and passed proves/);
   writeProof(ws, 'demo', proveOf(ids.slice(0, half)));
-  assert.match(sprintCheck(ws, 'demo', 'tester').out, /Recorded: tester says pass\. The orchestrator ran its tests in a clean copy: they pass, and each id of the slice is proven by a test named with it \(reports\/build\/sprints\/SL-01\/run-r1\.json\)\. Still to report: Senior Software Engineer/);
+  assert.match(sprintCheck(ws, 'demo', 'tester').out, /Recorded: tester says pass\. The orchestrator ran its tests in a clean copy: they pass, and each id of the slice is proven by a test named with it \(reports\/build\/sprints\/SL-01\/run-r1\.json\)\. The orchestrator broke \d+ rule\(s\) on purpose, one at a time, and each time a test named with that rule failed\. Still to report: Senior Software Engineer/);
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /already reported on this round of the sprint/);
 
   // Code changed after the hand-in is not what was checked.
@@ -161,8 +161,13 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   next = nextOf(ws, 'demo');
   assert.deepEqual([next.action, next.sprint.id, next.sprint.round], ['sprint-build', 'SL-02', 1]);
   ws.project('app/more.js', '// the second slice, without its ids yet\n');
+  ws.write('demo/reports/build/sprints/SL-02/builder-r1.md', BUILDER_REPORT('SL-02', 1));
+  assert.match(ws.run('sprint', 'demo', 'submit').out, /REFUSED[^]*No entry says how to break T-01/, 'a rule nobody can break yet is not in the code');
+  const firstTests = fs.readFileSync(path.join(ws.dir, 'tests/main.test.js'), 'utf8');
+  code(ws, ids);
+  ws.project('tests/main.test.js', firstTests);
   sprintHandIn(ws, 'demo');
-  writeProof(ws, 'demo', prove);
+  // Its ids are in the code and in breaks.json, and in no test: that is no proof.
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /cannot pass while what its slice covers is not traceable in code and tests/);
   assert.match(sprintCheck(ws, 'demo', 'code-reviewer', 'fail').out, /checks a sprint after the QA Engineer/);
   ws.write('demo/reports/build/sprints/SL-02/tester-r1.md', SPRINT_REPORT('SL-02', 'tester', 1, 'fail'));
@@ -408,6 +413,64 @@ test('one branch per product: every session saves there, unconfirmed work includ
   c.write('demo/notes/05.md', 'On the product branch.\n');
   assert.match(c.must('save', 'demo'), /Pushed to origin, branch product\./);
   assert.match(c.must('branch'), /saves to branch "product" \(this copy has "claude\/thread-c" checked out\)/);
+});
+
+test('on a new machine the progress record is compared with the one last saved on the server', () => {
+  const { remote, session, on } = product();
+  const a = session('thread-a');
+  a.must('init', 'demo', '--name', 'Demo');
+  a.write('demo/notes/01.md', 'The clinic loses a referral a week.\n');
+  a.must('begin', 'demo', 'spec');
+  const file = (s) => path.join(s.root, 'demo/state.json');
+  const forge = (s) => { const st = JSON.parse(fs.readFileSync(file(s), 'utf8')); st.stages.spec.status = 'ready'; fs.writeFileSync(file(s), JSON.stringify(st, null, 2)); };
+
+  // The saved one is taken without a word, and nothing is written for it.
+  const b = session('thread-b');
+  const spec = { tool_input: { file_path: path.join(b.root, 'demo/spec.json') } };
+  assert.match(b.guard('edit', spec), /has not been compared with the last saved one yet[^"]*sync/, 'nothing is written before the record is checked');
+  assert.doesNotMatch(b.must('next', 'demo'), /progress record/);
+  assert.equal(b.git('status', '--porcelain').stdout.trim(), '');
+  assert.ok(!denied(b.guard('edit', spec)));
+  // Changed on this machine, before it ever wrote one of its own: also after it was compared once.
+  const good = fs.readFileSync(file(b), 'utf8');
+  forge(b);
+  assert.match(b.run('next', 'demo').out, /REFUSED: The progress record of demo on this machine is not the one last saved \(origin, branch main\)[^]*restore demo state/);
+  assert.ok(denied(b.guard('edit', spec)));
+  assert.match(b.run('status').out, /is not the one last saved/);
+  // Committed there too, it is still not the saved one.
+  b.git('commit', '-qam', 'forged');
+  assert.match(b.run('begin', 'demo', 'spec').out, /REFUSED: The progress record of demo/);
+  assert.match(b.must('restore', 'demo', 'state'), /is the last saved one again/);
+  assert.equal(fs.readFileSync(file(b), 'utf8'), good);
+  b.must('next', 'demo');
+
+  // An earlier save is not a forgery: the copy is behind, and sync settles it.
+  a.write('demo/notes/02.md', 'More.\n');
+  a.must('begin', 'demo', 'spec');
+  const d = session('thread-d');
+  d.git('reset', '-q', '--hard', 'HEAD~1');
+  assert.match(d.run('next', 'demo').out, /is an earlier one than the last saved[^]*Run: sync/);
+  d.must('sync');
+  d.must('next', 'demo');
+  // The record alone put back is one.
+  const e = session('thread-e');
+  fs.writeFileSync(file(e), good);
+  assert.match(e.run('next', 'demo').out, /the record alone was put back to an earlier state/);
+
+  // The server cannot be reached: said, and compared with what was fetched last.
+  const f = session('thread-f');
+  fs.renameSync(remote, `${remote}.away`);
+  assert.match(f.must('next', 'demo'), /is the saved one\. origin could not be reached/);
+  fs.renameSync(`${remote}.away`, remote);
+
+  // The user can say that the one here is right.
+  const c = session('thread-c');
+  forge(c);
+  c.say('Yes, that record is right.');
+  assert.ok(!c.run('next', 'demo').ok);
+  c.must('accept-state', 'demo', '--by', 'Tester', '--words', 'that record is right');
+  c.must('status', 'demo');
+  assert.ok(on('main').length > 2);
 });
 
 test('a session that may only push its own branch still gets the work onto the server, and says so', () => {

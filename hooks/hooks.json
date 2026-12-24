@@ -1,10 +1,14 @@
 {
-  "description": "Keeps the workshop honest: counts the user's messages so stages cannot be confirmed on their behalf, saves the user's words to the project the moment they are sent, keeps edits out of locked or not-yet-open stages, keeps shell commands away from the orchestrator's own records, keeps the published design system versions closed to everyone but the orchestrator, and, while a takeover runs, refuses what waits for the user: erasing git history, changing data no copy could be made of, and publishing, opening accounts or spending money.",
+  "description": "Keeps the workshop honest: counts the user's messages so stages cannot be confirmed on their behalf, saves the user's words to the project the moment they are sent, keeps edits out of locked or not-yet-open stages, keeps shell commands away from the orchestrator's own records, keeps the published design system versions closed to everyone but the orchestrator, and, while a takeover runs, refuses what waits for the user: erasing git history, changing data no copy could be made of, and publishing, opening accounts or spending money. A guard that breaks refuses the action and says why; the user, and only the user, can lift that by writing \"unblock atelier\".",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" prompt", "timeout": 30 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" prompt",
+            "timeout": 60
+          }
         ]
       }
     ],
@@ -12,19 +16,31 @@
       {
         "matcher": "Write|Edit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" edit", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" edit || { [ -e \"${CLAUDE_PROJECT_DIR:-.}\"/workshop/.workshop-root ] || [ -e \"${CLAUDE_PROJECT_DIR:-.}\"/factory/.factory-root ] || exit 0; echo \"Atelier's guard could not start (is Node installed?), so this action is refused: it could not be checked. Tell the user: repair Node or the Atelier plugin, or switch the plugin off with /plugin.\" >&2; exit 2; }",
+            "timeout": 30
+          }
         ]
       },
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" bash", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" bash || { [ -e \"${CLAUDE_PROJECT_DIR:-.}\"/workshop/.workshop-root ] || [ -e \"${CLAUDE_PROJECT_DIR:-.}\"/factory/.factory-root ] || exit 0; echo \"Atelier's guard could not start (is Node installed?), so this action is refused: it could not be checked. Tell the user: repair Node or the Atelier plugin, or switch the plugin off with /plugin.\" >&2; exit 2; }",
+            "timeout": 30
+          }
         ]
       },
       {
         "matcher": "mcp__.*",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" tool", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.mjs\" tool || { [ -e \"${CLAUDE_PROJECT_DIR:-.}\"/workshop/.workshop-root ] || [ -e \"${CLAUDE_PROJECT_DIR:-.}\"/factory/.factory-root ] || exit 0; echo \"Atelier's guard could not start (is Node installed?), so this action is refused: it could not be checked. Tell the user: repair Node or the Atelier plugin, or switch the plugin off with /plugin.\" >&2; exit 2; }",
+            "timeout": 30
+          }
         ]
       }
     ]
