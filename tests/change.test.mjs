@@ -34,7 +34,9 @@ test('a change reruns the phases it touches and keeps the others, each with its 
   assert.match(first, /What changed in "spec", by id: R-05\./);
   assert.match(first, /\(stage "design-direction"\) runs again: its files name what changed: R-05/);
   const said = settle(ws);
-  for (const kept of ['tasks', 'wireframes', 'visual-system', 'prototype', 'rollout']) assert.match(said, new RegExp(`\\(stage "${kept}"\\) does not run again: its \\d+ file\\(s\\) are byte for byte what Tester confirmed on [-0-9]+ \\(fingerprint [0-9a-f]{12}\\), none of them names any of the 1 id\\(s\\) that changed`), `${kept} keeps its confirmation, on evidence`);
+  for (const kept of ['wireframes', 'visual-system', 'prototype', 'rollout']) assert.match(said, new RegExp(`\\(stage "${kept}"\\) does not run again: its \\d+ file\\(s\\) are byte for byte what Tester confirmed on [-0-9]+ \\(fingerprint [0-9a-f]{12}\\), none of them names any of the 1 id\\(s\\) that changed`), `${kept} keeps its confirmation, on evidence`);
+  // The tasks name every step a person does, so a step that depends on the rule brings them back.
+  assert.match(said, /\(stage "tasks"\) runs again: its files name what depends on what changed: EX-04 \(through R-05\), S-06 \(through R-05\)/);
   for (const again of ['architecture', 'build']) assert.match(said, new RegExp(`\\(stage "${again}"\\) runs again: its files name what changed: R-05`));
   assert.equal(nextOf(ws, 'demo').action, 'done');
   const state = ws.read('demo/state.json');
@@ -43,7 +45,7 @@ test('a change reruns the phases it touches and keeps the others, each with its 
   const record_ = ws.must('changes', 'demo');
   assert.match(record_, /Change 1, started [-0-9]+ at "spec", finished/);
   assert.match(record_, /why: \[core\] the cancel rule changes \(the user: "Cancelling must be possible until the day before\."\)/);
-  assert.match(record_, /tasks: did not run again\. its 3 file\(s\) are byte for byte/);
+  assert.match(record_, /wireframes: did not run again\. its \d+ file\(s\) are byte for byte/);
   assert.match(record_, /build: ran again because its files name what changed: R-05/);
 
   // A phase that is looked at again and not changed touches nothing.
@@ -197,7 +199,8 @@ test('after an import a change goes through the build, and the safety net must s
   assert.match(ws.must('begin', 'leave', 'build'), /No slice of the build plan needs building\. The Software Engineer makes the change/);
   assert.ok(!denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, 'src/leave.js') } })), 'the product can be changed now, through the build');
   fs.appendFileSync(path.join(ws.dir, 'src/leave.js'), '// R-01 corrected\n');
-  assert.match(ws.must('submit', 'leave', 'build'), /Before the QA Engineer audits, run: prove leave/);
+  // The orchestrator runs the product's tests itself at the hand-in.
+  assert.match(ws.must('submit', 'leave', 'build'), /PASSED: the whole product/);
   // The change broke something the product did before: the orchestrator's own run shows it, and the QA Engineer cannot pass.
   const net = path.join(ws.dir, 'test/spec-tests/net.test.js');
   const held = fs.readFileSync(net, 'utf8');

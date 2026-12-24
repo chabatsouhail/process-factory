@@ -27,6 +27,9 @@ import { renderReview, renderReviewIndex, renderAway } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import * as D from './design.mjs';
+import { testResults, provenBy, checkerTestTexts, packModel, sourceCheck, readOpeners, runningCheck } from './checks.mjs';
 import {
   EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, editionFile, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, productFiles, secretLines, targetProblem, deliver, RUN_MARKER, RUN_MARKERS, EXPORT_MARKER, EXPORT_MARKERS,
 } from './editions.mjs';
@@ -37,8 +40,11 @@ const MIN_DEPLOY_GUIDE_CHARS = 300;
 const MIN_REASON_CHARS = 20;
 const MIN_WHY_CHARS = 60;
 const MIN_REPORT_BYTES = 200;
-// Tokens only this solution needs, written at the visual design system stage.
+// Before tokens had three groups a solution could add tokens of its own here.
+// Such a file still counts for a look that was confirmed in that form.
 const SOLUTION_TOKENS = 'design/visual/tokens.json';
+const PROTOTYPE_OVERLAY = 'design/prototype/tokens.json';
+const PLUGIN_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // A change is sorted by one question: which is the earliest phase it
 // affects? That phase is the one reopened. --kind is a label the Product
@@ -91,7 +97,12 @@ function context(opt, slug, { mustExist = true } = {}) {
   // A solution from before confirmations were checked against the user's
   // messages keeps the confirmations it already holds.
   if (state && !Array.isArray(state.accepted_words)) state.accepted_words = wordsOnFile(solutionDir);
-  return { rootDir, solutionDir, state, slug };
+  const ctx = { rootDir, solutionDir, state, slug };
+  if (state) {
+    lastCtx = ctx;
+    if (MOVES_WORK.has(currentCommand)) { const diff = untouchedDiff(ctx); if (diff.length) refuse(untouchedMessage(ctx, diff)); }
+  }
+  return ctx;
 }
 
 // The user's decision can be given by the number of the message that holds
@@ -258,6 +269,8 @@ function projectFolder(cwd) {
 // A save of work the user has not confirmed says so in its title. A save
 // never stops the workshop: when it cannot be made, the reason is one line.
 function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
+  // What is saved holds the record of the files no open phase may change, as it stands now.
+  settleUntouched(ctx);
   if (switchedOff('ATELIER_COMMIT')) return null;
   const repo = openRepo(ctx.rootDir);
   if (!repo) return quiet ? null : 'Not committed: this project is not a git repository. After "git init", the work is saved by itself: every step, and every confirmed phase.';
@@ -463,7 +476,7 @@ function sprintBoard(ctx) {
   const kept = st.sprints && typeof st.sprints === 'object' ? st.sprints : {};
   const rows = slices.map((x, i) => {
     const rec = kept[x.id] || {};
-    return { n: i + 1, id: x.id, name: String(x.name || ''), covers: Array.isArray(x.covers) ? x.covers.filter((c) => typeof c === 'string') : [], done_when: String(x.done_when || ''), status: rec.status || 'pending', round: rec.round || 0, checks: rec.checks || [], digest: rec.digest || null, submitted_at: rec.submitted_at || null, passed_at: rec.passed_at || null, last_failure: rec.last_failure || null };
+    return { n: i + 1, id: x.id, name: String(x.name || ''), places: placesOf(x), fails: rec.fails || 0, covers: Array.isArray(x.covers) ? x.covers.filter((c) => typeof c === 'string') : [], done_when: String(x.done_when || ''), status: rec.status || 'pending', round: rec.round || 0, checks: rec.checks || [], digest: rec.digest || null, submitted_at: rec.submitted_at || null, passed_at: rec.passed_at || null, last_failure: rec.last_failure || null };
   });
   return { rows, total: rows.length, passed: rows.filter((r) => r.status === 'passed').length, current: rows.find((r) => r.status !== 'passed') || null };
 }
@@ -498,13 +511,13 @@ function requireSprint(ctx, verb) {
 
 function sprintSubmit(ctx) {
   const { board, row } = requireSprint(ctx, 'run a sprint');
+  requireStandards(ctx);
+  // Nothing is generated into folders that hold no work yet.
+  if (!currentDigest(ctx.rootDir, ctx.solutionDir, 'build')) refuse('The code and test folders of the build plan hold no files yet, so there is no sprint to hand in.');
+  const wrote = writeGenerated(ctx, 'build');
   const digest = currentDigest(ctx.rootDir, ctx.solutionDir, 'build');
-  if (!digest) refuse('The code and test folders of the build plan hold no files yet, so there is no sprint to hand in.');
   if (row.status === 'checking' && digest === row.digest) refuse(`${sprintLabel(board, row)} is already handed in and waits for its checks: ${whoAll(SPRINT_CHECKERS.filter((a) => !row.checks.some((c) => c.agent === a)))}.`);
   if (row.status === 'building' && row.last_failure && digest === row.digest) refuse(`Nothing in the code or the tests changed since ${sprintLabel(board, row)} failed its check (${row.last_failure.reports.join(', ')}). The ${who('builder')} fixes the findings first.`);
-  requireStandards(ctx);
-  const off = generatedProblems(ctx, 'build');
-  if (off.length) refuse(`These files are not what the design system, the message wording and the settings produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand.`);
   const secrets = buildSecrets(ctx);
   if (secrets.length) refuse(`The sprint cannot be handed in: ${secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret.\n- ${secretLines(secrets).join('\n- ')}\n${SECRET_HELP}`);
   const rec = sprintRecord(ctx, row.id);
@@ -514,13 +527,18 @@ function sprintSubmit(ctx) {
   if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`${sprintLabel(board, row)} cannot be handed in without the ${roleTitle('builder')}'s sprint report, ${report}. Its "For the user" section says what works now and how to try it: the user's note after the sprint is made from it.`);
   const lackingElse = whatElseProblem(fs.readFileSync(reportFile, 'utf8'));
   if (lackingElse) refuse(`Report ${report} is not complete: ${lackingElse}`);
+  // The interface code is read last: it is what the checkers would otherwise be sent to find.
+  const source = conformSource(ctx, 'build', placesUpTo(ctx, row));
+  if (source.problems.length) refuse(`${sprintLabel(board, row)} cannot be handed in: the interface code does not follow the design system.\n${listed(source.problems)}\nA value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around.`);
   Object.assign(rec, { status: 'checking', round, digest, submitted_at: now(), checks: [] });
   log(ctx.state, 'sprint-submitted', 'build', `${row.id}, round ${round}`);
   const asked = registerQuestions(ctx, 'build', 'builder', report, fs.readFileSync(reportFile, 'utf8'));
   saveState(ctx.solutionDir, ctx.state);
   const brief = writeBrief(ctx, 'build', { digest, round, sprint: row });
   checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) built, round ${round}`);
-  console.log(`${sprintLabel(board, row)} is handed in (round ${round}, hand-in ${handInMark(digest)}). Tell both checkers that fingerprint and give them the orchestrator's brief, ${brief}. Dispatch a fresh ${whoAll(SPRINT_CHECKERS)}, each for this slice only. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${round}.md`);
+  for (const label of wrote) console.log(`Wrote ${label} from the design system, the message wording and the settings.`);
+  if (source.applies) console.log('The orchestrator read the interface code against the design system: every look value is a token, and each component is built once.');
+  console.log(`${sprintLabel(board, row)} is handed in (round ${round}, hand-in ${handInMark(digest)}). Give each checker that fingerprint and the orchestrator's brief, ${brief}. First dispatch a fresh ${who('tester')} for this slice: it writes its tests, each named with the id it proves, and how every place of the slice is opened. When its check is recorded, the orchestrator runs those tests itself and opens every place; then dispatch a fresh ${who('code-reviewer')}, who reviews the code and the ${roleTitle('tester')}'s tests. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${round}.md`);
   if (asked) console.log(`The ${roleTitle('builder')} raised domain questions in ${report}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
 }
 
@@ -547,6 +565,9 @@ function sprintCheck(ctx, opt) {
     if (read.listed[key] !== read.counts[key]) refuse(`Report ${opt.report} states ${read.counts[key]} ${key} finding(s) but lists ${read.listed[key]} under headings like "### F-1 (${key}) title". The checker (${agent}) makes the two agree.`);
   }
   if (currentDigest(ctx.rootDir, ctx.solutionDir, 'build') !== rec.digest) refuse(`The code changed after ${sprintLabel(board, row)} was handed in. Run: sprint ${ctx.slug} submit again, and both checkers check what is there now.`);
+  // The Senior Software Engineer reviews the QA Engineer's tests too, so it comes second.
+  if (agent === 'code-reviewer' && !rec.checks.some((c) => c.agent === 'tester')) refuse(`The ${roleTitle('code-reviewer')} checks a sprint after the ${roleTitle('tester')}: it reviews the code and the tests the ${roleTitle('tester')} wrote, with the result of the orchestrator's own run of them (${sprintDir(row.id)}/run-r${rec.round}.json). Record the ${roleTitle('tester')}'s check first.`);
+  if (agent === 'code-reviewer') { const lack = testsReviewProblem(text); if (lack) refuse(`Report ${opt.report} is not complete: ${lack} The checker (${agent}) completes its report. Nobody else edits it.`); }
   const prior = rec.checks.find((c) => c.agent === agent);
   if (prior) refuse(`${agent} already reported on this round of the sprint: ${prior.verdict}, in ${prior.report}. The first verdict of a round stands. A fail is answered by a fix and a new round, never by a second report.`);
   const counts = read.counts;
@@ -564,8 +585,8 @@ function sprintCheck(ctx, opt) {
     const apart = extensionsProblems(ctx);
     if (apart.length) refuse(`The sprint cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
     if (agent === 'tester') {
-      const off = proofProblems(ctx, rec.digest, duties.mustProve);
-      if (off.length) refuse(`The ${roleTitle('tester')}'s pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe ${roleTitle('tester')} corrects it. Nobody else writes it.`);
+      const off = sprintRun(ctx, row, rec, duties.mustProve, placesUpTo(ctx, row));
+      if (off.length) refuse(`The ${roleTitle('tester')}'s pass cannot be recorded. The orchestrator ran the tests itself in a clean copy${conforms(ctx) ? ' and opened every place built so far' : ''}, and (${sprintDir(row.id)}/run-r${rec.round}.json):\n${listed(off)}\nIf a test or the way a place is opened is at fault, the ${roleTitle('tester')} corrects it and its check is recorded again. If the product is, its verdict is fail.`);
     }
   } else if (!counts.blocking && !counts.major) {
     refuse(`A ${verdict} verdict names at least one blocking or major finding.`);
@@ -573,6 +594,7 @@ function sprintCheck(ctx, opt) {
   const entry = { agent, verdict, ...counts, report: reportRel, summary: read.titles.slice(0, 3).join('; ') || (verdict === 'pass' ? 'no blocking or major finding' : 'see the report'), at: now(), round: rec.round };
   if (target) entry.target = target.id;
   rec.checks.push(entry);
+  keepReport(ctx, reportRel);
   log(ctx.state, `sprint-check-${verdict}`, 'build', `${row.id} ${agent}: ${entry.summary}`);
   const asked = registerQuestions(ctx, 'build', agent, reportRel, text);
   if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
@@ -580,7 +602,7 @@ function sprintCheck(ctx, opt) {
   const saved = (what) => { saveState(ctx.solutionDir, ctx.state); checkpoint(ctx, `phase 8 build, sprint ${row.n} of ${board.total} (${row.id}) ${what}`); };
   if (waiting.length) {
     saved(`checked by ${agent}: ${verdict}`);
-    console.log(`Recorded: ${agent} says ${verdict}. Still to report: ${whoAll(waiting)}.`);
+    console.log(`Recorded: ${agent} says ${verdict}.${agent === 'tester' && verdict === 'pass' ? ` The orchestrator ran its tests in a clean copy: they pass, and each id of the slice is proven by a test named with it (${sprintDir(row.id)}/run-r${rec.round}.json).` : ''} Still to report: ${whoAll(waiting)}.`);
     return;
   }
   const ups = rec.checks.filter((c) => c.verdict === 'upstream');
@@ -596,6 +618,7 @@ function sprintCheck(ctx, opt) {
   }
   if (fails.length) {
     rec.status = 'building';
+    rec.fails = (rec.fails || 0) + 1;
     rec.last_failure = { round: rec.round, reports: fails.map((c) => c.report), summary: fails.map((c) => `${c.agent}: ${c.summary}`).join(' | ') };
     saved('failed its check');
     console.log(`${sprintLabel(board, row)} failed its check. The ${who('builder')} fixes the findings in ${rec.last_failure.reports.join(', ')} before any other slice is touched, then: sprint ${ctx.slug} submit. Both checkers check the fix.`);
@@ -924,6 +947,13 @@ function traceReport(ctx) {
   // prove nothing about where an id is used and are left out of the scan.
   const generated = new Set([path.join(solutionDir, MESSAGE_TEXTS), path.join(solutionDir, PROTOTYPE_TOKENS)]);
   for (const key of ['tokens_path', 'messages_path', 'settings_path']) if (typeof plan[key] === 'string' && plan[key].trim()) generated.add(path.resolve(projectDir, plan[key]));
+  if (planInterface(plan).components_css) generated.add(path.resolve(projectDir, planInterface(plan).components_css));
+  generated.add(path.join(solutionDir, PROTOTYPE_COMPONENTS));
+  // The marks say which message a thing shows, and the openers how a place
+  // is reached. Neither is the place: the message must show in the wireframe
+  // and in the prototype themselves.
+  generated.add(path.join(solutionDir, D.MARKS_FILE));
+  generated.add(path.join(solutionDir, PROTOTYPE_OPENERS));
   // In the code and the tests an id counts only where it stands in a file
   // that does something: a list of ids in a text or data file proves nothing.
   // A product that keeps rules in a settings or data file says so in its
@@ -1017,48 +1047,31 @@ function traceReport(ctx) {
   return { gaps, unknown_ids: unknown, waived: Object.fromEntries(waived), task_ids: taskIds, must_prove: mustProve, as_found: [...found] };
 }
 
-// The QA Engineer's proof, reports/build/proof.json: the run it made and, for
-// every system rule, transition and exception, the test file that proves it.
-// The orchestrator checks it before it records the QA Engineer's pass.
-function proofProblems(ctx, handIn, mustProve) {
-  const rel = 'reports/build/proof.json';
-  const file = path.join(ctx.solutionDir, rel);
-  const mark = String(handIn || '').slice(0, HAND_IN_CHARS);
-  if (!exists(file)) return [`${rel} is missing. The QA Engineer writes it from its run: { "hand_in": "${mark}", "command": "...", "passed": <n>, "failed": 0, "proven": [{ "id": "R-01", "file": "<a test file inside the test paths>", "test": "<the test's title>" }] }.`];
-  let proof;
-  try { proof = readJson(file); } catch (e) { return [`${rel} is not valid JSON: ${e.message}`]; }
-  const problems = [];
-  // The proof names the hand-in it was run on, by its fingerprint. The time
-  // of a file says nothing: a fresh copy of the project resets it.
-  if (mark && String((proof && proof.hand_in) || '') !== mark) problems.push(`${rel} does not prove this hand-in. It says "hand_in": ${JSON.stringify((proof && proof.hand_in) ?? null)}, and the files handed in have the fingerprint "${mark}". Every round and every sprint is run again and gets its own proof, which names that fingerprint.`);
-  if (!(Number(proof && proof.passed) > 0) || Number(proof.failed) !== 0) problems.push(`${rel} must state the run: "passed" above 0 and "failed": 0. It states passed ${proof && proof.passed}, failed ${proof && proof.failed}.`);
-  const art = stageArtifacts(ctx.rootDir, ctx.solutionDir, 'build');
-  const named = new Map();
-  for (const p of proof && Array.isArray(proof.proven) ? proof.proven : []) {
-    if (!p || typeof p.id !== 'string' || typeof p.file !== 'string') continue;
-    if (!named.has(p.id)) named.set(p.id, []);
-    named.get(p.id).push(p.file);
-  }
-  const holds = (id, f) => {
-    const abs = path.resolve(art.base, f);
-    if (!(art.testRels || []).some((r) => isInside(path.resolve(art.base, r), abs)) || !exists(abs) || !fs.statSync(abs).isFile()) return false;
-    try { return fs.readFileSync(abs, 'utf8').includes(id); } catch { return false; }
-  };
-  const missing = mustProve.filter((id) => !(named.get(id) || []).some((f) => holds(id, f)));
-  if (missing.length) problems.push(`${rel} names no test file inside the test paths that holds: ${missing.join(', ')}. Each system rule, transition, exception and risk is proven by a test that names it.`);
-  // What belongs to an extension is proven by a test in that extension's own folder,
-  // and the standard product by tests outside every extension's folder, so that
-  // a copy without the extension still holds all the proof it needs.
-  let owner = new Map();
-  try { owner = extensionOwners(loadSpec(ctx.solutionDir)); } catch { /* no spec: nothing belongs to an extension */ }
-  const folders = extensionFolders(loadBuildPlan(ctx.solutionDir));
-  const inTests = (x, f) => { const dir = folders.get(x) && folders.get(x).tests; return Boolean(dir) && isInside(path.resolve(art.base, dir), path.resolve(art.base, f)); };
-  const misplaced = mustProve.filter((id) => !missing.includes(id)).filter((id) => {
-    const good = (named.get(id) || []).filter((f) => holds(id, f));
-    return owner.has(id) ? !good.some((f) => inTests(owner.get(id), f)) : !good.some((f) => ![...folders.keys()].some((x) => inTests(x, f)));
-  });
-  if (misplaced.length) problems.push(`${rel} proves these in the wrong place: ${misplaced.join(', ')}. What belongs to an extension is proven by a test inside that extension's own tests folder, and the standard product by a test outside every extension's folder.`);
-  return problems;
+// The Senior Software Engineer reviews the QA Engineer's tests as well as the
+// code: its report says so in a section of its own.
+const TESTS_REVIEW = 'The QA Engineer\'s tests';
+function testsReviewProblem(text) {
+  const after = String(text).split(new RegExp(`^##[ \\t]+${TESTS_REVIEW.replace(/'/g, "['’]")}[ \\t]*$`, 'mi'))[1];
+  const body = after === undefined ? '' : after.split(/^#{1,2}[ \t]+\S/m)[0].trim();
+  return body.length >= MIN_WHY_CHARS ? null : `it has no section "## ${TESTS_REVIEW}" that says what was found in them: whether each test would fail if the rule it names were broken, and what the orchestrator's run of them showed.`;
+}
+// The places built once this slice is: its own and those of the slices before it.
+function placesUpTo(ctx, row) {
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const slices = (Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && typeof x === 'object');
+  const at = slices.findIndex((x) => x.id === row.id);
+  return [...new Set(slices.slice(0, at + 1).flatMap(placesOf))];
+}
+// The checks code makes at a hand-in, written down for the auditors.
+function handInChecks(ctx, where, round) {
+  // A phase whose question does not apply to this product holds nothing to read.
+  if (where === 'prototype' && !interfaceAnswers(ctx.solutionDir).phases.prototype.applies) return { applies: false, problems: [], record: null, rel: null };
+  const source = conformSource(ctx, where);
+  const running = source.applies && !source.problems.length ? conformRunning(ctx, where) : { problems: [], record: null };
+  const rel = `reports/${where}/checks-r${round}.json`;
+  const record = { at: now(), applies: source.applies, source: source.findings || [], running: running.record, problems: [...source.problems, ...running.problems] };
+  if (source.applies) writeJson(path.join(ctx.solutionDir, rel), record);
+  return { applies: source.applies, problems: record.problems, record, rel };
 }
 
 // The fingerprint of a hand-in, as people and reports write it.
@@ -1149,37 +1162,34 @@ function deepMerge(target, source) {
   return target;
 }
 
-// The tokens of a solution: the look of the design system it pins, then the
-// solution-only tokens of the visual design system stage, then those the
-// prototype stage added.
+// The tokens of a solution: the look of the design system it pins. A look
+// from before tokens had three groups is one flat list, and may come with
+// tokens of the solution's own from that time.
 function mergedTokens(solutionDir) {
-  const out = {};
-  for (const rel of [`${SYSTEM_PARTS.look.dir}/tokens.json`, SOLUTION_TOKENS, 'design/prototype/tokens.json']) {
-    const file = path.join(solutionDir, rel);
-    if (!exists(file)) continue;
-    try { deepMerge(out, readJson(file)); } catch (e) { refuse(`${rel} is not valid JSON: ${e.message}`); }
+  const file = path.join(solutionDir, D.TOKENS_FILE);
+  let tokens = {};
+  if (exists(file)) { try { tokens = readJson(file); } catch (e) { refuse(`${D.TOKENS_FILE} is not valid JSON: ${e.message}`); } }
+  if (!D.isFlatTokens(tokens)) return tokens;
+  const out = deepMerge({}, tokens);
+  for (const rel of [SOLUTION_TOKENS, PROTOTYPE_OVERLAY]) {
+    if (!exists(path.join(solutionDir, rel))) continue;
+    try { deepMerge(out, readJson(path.join(solutionDir, rel))); } catch (e) { refuse(`${rel} is not valid JSON: ${e.message}`); }
   }
   return out;
 }
 
-const GENERATED_NOTE = 'Generated by atelier from the design system. Do not edit: change the design, then run "generate".';
-
-function tokensCss(tokens) {
-  const lines = [];
-  const walk = (obj, prefix) => {
-    for (const [k, v] of Object.entries(obj)) {
-      const name = `${prefix}-${String(k).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-      if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, name);
-      else lines.push(`  -${name}: ${v};`);
-    }
-  };
-  walk(tokens, '');
-  return `/* ${GENERATED_NOTE} */\n:root {\n${lines.join('\n')}\n}\n`;
-}
+const GENERATED_NOTE = 'Generated by atelier from the design system. Do not edit: change the design, and the next hand-in writes it again.';
 
 function tokensFile(solutionDir, file) {
   const tokens = mergedTokens(solutionDir);
-  return file.endsWith('.json') ? JSON.stringify({ _note: GENERATED_NOTE, ...tokens }, null, 2) + '\n' : tokensCss(tokens);
+  return file.endsWith('.json') ? D.tokensJson(tokens, GENERATED_NOTE) : D.tokensCss(tokens, GENERATED_NOTE);
+}
+// The style sheet of the components, when the design system defines them.
+const PROTOTYPE_COMPONENTS = 'design/prototype/components.css';
+function componentsFile(ctx) {
+  if (!conforms(ctx)) return null;
+  const model = solutionModel(ctx);
+  return model.components ? D.componentsCss(model.components.components, GENERATED_NOTE) : null;
 }
 
 // What the orchestrator generates for a stage: [{ file, label, content }].
@@ -1190,13 +1200,17 @@ function generatedFiles(ctx, stageId) {
     // made of pages that open in a browser. Another form reads the tokens
     // of the design system itself.
     const a = interfaceAnswers(solutionDir).phases.prototype;
-    return a.applies && a.html ? [{ file: path.join(solutionDir, PROTOTYPE_TOKENS), label: PROTOTYPE_TOKENS, content: tokensFile(solutionDir, PROTOTYPE_TOKENS) }] : [];
+    if (!a.applies || !a.html) return [];
+    const sheet = componentsFile(ctx);
+    return [{ file: path.join(solutionDir, PROTOTYPE_TOKENS), label: PROTOTYPE_TOKENS, content: tokensFile(solutionDir, PROTOTYPE_TOKENS) }, ...(sheet ? [{ file: path.join(solutionDir, PROTOTYPE_COMPONENTS), label: PROTOTYPE_COMPONENTS, content: sheet }] : [])];
   }
   if (stageId !== 'build') return [];
   const plan = loadBuildPlan(solutionDir) || {};
   const projectDir = path.dirname(rootDir);
   const out = [];
   if (typeof plan.tokens_path === 'string' && plan.tokens_path.trim()) out.push({ file: path.resolve(projectDir, plan.tokens_path), label: plan.tokens_path, content: tokensFile(solutionDir, plan.tokens_path) });
+  const sheetPath = planInterface(plan).components_css;
+  if (sheetPath) { const sheet = componentsFile(ctx); if (sheet) out.push({ file: path.resolve(projectDir, sheetPath), label: sheetPath, content: sheet }); }
   if (typeof plan.messages_path === 'string' && plan.messages_path.trim()) {
     const loaded = loadTexts(solutionDir);
     if (!loaded.ok) refuse(`The message wording is not complete:\n- ${loaded.problems.join('\n- ')}`);
@@ -1222,8 +1236,532 @@ const messagesContent = (languages, messages) => JSON.stringify({ _note: GENERAT
 
 function generatedProblems(ctx, stageId) {
   const same = (a, b) => a.replace(/\r\n/g, '\n') === b;
-  return generatedFiles(ctx, stageId).filter((g) => !exists(g.file) || fs.statSync(g.file).isDirectory() || !same(fs.readFileSync(g.file, 'utf8'), g.content)).map((g) => g.label);
+  return generatedFiles(ctx, stageId).filter((g) => !exists(g.file) || fs.statSync(g.file).isDirectory() || !same(fs.readFileSync(g.file, 'utf8'), g.content));
 }
+// Code writes what it generates, at every hand-in: nobody is asked to
+// remember a command, and nobody's edit of a generated file survives.
+function writeGenerated(ctx, stageId) {
+  const off = generatedProblems(ctx, stageId);
+  for (const g of off) { fs.mkdirSync(path.dirname(g.file), { recursive: true }); fs.writeFileSync(g.file, g.content); }
+  return off.map((g) => g.label);
+}
+
+// ---------- the design system model in the workshop ----------
+// The model itself is read by design.mjs. Here it meets the phases: the six
+// steps it is built in, what code writes from it, and what code checks
+// against it at every hand-in of something a person will meet.
+
+// What the latest published look already holds: another product may use what
+// this one does not.
+function inheritedLook(ctx) {
+  const latest = latestVersion(ctx.rootDir);
+  return latest ? D.inheritedFrom(versionDir(ctx.rootDir, latest, 'look')) : new Set();
+}
+const readAsOf = (ctx) => interfaceAnswers(ctx.solutionDir).read_as || 'browser';
+function solutionModel(ctx, spec = loadSpec(ctx.solutionDir)) {
+  return D.readModel(ctx.solutionDir, spec, { messages: loadMessages(ctx.solutionDir).messages.map((m) => m.id), readAs: readAsOf(ctx), inherited: inheritedLook(ctx) });
+}
+// The three checks run for a product whose marks were resolved to
+// components. A product whose design was confirmed before marks existed has
+// no such file until its design phases run again.
+const conforms = (ctx) => exists(path.join(ctx.solutionDir, D.CHOICES_FILE));
+
+// A look or rules from before the model: the files it lacks are added empty,
+// and a flat list of tokens is put in three groups under the same names.
+function migrateDesign(ctx, part) {
+  const dir = partDir(ctx.solutionDir, part);
+  const said = [];
+  for (const [rel, content] of Object.entries(DESIGN_SYSTEM_TEMPLATE[part])) {
+    if (rel === SYSTEM_PARTS[part].manifest || rel === 'tokens.json' || exists(path.join(dir, rel))) continue;
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+    said.push(rel);
+  }
+  if (part === 'look') {
+    const file = path.join(dir, 'tokens.json');
+    let tokens = null;
+    try { tokens = readJson(file); } catch { /* told at the hand-in */ }
+    if (tokens && D.isFlatTokens(tokens)) {
+      const overlay = path.join(ctx.solutionDir, SOLUTION_TOKENS);
+      if (exists(overlay)) { try { deepMerge(tokens, readJson(overlay)); fs.rmSync(overlay); } catch { /* left for the Head of Design */ } }
+      writeJson(file, D.migrateTokens(tokens));
+      said.push('tokens.json (every value is now a primitive, and every name a semantic token that points at it: nothing generated from them changes its name)');
+    }
+  }
+  return said.length ? `The ${part} of the design system ${part === 'rules' ? 'were' : 'was'} written before the design system had its six layers. Added or put in the new form in ${SYSTEM_PARTS[part].dir}/: ${said.join('; ')}. The Head of Design fills them in, step by step.` : '';
+}
+
+// ---------- the six steps ----------
+// Phases 2 and 5 build the design system in steps. Each step is handed in,
+// checked by code and then by the Design QA Analyst, and confirmed by the
+// Product Manager with a reason, or sent back, before the next one opens.
+function stepsApplying(ctx, stageId) {
+  if (importing(ctx.state) || !D.stepsOf(stageId).length) return [];
+  if (stageId === VISUAL_STAGE && !interfaceAnswers(ctx.solutionDir).phases[VISUAL_STAGE].applies) return [];
+  // Components are chosen for marks: a product without marks has none to list.
+  const marks = D.has(ctx.solutionDir, D.MARKS_FILE);
+  return D.stepsOf(stageId).filter((s) => marks || ![3, 6].includes(s.n));
+}
+function stepRecord(ctx, step) {
+  const st = ctx.state.stages[step.stage];
+  if (!st.steps || typeof st.steps !== 'object') st.steps = {};
+  if (!st.steps[step.n]) st.steps[step.n] = { status: 'open', round: 0, backs: 0 };
+  return st.steps[step.n];
+}
+function stepCheck(ctx, step) {
+  const spec = loadSpec(ctx.solutionDir);
+  const catalog = loadMessages(ctx.solutionDir);
+  const res = D.checkStep(ctx.solutionDir, spec, step, { messages: catalog.messages.map((m) => m.id), readAs: readAsOf(ctx), hasMarks: D.has(ctx.solutionDir, D.MARKS_FILE), inherited: inheritedLook(ctx) });
+  // The step that holds the catalog of messages holds it to the spec: every
+  // rule that can refuse and every exception has its message, and no message
+  // covers something the spec does not have.
+  if (step.files.includes('design/direction/messages.json')) {
+    res.problems.push(...catalog.problems);
+    const known = new Set(Object.values(specIds(spec)).flat());
+    for (const m of catalog.messages) for (const id of m.covers) if (!known.has(id)) res.problems.push(`Message ${m.id} covers unknown id "${id}".`);
+    const group = traceReport(ctx).gaps[DIRECTION_STAGE];
+    if (countGaps(group)) res.problems.push(`Every system rule that can refuse an action, and every exception, needs its message in messages.json:\n${formatGaps(group)}`);
+  }
+  return res;
+}
+// A confirmed step stands while its files are what was confirmed and the
+// steps it builds on are the ones it was confirmed on.
+function stepStands(ctx, step, digests = new Map()) {
+  const rec = stepRecord(ctx, step);
+  if (rec.status !== 'confirmed') return false;
+  if (!digests.has(step.n)) digests.set(step.n, stepCheck(ctx, step).digest);
+  if (digests.get(step.n) !== rec.digest) return false;
+  return step.needs.every((n) => { const need = D.stepByKey(n); return stepStands(ctx, need, digests) && (rec.on || {})[n] === stepRecord(ctx, need).digest; });
+}
+function stepBoard(ctx, stageId) {
+  const digests = new Map();
+  const rows = stepsApplying(ctx, stageId).map((step) => {
+    const rec = stepRecord(ctx, step);
+    const stands = stepStands(ctx, step, digests);
+    const status = rec.status === 'confirmed' && !stands ? 'changed' : rec.status;
+    return { n: step.n, id: step.id, title: step.title, files: step.files, guide: step.guide, status, round: rec.round, backs: rec.backs || 0, check: rec.check || null, confirmed: stands ? rec.confirmed : null, last_failure: rec.last_failure || null };
+  });
+  return { rows, current: rows.find((r) => r.status !== 'confirmed') || null };
+}
+const stepLabel = (row) => `Step ${row.n} of ${D.STEPS.length} (${row.title})`;
+const stepReport = (stageId, row) => `reports/${stageId}/steps/step-${row.n}-r${row.round}.md`;
+function stepsProblems(ctx, stageId) {
+  return stepBoard(ctx, stageId).rows.filter((r) => r.status !== 'confirmed').map((r) => `${stepLabel(r)} is ${r.status === 'changed' ? 'no longer what the Product Manager confirmed: its files, or the step it builds on, changed' : 'not confirmed'}. Run: next ${ctx.slug}`);
+}
+function requireStep(ctx, verb) {
+  const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+  if (!open || !D.stepsOf(open.id).length) refuse(`The design system is built in steps during ${phaseName(DIRECTION_STAGE)} and ${phaseName(VISUAL_STAGE)}. ${open ? `The phase that is open is "${open.id}".` : 'Every phase is confirmed.'}`);
+  requireCurrent(ctx, open.id, verb);
+  const st = ctx.state.stages[open.id];
+  if (st.status !== 'in_progress') refuse(`Stage "${open.id}" is ${st.status.replace('_', ' ')}. Its steps run while it is in progress: begin ${ctx.slug} ${open.id}`);
+  const board = stepBoard(ctx, open.id);
+  return { stageId: open.id, st, board, row: board.current, step: board.current ? D.stepByKey(board.current.n) : null };
+}
+// A step whose files are, byte for byte, those of the published design
+// system was confirmed when that version was: it stands as it is.
+function asPublished(ctx, step) {
+  const part = partOfStage(step.stage);
+  const P = SYSTEM_PARTS[part];
+  const latest = latestVersion(ctx.rootDir);
+  if (!latest || !step.files.every((f) => f.startsWith(`${P.dir}/`))) return null;
+  const same = step.files.every((f) => {
+    const [mine, theirs] = [path.join(ctx.solutionDir, f), path.join(versionDir(ctx.rootDir, latest, part), f.slice(P.dir.length + 1))];
+    return exists(mine) && exists(theirs) && sha256(fs.readFileSync(mine)) === sha256(fs.readFileSync(theirs));
+  });
+  return same ? latest : null;
+}
+const stepOn = (ctx, step) => Object.fromEntries(step.needs.map((n) => [n, stepRecord(ctx, D.stepByKey(n)).digest]));
+
+function stepSubmit(ctx) {
+  const { stageId, row, step } = requireStep(ctx, 'hand in a step');
+  if (!row) refuse(`Every step of "${stageId}" is confirmed. The Head of Design finishes the phase, then: submit ${ctx.slug} ${stageId}`);
+  const rec = stepRecord(ctx, step);
+  const res = stepCheck(ctx, step);
+  if (res.problems.length) refuse(`${stepLabel(row)} is not ready:\n- ${res.problems.slice(0, 40).join('\n- ')}${res.problems.length > 40 ? `\n- and ${res.problems.length - 40} more` : ''}`);
+  if (['submitted', 'checked'].includes(rec.status) && rec.digest === res.digest) refuse(`${stepLabel(row)} is already handed in and waits for ${rec.status === 'submitted' ? `the ${roleTitle('design-auditor')}` : `the ${LEAD_ROLE}`}. Run: next ${ctx.slug}`);
+  if (rec.status === 'back' && rec.digest === res.digest) refuse(`Nothing in ${step.files.join(', ')} changed since ${stepLabel(row)} was sent back. The ${who('design-lead')} answers what it was sent back for first.`);
+  const wrote = step.n === 6 ? writeDesignGenerated(ctx) : [];
+  Object.assign(rec, { status: 'submitted', round: rec.round + 1, digest: res.digest, submitted_at: now(), check: null, confirmed: null, on: null });
+  const version = asPublished(ctx, step);
+  if (version) {
+    Object.assign(rec, { status: 'confirmed', confirmed: { as_published: version, at: now() }, on: stepOn(ctx, step) });
+    log(ctx.state, 'step-as-published', stageId, `step ${step.n}, version ${version}`);
+  } else log(ctx.state, 'step-submitted', stageId, `step ${step.n}, round ${rec.round}`);
+  saveState(ctx.solutionDir, ctx.state);
+  checkpoint(ctx, `${phaseWord(stageId)} ${stageIndex(stageId) + 1} ${stageId}, step ${step.n} ${version ? 'stands as published' : 'handed in'}`);
+  for (const w of wrote) console.log(`Wrote ${w}`);
+  if (version) { console.log(`${stepLabel(row)} is, byte for byte, what design system version ${version} holds, and the orchestrator's checks pass for ${ctx.slug}: it is confirmed as it stands. Run: next ${ctx.slug}`); return; }
+  const report = stepReport(stageId, { ...row, round: rec.round });
+  console.log(`${stepLabel(row)} is handed in (round ${rec.round}) and passed the orchestrator's own checks. Dispatch a fresh ${who('design-auditor')} for this step only: it reads ${step.files.join(', ')} and writes ${report} ("# Step ${step.n} audit by design-auditor, round ${rec.round}"). Record it with: step ${ctx.slug} check --agent design-auditor --report ${report}`);
+}
+
+function stepChecked(ctx, opt) {
+  const { stageId, row, step } = requireStep(ctx, 'have a step checked');
+  if (!row || row.status !== 'submitted') refuse(`${row ? stepLabel(row) : 'No step'} is not handed in. Run: next ${ctx.slug}`);
+  const rec = stepRecord(ctx, step);
+  const agent = String(opt.agent || '').replace(/^atelier:/, '');
+  if (agent !== 'design-auditor') refuse(`A step of the design system is checked by the ${who('design-auditor')}. Its maker never checks it, and neither does the ${LEAD_ROLE}, who confirms it afterwards.`);
+  if (typeof opt.report !== 'string') refuse('A step check needs --report <file>: the checker\'s written report.');
+  const reportPath = path.resolve(ctx.solutionDir, opt.report);
+  const reportRel = path.relative(ctx.solutionDir, reportPath).split(path.sep).join('/');
+  if (!isInside(path.join(ctx.solutionDir, 'reports', stageId, 'steps'), reportPath) || !exists(reportPath) || fs.statSync(reportPath).size < MIN_REPORT_BYTES) refuse(`Report ${opt.report} must be a real report saved under reports/${stageId}/steps/ in the solution folder.`);
+  const text = fs.readFileSync(reportPath, 'utf8');
+  const read = readAuditReport(text);
+  if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The checker corrects its report. Nobody else edits it.`);
+  if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}".`);
+  if (read.round !== rec.round) refuse(`Report ${opt.report} says it is of round ${read.round ?? '(none)'}, and this hand-in of the step is round ${rec.round}. Its first heading reads "# Step ${step.n} audit by design-auditor, round ${rec.round}".`);
+  const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
+  if (!new RegExp(`\\bstep ${step.n}\\b`, 'i').test(heading)) refuse(`Report ${opt.report} does not name the step in its first heading. It reads "# Step ${step.n} audit by design-auditor, round ${rec.round}".`);
+  for (const key of ['blocking', 'major', 'minor']) if (read.listed[key] !== read.counts[key]) refuse(`Report ${opt.report} states ${read.counts[key]} ${key} finding(s) but lists ${read.listed[key]} under headings like "### F-1 (${key}) title".`);
+  if (stepCheck(ctx, step).digest !== rec.digest) refuse(`The files of ${stepLabel(row)} changed after it was handed in. Run: step ${ctx.slug} submit again, and the checker reads what is there now.`);
+  const pass = read.verdict === 'pass';
+  if (pass && (read.counts.blocking || read.counts.major)) refuse(`A pass with ${read.counts.blocking} blocking and ${read.counts.major} major finding(s) is not a pass.`);
+  if (!pass && !read.counts.blocking && !read.counts.major) refuse(`A ${read.verdict} verdict names at least one blocking or major finding.`);
+  rec.check = { agent, verdict: pass ? 'pass' : 'fail', report: reportRel, summary: read.titles.slice(0, 3).join('; ') || (pass ? 'no blocking or major finding' : 'see the report'), at: now(), round: rec.round };
+  keepReport(ctx, reportRel);
+  if (pass) rec.status = 'checked';
+  else { rec.status = 'back'; rec.backs = (rec.backs || 0) + 1; rec.last_failure = { round: rec.round, by: agent, report: reportRel, summary: rec.check.summary }; }
+  log(ctx.state, `step-check-${rec.check.verdict}`, stageId, `step ${step.n}: ${rec.check.summary}`);
+  const asked = registerQuestions(ctx, stageId, agent, reportRel, text);
+  saveState(ctx.solutionDir, ctx.state);
+  checkpoint(ctx, `${phaseWord(stageId)} ${stageIndex(stageId) + 1} ${stageId}, step ${step.n} checked: ${rec.check.verdict}`);
+  if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
+  console.log(pass
+    ? `${stepLabel(row)} passed its check. Now you, the ${LEAD_ROLE}, read the step and the report (${reportRel}) and decide: step ${ctx.slug} confirm --why "<why it serves this product, in full sentences>", or step ${ctx.slug} back --why "<what must change>".`
+    : `${stepLabel(row)} failed its check (${reportRel}). The ${who('design-lead')} answers every finding, then: step ${ctx.slug} submit. Run: next ${ctx.slug}`);
+}
+
+function stepDecide(ctx, opt, confirm) {
+  const { stageId, row, step } = requireStep(ctx, confirm ? 'confirm a step' : 'send a step back');
+  if (!row || row.status !== 'checked') refuse(`${row ? `${stepLabel(row)} is ${row.status === 'submitted' ? `handed in and waits for the ${roleTitle('design-auditor')}` : 'not handed in'}` : 'No step waits'}. The ${LEAD_ROLE} decides on a step after the ${roleTitle('design-auditor')} passed it. Run: next ${ctx.slug}`);
+  const rec = stepRecord(ctx, step);
+  const why = typeof opt.why === 'string' ? opt.why.trim() : '';
+  if (why.length < MIN_WHY_CHARS) refuse(`A step is ${confirm ? 'confirmed' : 'sent back'} with the reason, in full sentences the user can read later: --why "<${confirm ? 'why this step serves this product as it stands' : 'what must change, and why'}>" (at least ${MIN_WHY_CHARS} characters).`);
+  if (stepCheck(ctx, step).digest !== rec.digest) refuse(`The files of ${stepLabel(row)} changed after it was checked. Run: step ${ctx.slug} submit again.`);
+  if (confirm) {
+    Object.assign(rec, { status: 'confirmed', confirmed: { by: LEAD_ROLE, why, at: now() }, on: stepOn(ctx, step) });
+    log(ctx.state, 'step-confirmed', stageId, `step ${step.n}: ${why}`);
+  } else {
+    Object.assign(rec, { status: 'back', backs: (rec.backs || 0) + 1, last_failure: { round: rec.round, by: LEAD_ROLE, why, summary: why } });
+    log(ctx.state, 'step-back', stageId, `step ${step.n}: ${why}`);
+  }
+  saveState(ctx.solutionDir, ctx.state);
+  checkpoint(ctx, `${phaseWord(stageId)} ${stageIndex(stageId) + 1} ${stageId}, step ${step.n} ${confirm ? 'confirmed' : 'sent back'}`);
+  console.log(`${stepLabel(row)} is ${confirm ? 'confirmed' : 'sent back'}. Run: next ${ctx.slug}`);
+}
+
+// An earlier step is opened again. The steps that build on it run again once
+// it is confirmed with other content; the others stand.
+function stepReopen(ctx, key, opt) {
+  const { stageId } = requireStep(ctx, 'reopen a step');
+  const step = D.stepByKey(key);
+  if (!step || step.stage !== stageId || !stepsApplying(ctx, stageId).includes(step)) refuse(`"${key}" is not a step of "${stageId}". Its steps: ${stepsApplying(ctx, stageId).map((x) => `${x.n} (${x.title})`).join(', ')}.`);
+  const rec = stepRecord(ctx, step);
+  if (rec.status !== 'confirmed') refuse(`Step ${step.n} (${step.title}) is not confirmed, so there is nothing to reopen. Run: next ${ctx.slug}`);
+  const why = typeof opt.why === 'string' ? opt.why.trim() : '';
+  if (why.length < MIN_REASON_CHARS) refuse('A step is reopened with the reason: --why "<what must change>".');
+  Object.assign(rec, { status: 'open', confirmed: null, last_failure: { round: rec.round, by: LEAD_ROLE, why, summary: why } });
+  log(ctx.state, 'step-reopened', stageId, `step ${step.n}: ${why}`);
+  saveState(ctx.solutionDir, ctx.state);
+  checkpoint(ctx, `${phaseWord(stageId)} ${stageIndex(stageId) + 1} ${stageId}, step ${step.n} reopened`);
+  const after = D.STEPS.filter((x) => x.needs.includes(step.n)).map((x) => `${x.n} (${x.title})`);
+  console.log(`Step ${step.n} (${step.title}) is open again.${after.length ? ` Once it is confirmed with other content, only what builds on it runs again: ${after.join(', ')}.` : ' No other step builds on it.'} Run: next ${ctx.slug}`);
+}
+
+// What code writes from the model once the components and the choosing rules
+// stand: the component each mark resolves to, and the page that shows every
+// component in every variant.
+function writeDesignGenerated(ctx) {
+  const model = solutionModel(ctx);
+  if (!model.choices) return [];
+  const out = [];
+  const put = (rel, content) => { const file = path.join(ctx.solutionDir, rel); if (exists(file) && fs.readFileSync(file, 'utf8') === content) return; fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); out.push(rel); };
+  put(D.CHOICES_FILE, D.choicesContent(ctx.solutionDir, model.choices.choices));
+  if (interfaceAnswers(ctx.solutionDir).phases[VISUAL_STAGE].html) put(`${D.LOOK_DIR}/preview/index.html`, D.previewHtml({ name: ctx.state.name || ctx.slug, components: model.components.components, tokens: model.tokens.tokens, note: GENERATED_NOTE }));
+  return out;
+}
+
+// ---------- gaps a maker leaves ----------
+// An id of the spec that a phase should name and does not is a gap. A gap
+// blocks the hand-in unless the maker lists it, with its reason, in the
+// phase's own list: "gaps": [{ "id": "...", "why": "..." }]. The user is
+// shown each one when they confirm.
+function gapsLeft(ctx, stageId, group) {
+  const ids = [...new Set(Object.values(group || {}).flat())];
+  let given = [];
+  try { const data = readJson(path.join(ctx.solutionDir, phaseListFile(stageId))); given = Array.isArray(data.gaps) ? data.gaps : []; } catch { /* no list: nothing is waived */ }
+  const listed = given.filter((g) => g && typeof g.id === 'string' && ids.includes(g.id) && String(g.why || '').trim().length >= MIN_REASON_CHARS).map((g) => ({ id: g.id, why: String(g.why).trim() }));
+  return { listed, unlisted: ids.filter((id) => !listed.some((g) => g.id === id)) };
+}
+
+// ---------- who is dispatched, and how hard it works ----------
+// Each agent's file names its model and its effort. Work that was sent back
+// twice is given more effort, and work sent back a third time a stronger
+// model: the orchestrator says so, nobody has to remember it.
+const MODELS = ['haiku', 'sonnet', 'opus', 'fable'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+function dispatchOf(agent, failed = 0) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(PLUGIN_DIR, 'agents', `${agent}.md`), 'utf8').split(/^---\s*$/m)[1] || ''; } catch { /* an agent without a file keeps its defaults */ }
+  const own = (key, list) => { const m = new RegExp(`^${key}:\\s*(\\S+)`, 'm').exec(text); return m && list.includes(m[1]) ? m[1] : null; };
+  const up = (list, v) => (v ? list[Math.min(list.indexOf(v) + 1, list.length - 1)] : null);
+  const [model, effort] = [own('model', MODELS), own('effort', EFFORTS)];
+  return { agent, effort: failed >= 2 ? up(EFFORTS, effort) : effort, model: failed >= 3 ? up(MODELS, model) : model, sent_back: failed, raised: failed >= 2 };
+}
+const dispatchLine = (d) => (d.raised ? ` This work was sent back ${d.sent_back} times, so dispatch the ${roleTitle(d.agent)} with ${d.effort ? `effort "${d.effort}"` : 'more effort'}${d.sent_back >= 3 && d.model ? ` and the model "${d.model}"` : ''} for this run.` : '');
+
+// ---------- what code checks at a hand-in ----------
+const planInterface = (plan) => {
+  const i = plan && plan.interface && typeof plan.interface === 'object' && !Array.isArray(plan.interface) ? plan.interface : {};
+  const open = i.open && typeof i.open === 'object' ? i.open : {};
+  const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+  return { given: Boolean(plan && plan.interface), paths: (Array.isArray(i.paths) ? i.paths : []).map(str).filter(Boolean), components: str(i.components), components_css: str(i.components_css), open: { kind: str(open.kind), start: str(open.start), base: str(open.base), wait: Number(open.wait) > 0 ? Number(open.wait) : null, openers: str(open.openers) } };
+};
+// The places a slice of the build plan builds.
+const placesOf = (slice) => (Array.isArray(slice && slice.places) ? slice.places.filter((p) => typeof p === 'string') : []);
+
+// The model, packed for the readers, with the choices as they were resolved
+// when the visual design system was confirmed.
+function conformModel(ctx) {
+  const spec = loadSpec(ctx.solutionDir);
+  const model = solutionModel(ctx, spec);
+  const problems = [];
+  if (!model.choices) return { problems: [`${D.CHOICES_FILE} is there, and ${D.COMPONENTS_FILE} or ${D.CHOOSING_FILE} is not: the components cannot be read.`] };
+  let made = null;
+  try { made = readJson(path.join(ctx.solutionDir, D.CHOICES_FILE)); } catch { /* told below */ }
+  if (!made || made.made_from !== D.choicesDigest(ctx.solutionDir) || JSON.stringify(made.choices) !== JSON.stringify(model.choices.choices)) problems.push(`${D.CHOICES_FILE} is not what the marks and the choosing rules give. Nobody edits it: it is computed when the visual design system is handed in.`);
+  problems.push(...model.problems);
+  const exceptions = D.readExceptions(ctx.solutionDir, spec);
+  problems.push(...exceptions.problems);
+  const texts = loadTexts(ctx.solutionDir);
+  return { problems, model, exceptions, packed: packModel(model, { texts: texts.texts, exceptions, solutionDir: ctx.solutionDir }), names: D.tokenNames(model.tokens.tokens) };
+}
+const dueOf = (model, places) => {
+  const choices = model.choices.choices.filter((c) => !places || places.includes(c.place));
+  const states = model.marks.places.filter((p) => !places || places.includes(p.id)).flatMap((p) => p.states.map((s) => ({ place: p.id, state: s })));
+  return { choices, states };
+};
+const findingLine = (f) => `${f.file && f.file !== '.' ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : ''}${f.text.charAt(0).toUpperCase()}${f.text.slice(1)}`;
+
+// Source: every look value in the interface code is a token, and each
+// component is built once. `places` limits it to what is built so far.
+function conformSource(ctx, where, places = null) {
+  if (!conforms(ctx)) return { applies: false, problems: [] };
+  const c = conformModel(ctx);
+  if (!c.model || c.problems.length) return { applies: true, problems: c.problems };
+  const due = dueOf(c.model, places);
+  const known = Object.keys(c.packed.components);
+  const readAs = readAsOf(ctx);
+  let findings;
+  if (where === 'prototype') {
+    const generated = new Set(generatedFiles(ctx, 'prototype').map((g) => g.file));
+    const files = listFiles(path.join(ctx.solutionDir, 'design', 'prototype')).filter((f) => !generated.has(f));
+    findings = sourceCheck({ files, base: ctx.solutionDir, components: null, cssNames: c.names, readAs, due: due.choices, exceptions: c.exceptions, known });
+  } else {
+    const projectDir = path.dirname(ctx.rootDir);
+    const plan = loadBuildPlan(ctx.solutionDir) || {};
+    const i = planInterface(plan);
+    const generated = new Set(generatedFiles(ctx, 'build').map((g) => g.file));
+    const files = i.paths.flatMap((p) => listFiles(path.resolve(projectDir, p))).filter((f) => !generated.has(f));
+    findings = sourceCheck({ files, base: projectDir, components: path.resolve(projectDir, i.components), cssNames: c.names, readAs, due: due.choices, exceptions: c.exceptions, known });
+  }
+  return { applies: true, problems: findings.map(findingLine), findings };
+}
+
+// Running: code opens every place in every state that is due and reads what
+// really shows. `cwd` is where the product runs (a clean copy, for the build).
+function conformRunning(ctx, where, { cwd = null, places = null } = {}) {
+  if (!conforms(ctx)) return { applies: false, problems: [], record: null };
+  const c = conformModel(ctx);
+  if (!c.model || c.problems.length) return { applies: true, problems: c.problems, record: null };
+  if (runsOff()) return { applies: true, problems: ['The orchestrator opens every place itself and reads what shows, and runs are switched off here (ATELIER_RUN). Nobody\'s word stands in for that.'], record: null };
+  const due = dueOf(c.model, places);
+  const kind = readAsOf(ctx);
+  let res;
+  if (where === 'prototype') {
+    const o = readOpeners(path.join(ctx.solutionDir, PROTOTYPE_OPENERS));
+    if (o.problem) return { applies: true, problems: [`${PROTOTYPE_OPENERS}: ${o.problem}`], record: null };
+    res = runningCheck({ kind, cwd: ctx.solutionDir, openers: o.openers, due: due.states, packed: c.packed, timeout: runTimeout() });
+  } else {
+    const plan = loadBuildPlan(ctx.solutionDir) || {};
+    const i = planInterface(plan);
+    const outside = new Set((Array.isArray(plan.outside_services) ? plan.outside_services : []).map((x) => String((x && x.name) || x || '').trim()));
+    const strangers = c.exceptions.embedded.map((e) => e.service).filter((sv) => !outside.has(sv));
+    if (strangers.length) return { applies: true, problems: [`${D.EXCEPTIONS_FILE} names content embedded from ${strangers.join(', ')}, and the build plan lists no such outside service ("outside_services": [{ "name": "...", "what": "..." }]).`], record: null };
+    const o = readOpeners(path.resolve(cwd, i.open.openers));
+    if (o.problem) return { applies: true, problems: [`${i.open.openers}: ${o.problem} The ${roleTitle('tester')} writes it.`], record: null };
+    res = runningCheck({ kind, cwd, start: i.open.start || null, base: i.open.base || null, wait: i.open.wait, openers: o.openers, due: due.states, packed: c.packed, timeout: runTimeout() });
+  }
+  return { applies: true, problems: res.problems, record: { read_as: kind, opened: res.places.filter((p) => p.opened).length, of: due.states.length, places: res.places } };
+}
+const PROTOTYPE_OPENERS = 'design/prototype/openers.json';
+const listed = (problems, n = 30) => `- ${problems.slice(0, n).join('\n- ')}${problems.length > n ? `\n- and ${problems.length - n} more` : ''}`;
+
+// ---------- the tests, run by the orchestrator ----------
+// What a run must prove for a product built here. What an imported product
+// already did is held by its safety net, as found.
+function proofDuty(ctx, trace = traceReport(ctx)) {
+  const found = new Set(trace.as_found || []);
+  return trace.must_prove.filter((id) => !found.has(id));
+}
+// Reads the result of every single test of a run and says which ids it proves.
+function readRun(plan, cwd, run, ids) {
+  const res = testResults(plan, cwd, run.output);
+  if (res.problem) return { tests: [], proven: [], unproven: ids.map((id) => ({ id, why: 'no test result could be read' })), problem: res.problem };
+  return { tests: res.tests, ...provenBy(res.tests, ids, checkerTestTexts(cwd, plan.test_paths)), problem: null };
+}
+const unprovenLine = (list) => `No test that ran and passed proves: ${list.slice(0, 20).map((u) => `${u.id} (${u.why})`).join('; ')}${list.length > 20 ? `; and ${list.length - 20} more` : ''}. An id is proven by a test whose name holds it ("R-01 refuses a second request"), which ran and passed. The ${roleTitle('tester')} names its tests so.`;
+
+// The run behind the QA Engineer's pass of a sprint: the tests in a clean
+// copy, read test by test, and every place built so far opened and read.
+function sprintRun(ctx, row, rec, mustProve, places) {
+  if (runsOff()) return ['The orchestrator runs the tests itself before the QA Engineer\'s pass counts, and runs are switched off here (ATELIER_RUN).'];
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const spec = loadSpec(ctx.solutionDir);
+  const all = (spec.extensions || []).map((x) => x.id);
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-sprint-'));
+  const problems = [];
+  const record = { at: now(), hand_in: handInMark(rec.digest), command: plan.test_command, ok: false, tests: [], proven: [], unproven: [], read: null };
+  try {
+    copySetup(ctx, { off: [], settings: settingsFor(spec, all) }, dest, null);
+    const r = runProduct(dest, plan.setup_command, plan.test_command, true);
+    record.seconds = (r.run || r.setup).seconds;
+    if (!r.ok) problems.push(`The tests do not pass in a clean copy of the product: ${runLine(r)}\n${COPY_HOLDS} If they pass in the project, the product needs a file the plan does not name: the Solution Architect adds it under "project_files".`);
+    else {
+      const read = readRun(plan, dest, r.run, mustProve);
+      Object.assign(record, { tests: read.tests, proven: read.proven, unproven: read.unproven });
+      if (read.problem) problems.push(read.problem);
+      else if (read.unproven.length) problems.push(unprovenLine(read.unproven));
+      const shown = conformRunning(ctx, 'build', { cwd: dest, places });
+      record.read = shown.record;
+      problems.push(...shown.problems);
+    }
+    record.ok = !problems.length;
+    record.problems = problems;
+  } finally { fs.rmSync(dest, { recursive: true, force: true }); }
+  writeJson(path.join(ctx.solutionDir, sprintDir(row.id), `run-r${rec.round}.json`), record);
+  return problems;
+}
+
+// ---------- files of phases that are not open ----------
+// The hooks stop an agent's file tools from writing where no phase is open.
+// A shell command can still write anywhere. So at every command that moves
+// work the orchestrator looks itself: the files of every phase after the open
+// one, and every report it recorded, are what they were when it last looked.
+const UNTOUCHED_FILE = `${LOCKS_DIRNAME}/untouched.json`;
+const KEPT_REPORTS = `${LOCKS_DIRNAME}/reports`;
+const KEPT_FILES = `${LOCKS_DIRNAME}/kept`;
+// Puts back what changed where no work is open. Returns what it did.
+function restoreUntouched(ctx, d) {
+  const kept = readUntouched(ctx);
+  const done = { back: [], removed: [], lost: [] };
+  if (d.stage === 'reports') {
+    for (const rel of [...d.changed, ...d.removed]) {
+      const from = path.join(ctx.solutionDir, KEPT_REPORTS, rel);
+      if (!exists(from) || sha256(fs.readFileSync(from)) !== kept.reports[rel]) { done.lost.push(rel); continue; }
+      fs.mkdirSync(path.dirname(path.join(ctx.solutionDir, rel)), { recursive: true });
+      fs.copyFileSync(from, path.join(ctx.solutionDir, rel));
+      done.back.push(rel);
+    }
+    return done;
+  }
+  const { base } = lockedFiles(ctx.rootDir, ctx.solutionDir, d.stage);
+  for (const rel of d.added) { fs.rmSync(path.join(base, rel), { force: true }); done.removed.push(rel); }
+  for (const rel of [...d.changed, ...d.removed]) {
+    const from = path.join(ctx.solutionDir, KEPT_FILES, kept.stages[d.stage][rel]);
+    if (!exists(from) || sha256(fs.readFileSync(from)) !== kept.stages[d.stage][rel]) { done.lost.push(rel); continue; }
+    fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+    fs.copyFileSync(from, path.join(base, rel));
+    done.back.push(rel);
+  }
+  return done;
+}
+function laterStages(ctx) {
+  const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
+  const ids = idsOf(ctx.state);
+  return open ? ids.slice(open.index + 1) : [];
+}
+const stageManifest = (ctx, stageId) => Object.fromEntries([...lockedFiles(ctx.rootDir, ctx.solutionDir, stageId).files].map(([rel, file]) => [rel, sha256(fs.readFileSync(file))]));
+function readUntouched(ctx) {
+  const file = path.join(ctx.solutionDir, UNTOUCHED_FILE);
+  if (!ctx.state.untouched || !exists(file)) return null;
+  const body = fs.readFileSync(file);
+  // The list is kept beside the state, and the state holds its fingerprint.
+  if (sha256(body) !== ctx.state.untouched) return null;
+  try { return JSON.parse(body); } catch { return null; }
+}
+function untouchedDiff(ctx) {
+  if (importing(ctx.state)) return [];
+  const kept = readUntouched(ctx);
+  if (!kept) return [];
+  const out = [];
+  for (const id of laterStages(ctx)) {
+    const was = kept.stages[id];
+    if (!was) continue;
+    const is = stageManifest(ctx, id);
+    const added = Object.keys(is).filter((rel) => !(rel in was));
+    const changed = Object.keys(is).filter((rel) => rel in was && was[rel] !== is[rel]);
+    const removed = Object.keys(was).filter((rel) => !(rel in is));
+    if (added.length || changed.length || removed.length) out.push({ stage: id, added, changed, removed });
+  }
+  const reports = { stage: 'reports', added: [], changed: [], removed: [] };
+  for (const [rel, digest] of Object.entries(kept.reports || {})) {
+    const file = path.join(ctx.solutionDir, rel);
+    if (!exists(file)) reports.removed.push(rel);
+    else if (sha256(fs.readFileSync(file)) !== digest) reports.changed.push(rel);
+  }
+  if (reports.changed.length || reports.removed.length) out.push(reports);
+  return out;
+}
+function untouchedMessage(ctx, diff) {
+  const names = (label, list) => (list.length ? ` ${label}: ${short(list)}.` : '');
+  const lines = diff.map((d) => `${d.stage === 'reports' ? 'Reports the orchestrator recorded' : `Phase "${d.stage}", which is not open`}:${names('added', d.added)}${names('changed', d.changed)}${names('removed', d.removed)}`);
+  return `Files changed where no work is open, by something other than the orchestrator:\n- ${lines.join('\n- ')}\nNothing goes on until they are as they were. Put them back with: restore ${ctx.slug} ${diff[0].stage}${diff.length > 1 ? ' (then the others)' : ''}. If the user says they are right as they stand: accept-files ${ctx.slug} --by <name> --words "<their reply>". A phase is changed by reopening it, never around the orchestrator.`;
+}
+// What stands now becomes what the next command compares with.
+function settleUntouched(ctx, { accept = false } = {}) {
+  if (!ctx || !ctx.solutionDir || !ctx.state || importing(ctx.state) || !exists(path.join(ctx.solutionDir, 'state.json'))) return;
+  const before = readUntouched(ctx);
+  const later = laterStages(ctx);
+  const reports = {};
+  for (const [rel, digest] of Object.entries((before && before.reports) || {})) {
+    const file = path.join(ctx.solutionDir, rel);
+    reports[rel] = accept && exists(file) ? sha256(fs.readFileSync(file)) : digest;
+    if (accept && !exists(file)) delete reports[rel];
+  }
+  for (const rel of ctx.newReports || []) { try { reports[rel] = sha256(fs.readFileSync(path.join(ctx.solutionDir, rel))); } catch { /* gone already */ } }
+  const next = { stages: Object.fromEntries(later.map((id) => [id, stageManifest(ctx, id)])), reports };
+  const body = JSON.stringify(next, null, 2) + '\n';
+  if (ctx.state.untouched === sha256(body) && exists(path.join(ctx.solutionDir, UNTOUCHED_FILE))) return;
+  // A copy of each of those files is kept, by its fingerprint, so that
+  // "restore" can put it back. Copies nothing names any more are dropped.
+  const store = path.join(ctx.solutionDir, KEPT_FILES);
+  fs.mkdirSync(store, { recursive: true });
+  const wanted = new Set();
+  for (const id of later) for (const [rel, file] of lockedFiles(ctx.rootDir, ctx.solutionDir, id).files) {
+    const digest = next.stages[id][rel];
+    wanted.add(digest);
+    if (!exists(path.join(store, digest))) fs.copyFileSync(file, path.join(store, digest));
+  }
+  for (const name of fs.readdirSync(store)) if (!wanted.has(name)) fs.rmSync(path.join(store, name), { force: true });
+  writeFileAtomic(path.join(ctx.solutionDir, UNTOUCHED_FILE), body);
+  ctx.state.untouched = sha256(body);
+  saveState(ctx.solutionDir, ctx.state);
+}
+// A report the orchestrator recorded is kept as it was, with a copy.
+function keepReport(ctx, rel) {
+  const from = path.join(ctx.solutionDir, rel);
+  const to = path.join(ctx.solutionDir, KEPT_REPORTS, rel);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  (ctx.newReports || (ctx.newReports = [])).push(rel);
+}
+// The commands that move work. The others only read, or put things right.
+const MOVES_WORK = new Set(['begin', 'submit', 'audit', 'confirm', 'sprint', 'step', 'generate', 'prove', 'export', 'run', 'edition', 'endorse', 'take-version', 'keep-pin']);
+// These leave things as the next command should find them.
+const SETTLES = new Set(['reopen', 'restore', 'accept-files', 'init', 'import']);
+let currentCommand = null;
+let lastCtx = null;
 
 // ---------- the design system: drafts, versions, pins ----------
 
@@ -1255,6 +1793,7 @@ function seedPart(ctx, part) {
     const from = latest ? versionDir(rootDir, latest, part) : null;
     if (from && exists(path.join(from, P.manifest))) copySystem(from, copy);
     else writeTemplate(copy, part);
+    ctx.state.system_base = { ...(ctx.state.system_base || {}), [part]: from ? latest : 0 };
     const made = readManifest(copy, part);
     if (made && Number.isInteger(made.version) && made.version >= 1) return `${ctx.slug} starts from published version ${latest} of the design system's ${P.holds}, copied to ${P.dir}/.`;
     return part === 'rules'
@@ -1266,6 +1805,7 @@ function seedPart(ctx, part) {
     const cmp = comparePart(part, copy, versionDir(rootDir, latest, part));
     if (cmp.kind === 'additive') {
       copySystem(versionDir(rootDir, latest, part), copy);
+      ctx.state.system_base = { ...(ctx.state.system_base || {}), [part]: latest };
       return `${ctx.slug} moved from version ${lock.version} to version ${latest} of the design system's ${P.holds}, which only adds to it.`;
     }
     const kept = ctx.state.design_system_kept;
@@ -1302,11 +1842,24 @@ function validatePart(ctx, part, problems) {
   for (const f of P.files.filter((x) => x.endsWith('.json'))) {
     if (exists(path.join(copy, f))) { try { readJson(path.join(copy, f)); } catch (e) { problems.push(`${P.dir}/${f} is not valid JSON: ${e.message}`); } }
   }
-  const sys = readManifest(copy, part);
+  // A part that differs from every published version becomes the next one.
+  // The orchestrator numbers it and writes its changelog line from what the
+  // comparison finds: nobody has to get a number right.
+  const latest = latestVersion(rootDir);
+  const matches = () => publishedVersions(rootDir).filter((n) => partDigest(versionDir(rootDir, n, part)) === partDigest(copy)).pop();
+  let sys = readManifest(copy, part);
+  if (sys && matches() === undefined) {
+    const next = latest + 1;
+    const base = (ctx.state.system_base || {})[part] ?? Math.min(Number.isInteger(sys.version) ? sys.version : 0, latest);
+    const cmp = latest ? comparePart(part, versionDir(rootDir, latest, part), copy) : { kind: 'first', changes: [] };
+    const index = readSystemIndex(rootDir).versions.find((v) => v.version === latest);
+    if (latest > base && cmp.kind === 'breaking') problems.push(`Design system version ${latest} was published${index && index.solution ? ` by "${index.solution}"` : ''} after this draft was started on version ${base}, and the draft changes or removes things of it: ${short(cmp.changes.filter((c) => c.breaking).map((c) => c.what), 6)}. The Head of Design brings its changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${part}/ first.`);
+    const before = latest ? readManifest(versionDir(rootDir, latest, part), part) : null;
+    const summary = latest ? (short(cmp.changes.map((c) => c.what), 6) || 'nothing the comparison reads') : 'the first version';
+    const changelog = [...(before && Array.isArray(before.changelog) ? before.changelog : []).filter((c) => c && c.version <= latest), { version: next, solution: ctx.slug, summary }];
+    if (sys.version !== next || JSON.stringify(sys.changelog) !== JSON.stringify(changelog)) { sys = { ...sys, version: next, changelog }; writeJson(path.join(copy, P.manifest), sys); }
+  }
   if (sys) {
-    if (!Number.isInteger(sys.version) || sys.version < 1) problems.push(part === 'rules'
-      ? `${P.dir}/${P.manifest} needs a whole "version" of 1 or more. The first design direction in a workspace builds version 1.`
-      : `${P.dir}/${P.manifest} needs a whole "version" of 1 or more: the look is still the empty template. The first visual design system stage in a workspace builds it.`);
     const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
     // The rules carry a name and a tone. The look carries what makes this
     // product recognisable, named by the product itself: at least one fact.
@@ -1333,9 +1886,8 @@ function validatePart(ctx, part, problems) {
       }
     }
   }
-  const latest = latestVersion(rootDir);
   const digest = partDigest(copy);
-  const match = publishedVersions(rootDir).filter((n) => partDigest(versionDir(rootDir, n, part)) === digest).pop();
+  const match = matches();
   let pin = null;
   let publish = false;
   if (match !== undefined) {
@@ -1346,12 +1898,7 @@ function validatePart(ctx, part, problems) {
       if (cmp.kind === 'breaking' && !(kept && kept.version === latest)) problems.push(`ASK USER design system: ${ctx.slug} is on version ${match}, and version ${latest} changes things it was designed against. The user decides: "take-version ${ctx.slug}" or "keep-pin ${ctx.slug}", each with --by and --words.`);
     }
   } else if (sys) {
-    const next = latest + 1;
-    const index = readSystemIndex(rootDir).versions.find((v) => v.version === latest);
-    if (sys.version !== next) problems.push(`The ${part} of the design system in ${P.dir}/ ${part === 'rules' ? 'differ' : 'differs'} from every published version, so ${part === 'rules' ? 'they are' : 'it is'} published as version ${next} when the user confirms this stage. Set "version" to ${next} in ${P.manifest}.${latest && sys.version <= latest && index && index.solution && index.solution !== ctx.slug ? ` Version ${latest} was published by "${index.solution}" meanwhile: bring your changes onto ${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}/v${latest}/${part}/ first.` : ''}`);
-    const line = (Array.isArray(sys.changelog) ? sys.changelog : []).find((c) => c && c.version === next);
-    if (!line || !String(line.summary || '').trim()) problems.push(`${P.manifest} needs a changelog line for version ${next}: { "version": ${next}, "solution": "${ctx.slug}", "summary": "what changed" }.`);
-    pin = { version: next, digest };
+    pin = { version: latest + 1, digest };
     publish = true;
   }
   return { pin, publish, latest };
@@ -1361,7 +1908,7 @@ function validatePart(ctx, part, problems) {
 // catalog entry for every rule that can refuse and every exception.
 function validateDirection(ctx) {
   const { solutionDir } = ctx;
-  const problems = [];
+  const problems = stepsProblems(ctx, DIRECTION_STAGE);
   const result = validatePart(ctx, 'rules', problems);
   const catalog = loadMessages(solutionDir);
   problems.push(...catalog.problems);
@@ -1384,9 +1931,12 @@ function validateVisual(ctx) {
   // A product whose presentation question does not apply has no look of its
   // own: nothing is pinned and nothing is published for it.
   if (!interfaceAnswers(solutionDir).phases[VISUAL_STAGE].applies) return null;
+  problems.push(...stepsProblems(ctx, VISUAL_STAGE));
+  if (exists(path.join(solutionDir, SOLUTION_TOKENS))) problems.push(`${SOLUTION_TOKENS} holds tokens of this solution's own, from before tokens had three groups. A token this product needs is a token of the design system: the Head of Design adds it to ${D.TOKENS_FILE} and takes this file away.`);
+  problems.push(...D.readExceptions(solutionDir, loadSpec(solutionDir)).problems);
+  // What code makes from the model is written before the look is fingerprinted.
+  if (!problems.length) writeDesignGenerated(ctx);
   const result = validatePart(ctx, 'look', problems);
-  const tokens = path.join(solutionDir, SOLUTION_TOKENS);
-  if (exists(tokens)) { try { readJson(tokens); } catch (e) { problems.push(`${SOLUTION_TOKENS} is not valid JSON: ${e.message}`); } }
   if (problems.length) refuse(`The visual design system is not ready:\n- ${problems.join('\n- ')}`);
   return result;
 }
@@ -1630,6 +2180,41 @@ function buildPlanProblems(ctx) {
   if (!settingsPath) { if (needs.settings) problems.push('"settings_path" must name the JSON file in the code that holds the value of every setting of the spec, for example "app/settings.json". The orchestrator generates it with the standard values, and writes an edition\'s own values into a copy made for that edition. The code reads every setting from it by id, never as a literal.'); }
   else if (!insideCode(settingsPath)) problems.push(`"settings_path" ("${settingsPath}") must be a file inside one of the code_paths.`);
   else if (!/\.json$/.test(settingsPath)) problems.push(`"settings_path" ("${settingsPath}") must end in .json.`);
+  // How the tests report: the orchestrator reads the result of every test.
+  if (!importing(ctx.state) || plan.test_report !== undefined) {
+    const t = plan.test_report;
+    if (!t || typeof t !== 'object' || !['tap', 'junit'].includes(t.format)) problems.push('"test_report" says how the test command reports each single test: { "format": "tap" } when it prints TAP lines ("ok 1 - R-01 refuses a second request"), or { "format": "junit", "path": "<the JUnit XML file the command writes>" }.');
+    else if (t.format === 'junit' && !(typeof t.path === 'string' && t.path.trim())) problems.push('"test_report" with the format "junit" names the file the test command writes ("path").');
+  }
+  // Where the interface lives and how each place of it is opened, for a
+  // product whose marks were resolved to components: the orchestrator reads
+  // that code and opens those places itself.
+  if (conforms(ctx)) {
+    const i = planInterface(plan);
+    const readAs = readAsOf(ctx);
+    const ask = `"interface" says where the interface code lives and how the orchestrator opens the product: { "paths": ["<the folders that hold interface code>"], "components": "<the one folder where each component of the design system is built>", ${readAs === 'browser' ? '"components_css": "<a style sheet the orchestrator writes from the component definitions>", ' : ''}"open": { "kind": "${readAs}", ${readAs === 'browser' ? '"start": "<the command that starts it, if it must run>", "base": "<the address it then answers at>", ' : ''}"openers": "<the file, inside a test folder, in which the QA Engineer says how each place is brought into each state>" } }.`;
+    if (!i.given) problems.push(`The build plan has no "interface". ${ask}`);
+    else {
+      if (!i.paths.length) problems.push(`"interface.paths" lists no folder. ${ask}`);
+      for (const rel of i.paths) if (!codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, rel)))) problems.push(`"interface.paths" entry "${rel}" must lie inside one of the code_paths.`);
+      if (!i.components || !i.paths.some((rel) => isInside(path.resolve(projectDir, rel), path.resolve(projectDir, i.components)))) problems.push(`"interface.components" ("${i.components}") must be a folder inside one of the interface paths: each component of the design system is built once, there.`);
+      if (i.open.kind !== readAs) problems.push(`"interface.open.kind" is "${i.open.kind}", and the design direction says the product is read as "${readAs}" (${INTERFACE_FILE}).`);
+      if (!i.open.openers || !testDirs.some((dir) => isInside(dir, path.resolve(projectDir, i.open.openers)))) problems.push(`"interface.open.openers" ("${i.open.openers}") must be a file inside one of the test_paths: the QA Engineer writes it.`);
+      if (i.open.start && !i.open.base) problems.push('"interface.open" names a command that starts the product ("start") and no address it then answers at ("base").');
+      if (i.components_css && (readAs !== 'browser' || !insideCode(i.components_css) || !/\.css$/.test(i.components_css))) problems.push(`"interface.components_css" ("${i.components_css}") must be a .css file inside one of the code_paths, for a product read in a browser.`);
+    }
+    // Every place of the wireframes is built in one slice.
+    const places = solutionModel(ctx).marks.places.map((pl) => pl.id);
+    const built = (Array.isArray(plan.slices) ? plan.slices : []).flatMap((sl) => placesOf(sl).map((pl) => [pl, sl && sl.id]));
+    for (const [pl, sl] of built) if (!places.includes(pl)) problems.push(`Slice ${sl} builds place "${pl}", which the wireframes do not mark.`);
+    for (const pl of places) {
+      const inSlices = built.filter(([x]) => x === pl).map(([, sl]) => sl);
+      if (!inSlices.length) problems.push(`No slice builds place ${pl}. Each place the wireframes mark is named in the "places" of the one slice that builds it, so that the orchestrator opens it from that sprint on.`);
+      else if (inSlices.length > 1) problems.push(`Place ${pl} is built in ${inSlices.length} slices (${inSlices.join(', ')}). One slice builds a place.`);
+    }
+    const outside = new Set((Array.isArray(plan.outside_services) ? plan.outside_services : []).map((x) => String((x && x.name) || '').trim()));
+    for (const e of D.readExceptions(solutionDir, loadSpec(solutionDir)).embedded) if (!outside.has(e.service)) problems.push(`The design system lets content from "${e.service}" be embedded (${D.EXCEPTIONS_FILE}), and the build plan lists no such outside service: "outside_services": [{ "name": "${e.service}", "what": "<what it is used for>" }].`);
+  }
   const spec = loadSpec(solutionDir);
   const ids = specIds(spec);
   const found = importing(ctx.state);
@@ -1967,11 +2552,11 @@ function requireUntouched(ctx, stageId) {
 const runsOff = () => switchedOff('ATELIER_RUN');
 
 // The product's own commands, run by the orchestrator: setup, then the given one.
-function runProduct(cwd, setup, command) {
+function runProduct(cwd, setup, command, keep = false) {
   const limit = runTimeout();
   const first = setup ? runCommand(setup, cwd, limit) : null;
   if (first && !first.ok) return { ok: false, setup: first, run: null };
-  const run = runCommand(command, cwd, limit);
+  const run = runCommand(command, cwd, limit, { keep });
   return { ok: run.ok, setup: first, run };
 }
 const runLine = (r) => { const x = r.run || r.setup; return `"${x.command}" ${x.timed_out ? `did not finish in ${runTimeout()} seconds` : `ended with exit code ${x.exit}`}${x.tail ? `:\n${x.tail.split('\n').slice(-8).join('\n')}` : ''}`; };
@@ -2121,7 +2706,7 @@ function readRunProof(ctx) {
 function runProofProblems(ctx, digest = currentDigest(ctx.rootDir, ctx.solutionDir, 'build')) {
   const proof = readRunProof(ctx);
   if (!proof) return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself, in a clean copy${ctx.state.imported ? ', the safety net among them' : ''}.`];
-  if (proof.digest !== digest) return [`${RUN_PROOF} was made on other files than the ones that stand now. Run again: prove ${ctx.slug}`];
+  if (proof.digest !== digest || (proof.spec_tests !== undefined && proof.spec_tests !== specTestsDigest(ctx.rootDir, ctx.solutionDir))) return [`${RUN_PROOF} was made on other files than the ones that stand now. Run again: prove ${ctx.slug}`];
   const failed = proof.runs.filter((r) => !r.ok);
   if (failed.length) return failed.map((r) => `The orchestrator's own run failed for ${r.what}: ${r.line}`);
   let sets;
@@ -2152,9 +2737,12 @@ function prove(ctx) {
   const spec = loadSpec(solutionDir);
   const { all, sets } = proofSets(ctx, spec);
   const digest = currentDigest(rootDir, solutionDir, 'build');
+  const duty = proofDuty(ctx);
+  const owner = extensionOwners(spec);
+  let proven = null;
   // Runs that passed on exactly these files, with these settings and this command, stand.
   const before = readRunProof(ctx);
-  const kept = before && before.digest === digest && before.command === plan.test_command
+  const kept = before && before.digest === digest && before.command === plan.test_command && before.spec_tests === specTestsDigest(rootDir, solutionDir)
     ? before.runs.filter((r) => r.ok && sets.some((x) => x.key === r.key) && (r.editions || []).every((id) => r.edition_files && r.edition_files[id] === editionDigest(solutionDir, id)))
     : [];
   const runs = sets.map((x) => kept.find((r) => r.key === x.key) || null);
@@ -2162,7 +2750,7 @@ function prove(ctx) {
   const write = () => {
     const made = runs.filter(Boolean);
     const complete = made.length === sets.length;
-    writeJson(path.join(solutionDir, RUN_PROOF), { at: now(), digest, command: plan.test_command, complete, ok: complete && made.every((r) => r.ok), runs: made });
+    writeJson(path.join(solutionDir, RUN_PROOF), { at: now(), digest, spec_tests: specTestsDigest(rootDir, solutionDir), command: plan.test_command, proven: proven || (kept.length && before.proven) || [], complete, ok: complete && made.every((r) => r.ok), runs: made });
   };
   let ranNow = 0;
   let stopped = false;
@@ -2174,9 +2762,27 @@ function prove(ctx) {
     const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-prove-'));
     try {
       const copy = copySetup(ctx, { off: missing, settings: set.settings }, dest, null);
-      const r = runProduct(dest, plan.setup_command, plan.test_command);
+      const r = runProduct(dest, plan.setup_command, plan.test_command, true);
       const editions = [...new Set([...set.editions, ...sets.filter((x) => x.key === set.key).flatMap((x) => x.editions)])];
-      runs[i] = { key: set.key, what: set.what, without: missing, editions, edition_files: Object.fromEntries(editions.map((id) => [id, editionDigest(solutionDir, id)])), files: copy.files, ok: r.ok, seconds: (r.run || r.setup).seconds, line: r.ok ? 'passed' : runLine(r), at: now() };
+      // A run that ends well proves an id only when a test named with it ran
+      // and passed in this very copy: the core's ids without any extension,
+      // an extension's ids where it is switched on.
+      let line = r.ok ? 'passed' : runLine(r);
+      let ok = r.ok;
+      let tests = 0;
+      if (ok) {
+        const read = readRun(plan, dest, r.run, duty.filter((id) => !owner.has(id) || set.on.includes(owner.get(id))));
+        tests = read.tests.length;
+        if (i === 0) proven = read.proven;
+        if (read.problem) { ok = false; line = read.problem; } else if (read.unproven.length) { ok = false; line = unprovenLine(read.unproven); }
+      }
+      // The whole product is opened, place by place, and read.
+      if (ok && i === 0) {
+        const shown = conformRunning(ctx, 'build', { cwd: dest });
+        if (shown.problems.length) { ok = false; line = `The tests pass, and what the product shows does not follow the design system:\n${listed(shown.problems, 20)}`; }
+        if (shown.record) writeJson(path.join(solutionDir, 'reports/build/read.json'), { at: now(), digest, ...shown.record });
+      }
+      runs[i] = { key: set.key, what: set.what, without: missing, editions, edition_files: Object.fromEntries(editions.map((id) => [id, editionDigest(solutionDir, id)])), files: copy.files, ok, tests, seconds: (r.run || r.setup).seconds, line, at: now() };
     } finally { fs.rmSync(dest, { recursive: true, force: true }); }
     ranNow++;
     write(); // kept after every run, so that a call that is cut short loses nothing
@@ -2184,7 +2790,7 @@ function prove(ctx) {
   }
   write();
   checkpoint(ctx, 'the orchestrator ran the tests itself');
-  for (const r of runs.filter(Boolean)) console.log(`${r.ok ? 'PASSED' : 'FAILED'}: ${r.what} (a clean copy of ${r.files} files), ${r.seconds} s${kept.includes(r) ? ', from the run before on the same files' : ''}${r.ok ? '' : `\n  ${r.line.split('\n').join('\n  ')}`}`);
+  for (const r of runs.filter(Boolean)) console.log(`${r.ok ? 'PASSED' : 'FAILED'}: ${r.what} (a clean copy of ${r.files} files${r.tests ? `, ${r.tests} tests read one by one` : ''}), ${r.seconds} s${kept.includes(r) ? ', from the run before on the same files' : ''}${r.ok ? '' : `\n  ${r.line.split('\n').join('\n  ')}`}`);
   const failed = runs.filter((r) => r && !r.ok);
   if (failed.length) refuse(`The build is not proven. ${failed.some((r) => r.without.length) ? 'A copy without an extension fails: something in the shared code needs that extension, or a test of the core sits where it does not belong. ' : ''}${COPY_HINT} Once it is corrected: prove ${ctx.slug}`);
   if (stopped) {
@@ -2425,7 +3031,20 @@ function listHelp(stageId) {
 function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
   const { state } = ctx;
   const lines = [`# Brief for the auditors of ${phaseName(stageId)}${sprint ? `, sprint ${sprint.id}` : ''}, round ${round}`, '', `Written by the orchestrator at this hand-in (${now()}). Nobody edits it. It replaces the commands an auditor would run.`, ''];
-  lines.push('## The hand-in', '', `Fingerprint of the files handed in: ${handInMark(digest)}`, 'A report is of this round, and says so in its first heading. The QA Engineer\'s proof names this fingerprint ("hand_in").', '');
+  lines.push('## The hand-in', '', `Fingerprint of the files handed in: ${handInMark(digest)}`, 'A report is of this round, and says so in its first heading.', '');
+  // What the orchestrator settled itself, so that no auditor spends a run on it.
+  const own = [];
+  if (sprint) {
+    own.push(`The generated files are what the design system, the message wording and the settings produce: the orchestrator wrote them at this hand-in.`);
+    if (conforms(ctx)) own.push(`The interface code was read against the design system: every look value is a token, each component is built once in ${planInterface(loadBuildPlan(ctx.solutionDir) || {}).components || 'the components folder'}, and nothing else draws one.`);
+    own.push(`When the QA Engineer's check is recorded, the orchestrator runs the tests itself in a clean copy, reads the result of every test${conforms(ctx) ? ' and opens every place built so far' : ''}. The result is ${sprintDir(sprint.id)}/run-r${round}.json. The Senior Software Engineer reads it.`);
+  } else if (stageId === 'prototype' && conforms(ctx)) own.push(`The prototype was read against the design system and every place was opened in every state: the look values are tokens, each mark shows as the component the choosing rules give (${D.CHOICES_FILE}), each message shows the wording of the catalogue. The record is reports/prototype/checks-r${round}.json. Do not check these again; judge what code cannot.`);
+  else if (stageId === 'build') own.push(`The generated files were written at this hand-in.${conforms(ctx) ? ' The interface code of the whole product was read against the design system.' : ''} The orchestrator runs the tests itself in clean copies and reads the result of every test: ${RUN_PROOF}${conforms(ctx) ? ', and what every place shows: reports/build/read.json' : ''}.`);
+  const stepRows = stepBoard(ctx, stageId).rows;
+  if (stepRows.length) own.push(...stepRows.map((r) => `Step ${r.n}, ${r.title}: ${r.confirmed ? (r.confirmed.as_published ? `stands as published in version ${r.confirmed.as_published}` : `checked by the orchestrator and the Design QA Analyst (${r.check ? r.check.report : 'no report'}), confirmed by the ${LEAD_ROLE}: ${r.confirmed.why}`) : r.status}.`));
+  const leftOut = (state.stages[stageId] && state.stages[stageId].gaps_left) || [];
+  if (!sprint && leftOut.length) own.push(`Left out by the maker on purpose. Judge each reason; one that does not hold is a major finding: ${leftOut.map((g) => `${g.id} (${g.why})`).join('; ')}`);
+  if (own.length) lines.push('## What the orchestrator checked itself', '', ...own.map((l) => `- ${l}`), '');
   const ids = idsOf(state);
   const before = ids.slice(0, ids.indexOf(stageId)).map((id, i) => ({ id, v: stageValidity(ctx.rootDir, ctx.solutionDir, state, i) }));
   const off = before.filter((x) => !x.v.valid);
@@ -2643,8 +3262,8 @@ function takeoverNote(ctx, tk) {
   const waits = Object.keys(TAKEOVER_WAITS).filter((k) => !allowed.includes(k));
   const u = tk.unsaved || {};
   const free = Boolean(allowedIn(ctx.rootDir, tk, 'data'));
-  const copies = ` Files git tracks need no care: git keeps every version, so source files, specs and designs are changed or deleted wherever the work needs it. ${free ? `Data and files that git holds no copy of may be changed or deleted where the work needs it. Nothing can put them back, so say each such change with its reason (takeover decide); ${u.failed ? 'which files those are could not be listed here.' : `the ${u.count || 0} such files found when this takeover started are listed, and ${tk.by} is shown which of them were touched.`}` : `Data and files from before this takeover that git holds no copy of (${u.failed ? 'they could not be listed here' : `${u.count || 0} files here`}, and any data kept on a server) are left exactly as they are: work on new files or on copies you make. The workshop refuses a change to them.`} ${DATA_MEANS}`;
-  return `\nTAKEOVER ${tk.n} IS RUNNING (${choiceName(tk.choice)}): you stand in for ${tk.by} until they write again. Do not stop to ask them anything: decide what they would decide, from their goal and their own words, and record every decision with its reason (takeover decide, answer --decided, confirm --for-user). What they never said: a preference you decide and mark as a choice; a fact you assume with the most cautious answer, mark as an assumption, and have built as a setting where it can be. The auditors are never skipped and never overruled.${waits.length ? ` These wait for them, are refused by the workshop while they are away, and are only noted (takeover waiting): ${waits.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${allowed.length ? ` Allowed for this takeover only, by their choice or by name: ${allowed.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${(tk.leave || []).length ? ` They told you to leave these subjects to them, so a question about one stays open and the work carries on around it: ${tk.leave.join('; ')}.` : ''}${(tk.note_on || []).length ? ` They asked for a note of every change in: ${tk.note_on.join('; ')} (takeover note).` : ''}${tk.instructions ? ` Their instructions for this takeover, as you understood them: ${tk.instructions}` : ''}${copies}`;
+  const copies = ` Files git tracks need no care: git keeps every version, so source files, specs and designs are changed or deleted wherever the work needs it. ${free ? `Data and files that git holds no copy of may be changed or deleted where the work needs it. Nothing can put them back, so say each such change with its reason (takeover decide); ${u.failed ? 'which files those are could not be listed here.' : `the ${u.count || 0} such files found when this takeover started are listed, and ${tk.by} is shown which of them were touched.`}` : `Data and files from before this takeover that git holds no copy of (${u.failed ? 'they could not be listed here' : `${u.count || 0} files here`}, and any data kept on a server) are left exactly as they are: work on new files or on copies you make. The workshop refuses a change to them by a file tool and by the shell commands it knows; it cannot see every command, so you run none that would change them.`} ${DATA_MEANS}`;
+  return `\nTAKEOVER ${tk.n} IS RUNNING (${choiceName(tk.choice)}): you stand in for ${tk.by} until they write again. Do not stop to ask them anything: decide what they would decide, from their goal and their own words, and record every decision with its reason (takeover decide, answer --decided, confirm --for-user). What they never said: a preference you decide and mark as a choice; a fact you assume with the most cautious answer, mark as an assumption, and have built as a setting where it can be. The auditors are never skipped and never overruled.${waits.length ? ` These wait for them and are only noted (takeover waiting). The workshop refuses the commands it knows for them; it cannot see every other way to do them, so you take none: ${waits.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${allowed.length ? ` Allowed for this takeover only, by their choice or by name: ${allowed.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${(tk.leave || []).length ? ` They told you to leave these subjects to them, so a question about one stays open and the work carries on around it: ${tk.leave.join('; ')}.` : ''}${(tk.note_on || []).length ? ` They asked for a note of every change in: ${tk.note_on.join('; ')} (takeover note).` : ''}${tk.instructions ? ` Their instructions for this takeover, as you understood them: ${tk.instructions}` : ''}${copies}`;
 }
 
 // ---------- commands ----------
@@ -2675,7 +3294,7 @@ const commands = {
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') st.round += 1;
     else if (st.status === 'submitted' || st.status === 'ready') st.round += 1;
-    const seeded = partOfStage(stage.id) ? seedPart(ctx, partOfStage(stage.id)) : '';
+    const seeded = partOfStage(stage.id) ? [seedPart(ctx, partOfStage(stage.id)), importing(ctx.state) ? '' : migrateDesign(ctx, partOfStage(stage.id))].filter(Boolean).join('\n') : '';
     const was = st.status;
     // A new run of the build, after something before it changed, runs every
     // sprint again. A build that is only reworked keeps the sprints it passed.
@@ -2699,6 +3318,8 @@ const commands = {
         : board.total ? `Every sprint of this build stands from before. The ${roleTitle('builder')} makes the change, then: submit ${ctx.slug} build` : `No slice of the build plan needs building. The ${roleTitle('builder')} makes the change, then: submit ${ctx.slug} build`);
     }
     if (seeded) console.log(seeded);
+    const steps = stepsApplying(ctx, stage.id);
+    if (steps.length) console.log(`The design system is built here in ${steps.length} step(s): ${steps.map((x) => `${x.n} ${x.title}`).join(', ')}. Each is handed in, checked by the orchestrator and by the ${roleTitle('design-auditor')}, and confirmed by you, the ${LEAD_ROLE}, before the next opens. Run: next ${ctx.slug}`);
     if (stage.id === 'build' && ctx.state.releases) console.log(releaseNote(ctx));
     if (st.round > MAX_ROUNDS_BEFORE_ESCALATION) console.log(`Note: this is round ${st.round}. Tell the user plainly why this stage keeps coming back before going on.`);
   },
@@ -2709,7 +3330,15 @@ const commands = {
     requireCurrent(ctx, stage.id, 'be submitted');
     const st = ctx.state.stages[stage.id];
     if (st.status !== 'in_progress') refuse(`Stage "${stage.id}" is ${st.status}. Run "begin ${ctx.slug} ${stage.id}" before submitting work.`);
+    // What code derives is written by code, at every hand-in.
+    const wroteNow = stage.id === 'prototype' ? writeGenerated(ctx, 'prototype') : [];
     const missing = requiredFiles(ctx.solutionDir, stage).filter((rel) => !exists(path.join(ctx.solutionDir, rel)));
+    // A phase that builds the design system is handed in when its steps
+    // stand: what the orchestrator writes at the last step is not asked for before.
+    if (D.stepsOf(stage.id).length && !importing(ctx.state)) {
+      const open = stepsProblems(ctx, stage.id);
+      if (open.length) refuse(`${phaseName(stage.id)} is not ready:\n- ${open.join('\n- ')}`);
+    }
     if (missing.length) refuse(`Stage "${stage.id}" is not complete. Missing: ${missing.join(', ')}.${formNote(ctx, stage.id)}`);
     if (DESIGN_PHASES[stage.id] && !interfaceAnswers(ctx.solutionDir).phases[stage.id].applies) {
       const rel = notApplicableFile(stage.id);
@@ -2729,6 +3358,7 @@ const commands = {
       if (lacking) refuse(`Report ${rel} is not complete: ${lacking}`);
     }
     const notes = [];
+    let proveAfter = false;
     const misquoted = notesProblems(ctx);
     if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${notesHelp(ctx.rootDir)}`);
     if (importing(ctx.state)) importGates(ctx, stage, notes);
@@ -2776,10 +3406,20 @@ const commands = {
     if (stage.id === 'wireframes') {
       const loaded = loadTexts(ctx.solutionDir);
       if (!loaded.ok) refuse(`The wireframes are not ready. Every message of the catalog needs its wording in ${MESSAGE_TEXTS}, in every interface language:\n- ${loaded.problems.join('\n- ')}`);
+      // Each thing a person meets is marked with what it means. Which
+      // component shows it is computed later, never chosen here.
+      if (D.has(ctx.solutionDir, D.MEANINGS_FILE) && interfaceAnswers(ctx.solutionDir).phases.wireframes.applies) {
+        const off = D.has(ctx.solutionDir, D.MARKS_FILE) ? solutionModel(ctx).marks.problems : D.readMarks(ctx.solutionDir).problems;
+        if (off.length) refuse(`The wireframes are not ready: the marks do not hold.\n${listed([...new Set(off)])}`);
+      }
     }
     if (stage.id === 'prototype') {
-      const off = generatedProblems(ctx, 'prototype');
-      if (off.length) refuse(`${off.join(', ')} is not what the design system and the solution's tokens produce. Run: generate ${ctx.slug}. The prototype takes every colour, type size and spacing from that file.`);
+      if (exists(path.join(ctx.solutionDir, PROTOTYPE_OVERLAY)) && !D.isFlatTokens(mergedTokens(ctx.solutionDir))) refuse(`${PROTOTYPE_OVERLAY} adds tokens for the prototype alone. Every look value comes from the design system: a value that is lacking is added there by the ${who('design-lead')} (reopen ${ctx.slug} ${VISUAL_STAGE} --reason "..."), and this file is taken away.`);
+      for (const label of wroteNow) notes.push(`Wrote ${label} from the design system.`);
+      // Code checks the prototype against the design system itself.
+      const checked = handInChecks(ctx, 'prototype', st.round);
+      if (checked.problems.length) refuse(`The prototype does not follow the design system. The orchestrator read its files and opened every place in every state:\n${listed(checked.problems)}\nThe ${who(stage.maker)} corrects the prototype. A value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around. The full list: ${checked.rel}`);
+      if (checked.applies) notes.push(`The orchestrator checked the prototype against the design system: its source, the component each mark shows as, and what each of the ${checked.record.running ? checked.record.running.of : 0} place-and-state pairs really shows. All hold (${checked.rel}).`);
     }
     if (stage.id === 'architecture') validateBuildPlan(ctx);
     if (stage.id === 'build') {
@@ -2797,19 +3437,29 @@ const commands = {
         if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to release: the release guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can get it to the people who use it from the guide, by the answers the build plan gives under "release".`);
       }
       requireStandards(ctx);
-      const off = generatedProblems(ctx, 'build');
-      if (off.length) refuse(`These files are not what the design system, the message wording and the settings produce: ${off.join(', ')}. Run: generate ${ctx.slug}. Nobody edits them by hand: screens take colours, type and spacing from the tokens file, every message from the messages file by its id, and every setting from the settings file by its id.`);
+      for (const label of writeGenerated(ctx, 'build')) notes.push(`Wrote ${label} again: it was not what the design system, the message wording and the settings produce. Nobody edits those files by hand.`);
+      const source = conformSource(ctx, 'build');
+      if (source.problems.length) refuse(`The interface code does not follow the design system:\n${listed(source.problems)}\nA value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around.`);
       const apart = extensionsProblems(ctx, { complete: true });
       if (apart.length) refuse(`The build is not ready: an extension does not stand apart from the shared code.\n- ${apart.join('\n- ')}`);
-      notes.push(`Before the ${roleTitle('tester')} audits, run: prove ${ctx.slug}. The orchestrator then runs the tests itself, in a clean copy that holds only what the build plan names${(loadSpec(ctx.solutionDir).extensions || []).length ? ', then in a copy without any extension, in a copy with each extension alone, and in a copy of every edition' : ''}. The ${roleTitle('tester')}'s pass is recorded only with that run. If it says MORE TO RUN, run it again until it is done.`);
+      proveAfter = true;
     }
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
       if (lacking.length) refuse(`Everyone who uses the product can find out how to do their tasks and what to do when it refuses them. Nothing that ${phaseListFile('rollout')} names for the question "help" names: ${lacking.join(', ')}. Each person who uses the product has their help there, in a file that names their actor id: a guide of their own, or, where a separate guide would never reach them, a note that says where the help is inside the product and why.`);
     }
+    // An id of the spec this phase should name and does not is a gap. It
+    // blocks the hand-in, unless the maker lists it with its reason.
     const trace = traceReport(ctx);
-    const group = trace.gaps[stage.id];
-    if (group && countGaps(group)) notes.push(`Traceability gaps the auditors must settle:\n${formatGaps(group)}`);
+    const group = stage.id === 'build' ? null : trace.gaps[stage.id];
+    st.gaps_left = [];
+    if (group && countGaps(group)) {
+      const left = gapsLeft(ctx, stage.id, group);
+      const open = Object.fromEntries(Object.entries(group).map(([name, list]) => [name, list.filter((id) => left.unlisted.includes(id))]));
+      if (left.unlisted.length) refuse(`"${stage.id}" leaves these ids of the spec out, and nothing says why:\n${formatGaps(open)}\nEach one is put where it belongs in this phase's files. One that is left out on purpose is listed, with the reason the user will read when they confirm, in ${phaseListFile(stage.id)}: "gaps": [{ "id": "<the id>", "why": "<the reason>" }].`);
+      st.gaps_left = left.listed;
+      notes.push(`Left out by the maker, each with its reason, for the auditors to judge and the user to see: ${left.listed.map((g) => `${g.id} (${g.why})`).join('; ')}`);
+    }
     st.digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (!st.digest) refuse(`Stage "${stage.id}" has no files to submit.`);
     st.base = chainOf(ctx.state, stageIndex(stage.id) - 1);
@@ -2850,6 +3500,11 @@ const commands = {
     console.log(`Give every auditor the brief the orchestrator wrote for this round, ${brief}: what it checked itself (the order of the phases, the gaps, the trace, the design system, what a change reached). Auditors that only read have no shell and work from it.`);
     if (st.audits.length) console.log(`Passed last round and carried, not audited again: ${st.audits.map((a) => a.agent).join(', ')}.`);
     for (const n of notes) console.log(n);
+    // The orchestrator runs the tests itself, at once: nobody has to remember to.
+    if (proveAfter) {
+      console.log(`Now the orchestrator runs the tests itself, in a clean copy that holds only what the build plan names. The ${roleTitle('tester')}'s pass is recorded only with that run.`);
+      try { prove(ctx); } catch (e) { if (!(e instanceof Refusal)) throw e; console.log(`NOT PROVEN: ${e.message}`); }
+    }
   },
 
   audit({ pos, opt }) {
@@ -2916,9 +3571,10 @@ const commands = {
         const apart = extensionsProblems(ctx, { complete: true });
         if (apart.length) refuse(`The build cannot pass while an extension does not stand apart from the shared code:\n- ${apart.join('\n- ')}`);
         if (agent === 'tester') {
-          const off = [...proofProblems(ctx, st.digest, traceReport(ctx).must_prove), ...runProofProblems(ctx, st.digest)];
-          if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the proof of its run:\n- ${off.join('\n- ')}\nThe QA Engineer corrects it. Nobody else writes it.`);
+          const off = runProofProblems(ctx, st.digest);
+          if (off.length) refuse(`The QA Engineer's pass cannot be recorded without the orchestrator's own run of the tests:\n- ${off.join('\n- ')}`);
         }
+        if (agent === 'code-reviewer') { const lack = testsReviewProblem(fs.readFileSync(reportPath, 'utf8')); if (lack) refuse(`Report ${opt.report} is not complete: ${lack} The auditor (${agent}) completes its report. Nobody else edits it.`); }
       }
     } else if (!counts.blocking && !counts.major) {
       refuse(`A ${effective} verdict names at least one blocking or major finding.`);
@@ -2927,6 +3583,7 @@ const commands = {
     // Every auditor of the round reports before anything moves, so that no
     // verdict is lost and the maker gets all findings at once.
     st.audits = st.audits.filter((a) => !(a.agent === agent && a.digest === digest)).filter((a) => a.digest === digest).concat(entry);
+    keepReport(ctx, reportRel);
     log(ctx.state, `audit-${effective}`, stage.id, `${agent}: ${entry.summary}`);
     const asked = registerQuestions(ctx, stage.id, agent, reportRel, fs.readFileSync(reportPath, 'utf8'));
     if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no stage can be confirmed while one is open.`);
@@ -2957,6 +3614,7 @@ const commands = {
       st.carry = { round: st.round, audits: st.audits.filter((a) => a.verdict === 'pass' && !ALWAYS_REAUDIT.has(a.agent)) };
       st.status = 'in_progress';
       st.round += 1;
+      st.fails = (st.fails || 0) + 1;
       st.ready_turn = null;
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, `${phase} failed its audit, round ${st.round - 1}`);
@@ -3030,6 +3688,7 @@ const commands = {
       delete st.carried_look;
     }
     st.status = 'confirmed';
+    st.fails = 0;
     log(ctx.state, 'confirmed', stage.id, `${opt.by}: "${opt.words.trim()}"`);
     if (published) log(ctx.state, 'published', stage.id, `design system version ${published.version} (${published.kind})`);
     const settled = settleChange(ctx, stage.id, diff);
@@ -3614,18 +4273,28 @@ const commands = {
     const ctx = context(opt, pos[0]);
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
     const st = open ? ctx.state.stages[open.id] : null;
-    if (!open || !['prototype', 'build'].includes(open.id) || st.status !== 'in_progress') refuse('"generate" writes the design tokens into the prototype, and the tokens and the message wording into the code. It runs while the prototype stage or the build stage is in progress.');
+    if (!open || !['prototype', 'build'].includes(open.id) || st.status !== 'in_progress') refuse('"generate" writes the tokens and the component styles into the prototype, and the tokens, the component styles, the message wording and the settings into the code. It runs while the prototype phase or the build phase is in progress. Every hand-in writes them too, so nobody has to remember to.');
     const files = generatedFiles(ctx, open.id);
-    if (!files.length) refuse(open.id === 'prototype' ? 'Nothing is generated for this prototype: it is not made of pages that open in a browser, so it reads the tokens of the design system itself (design/visual/system/tokens.json).' : 'The build plan names no tokens_path or messages_path, so there is nothing to generate.');
-    for (const g of files) {
-      fs.mkdirSync(path.dirname(g.file), { recursive: true });
-      fs.writeFileSync(g.file, g.content);
-      console.log(`Wrote ${g.label}`);
-    }
+    if (!files.length) refuse(open.id === 'prototype' ? 'Nothing is generated for this prototype: it is not made of pages that open in a browser, so it reads the tokens of the design system itself (design/visual/system/tokens.json).' : 'The build plan names no tokens_path, messages_path or settings_path, so there is nothing to generate.');
+    const wrote = writeGenerated(ctx, open.id);
+    for (const label of wrote) console.log(`Wrote ${label}`);
+    if (!wrote.length) console.log('Every generated file is already what the design system, the message wording and the settings produce.');
   },
 
   restore({ pos, opt }) {
     const ctx = context(opt, pos[0]);
+    // Files changed where no work is open: a phase after the open one, or a recorded report.
+    const off = untouchedDiff(ctx).find((d) => d.stage === pos[1]);
+    if (off) {
+      const done = restoreUntouched(ctx, off);
+      if (done.lost.length) refuse(`These could not be put back, because the kept copy is gone or was changed too: ${done.lost.join(', ')}. Put them back from version control (the orchestrator saves after every step), or, if the user says they are right as they stand: accept-files ${ctx.slug} --by <name> --words "<their own words>".`);
+      log(ctx.state, 'restored', off.stage === 'reports' ? null : off.stage, `put back ${done.back.length}, removed ${done.removed.length}`);
+      saveState(ctx.solutionDir, ctx.state);
+      const list = (label, items) => (items.length ? ` ${label}: ${items.join(', ')}.` : '');
+      console.log(`${off.stage === 'reports' ? 'The recorded reports are' : `The files of phase "${off.stage}" are`} as the orchestrator last saw them again.${list('Put back', done.back)}${list('Removed', done.removed)}`);
+      return;
+    }
+    if (pos[1] === 'reports') refuse('No recorded report has changed, so there is nothing to restore.');
     const stage = requireStage(ctx, pos[1]);
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
     if (!open || open.id !== stage.id || open.reason !== 'drift') refuse(`Stage "${stage.id}" of ${ctx.slug} has not changed since the user confirmed it, so there is nothing to restore.`);
@@ -3644,6 +4313,23 @@ const commands = {
     checkpoint(ctx, `phase ${stageIndex(stage.id) + 1} ${stage.id} put back as confirmed`);
     const list = (label, items) => (items.length ? ` ${label}: ${items.join(', ')}.` : '');
     console.log(`Stage "${stage.id}" is as the user confirmed it again.${list('Put back', [...diff.changed, ...diff.removed])}${list('Removed', diff.added)}`);
+  },
+
+  // The user says the files that changed where no work is open are right as
+  // they stand. Their own words are kept, and work goes on from those files.
+  'accept-files'({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    const diff = untouchedDiff(ctx);
+    if (!diff.length) refuse(`No file of ${ctx.slug} changed where no work is open, so there is nothing to accept.`);
+    if (typeof opt.by !== 'string' || !opt.by.trim() || typeof opt.words !== 'string' || !opt.words.trim()) refuse(`Accepting changed files records who said so and their own words: accept-files ${ctx.slug} --by <name> --words "<their own words>".`);
+    requireHooks(ctx);
+    requireUserWords(ctx, opt.words, null, 'accept these files');
+    const names = diff.map((d) => `${d.stage}: ${[...d.added, ...d.changed, ...d.removed].join(', ')}`).join(' | ');
+    log(ctx.state, 'files-accepted', null, `${opt.by}: "${opt.words.trim()}" (${names})`);
+    settleUntouched(ctx, { accept: true });
+    saveState(ctx.solutionDir, ctx.state);
+    checkpoint(ctx, 'changed files accepted by the user');
+    console.log(`Accepted on ${opt.by}'s word. Work goes on from the files as they stand: ${names}`);
   },
 
   questions({ pos, opt }) {
@@ -3712,6 +4398,23 @@ const commands = {
     console.log(`${ctx.state.name}: ${board.passed} of ${board.total} sprints passed.`);
     const label = { pending: 'not started', building: 'being fixed after a failed check', checking: 'built, being checked', passed: 'passed' };
     for (const r of board.rows) console.log(`  ${r.status === 'passed' ? 'x' : r === board.current ? '>' : ' '} ${String(r.n).padStart(2)}. ${r.id} ${r.name}: ${label[r.status] || r.status}${r.round ? `, round ${r.round}` : ''}${r.checks.length ? ` (${r.checks.map((c) => `${c.agent}: ${c.verdict}`).join(', ')})` : ''}`);
+  },
+
+  step({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    const usage = `step ${ctx.slug || '<slug>'} [submit | check --agent design-auditor --report <file> | confirm --why "..." | back --why "..." | reopen <step> --why "..."]`;
+    if (!ctx.state) refuse(`Usage: ${usage}`);
+    if (pos[1] === 'submit') return stepSubmit(ctx);
+    if (pos[1] === 'check') return stepChecked(ctx, opt);
+    if (pos[1] === 'confirm') return stepDecide(ctx, opt, true);
+    if (pos[1] === 'back') return stepDecide(ctx, opt, false);
+    if (pos[1] === 'reopen') return stepReopen(ctx, pos[2], opt);
+    if (pos[1]) refuse(`Unknown step command "${pos[1]}". Use: ${usage}`);
+    const boards = [DIRECTION_STAGE, VISUAL_STAGE].filter((id) => ctx.state.stages[id]).map((id) => ({ stage: id, ...stepBoard(ctx, id) }));
+    if (opt.json) { console.log(JSON.stringify(boards, null, 2)); return; }
+    if (!boards.some((b) => b.rows.length)) { console.log('This product has no steps of the design system to run.'); return; }
+    const label = { open: 'not built yet', submitted: `handed in, waits for the ${roleTitle('design-auditor')}`, checked: `checked, waits for the ${LEAD_ROLE}`, back: 'sent back', changed: 'changed since it was confirmed', confirmed: 'confirmed' };
+    for (const b of boards) for (const r of b.rows) console.log(`  ${r.status === 'confirmed' ? 'x' : ' '} ${r.n}. ${r.title} (${phaseName(b.stage)}): ${label[r.status]}${r.round ? `, round ${r.round}` : ''}${r.confirmed ? (r.confirmed.as_published ? `, as published in version ${r.confirmed.as_published}` : `. Why: ${r.confirmed.why}`) : ''}`);
   },
 
   review({ pos, opt }) {
@@ -3975,6 +4678,8 @@ function stageRows(ctx) {
 }
 
 function nextAction(ctx) {
+  const changed = untouchedDiff(ctx);
+  if (changed.length) return { stage: null, action: 'files-changed', changed, instruction: untouchedMessage(ctx, changed) };
   const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
   const tk = takeoverStanding(ctx.rootDir).active;
   const toKeep = unendorsedStages(ctx.state);
@@ -4018,13 +4723,17 @@ function nextStep(ctx, open, stage, st, base, tk = null) {
     if (board && board.current) return sprintStep(ctx, board, base, release);
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
-    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself in a clean copy; the QA Engineer's pass is recorded only with that run). If submit refuses (the release guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
-    return { ...base, action: 'work', instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${failure}${reopened}${runsBecause(ctx, stage.id)}${importNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
+    const steps = stepBoard(ctx, stage.id);
+    if (steps.current) return designStep(ctx, stage, steps, base);
+    const dispatch = dispatchOf(build ? 'builder' : stage.maker, st.fails || 0);
+    const stepsDone = steps.rows.length ? ` All ${steps.rows.length} steps of the design system in this phase are confirmed. The ${roleTitle(stage.maker)} now finishes the other files of the phase.` : '';
+    if (build && !failure && !reopened) return { ...base, action: 'work', dispatch, instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nThe orchestrator then writes the generated files, reads the interface code against the design system and runs the tests itself in a clean copy (when it says MORE TO RUN, run: prove ${ctx.slug}). Every auditor of the phase then checks the whole product once. If submit refuses (the release guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
+    return { ...base, action: 'work', dispatch, instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${stepsDone}${dispatchLine(dispatch)}${failure}${reopened}${runsBecause(ctx, stage.id)}${importNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
   }
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
     const carried = st.audits.filter((a) => a.digest === st.digest && a.carried_from).map((a) => a.agent);
-    const proof = build && runProofProblems(ctx, st.digest).length ? `First run: prove ${ctx.slug} (the orchestrator runs the tests itself, in a clean copy; when it says MORE TO RUN, run it again). ` : '';
+    const proof = build && runProofProblems(ctx, st.digest).length ? `First run: prove ${ctx.slug} (the orchestrator runs the tests itself, in a clean copy, reads the result of every test and opens every place of the product; when it says MORE TO RUN, run it again; when it says FAILED, the ${roleTitle('tester')} or the ${roleTitle('builder')} corrects what it names). ` : '';
     const brief = briefRel(stage.id, st.round);
     return { ...base, action: 'audit', waiting, carried, hand_in: handInMark(st.digest), brief, instruction: `${proof}Dispatch a fresh auditor for each of: ${whoAll(waiting)}. Give each the round (${st.round}), the fingerprint of this hand-in (${handInMark(st.digest)}) and the orchestrator's brief, ${brief}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
   }
@@ -4032,11 +4741,29 @@ function nextStep(ctx, open, stage, st, base, tk = null) {
   if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) ${tk ? `are open. Decide each for ${tk.by}, unless it is about a subject they kept for themselves: answer ${ctx.slug} <id> --decided "<the answer>" --kind <choice | assumption> --why "<why>". A question about a subject they kept stays open, and this phase waits for them` : 'wait for the user'}.${questionsNote(ctx)}` };
   const minors = st.audits.reduce((n, a) => n + (Number(a.minor) || 0), 0);
   const settled = (ctx.state.questions || []).filter((q) => q.status === 'settled' && q.stage === stage.id && q.round === st.round);
-  const travel = `${minors ? ` Tell them that ${minors} minor finding(s) travel with this phase (${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}).` : ''}${settled.length ? ` Tell them which questions were closed without asking them, and why: ${settled.map((q) => `${q.id} (${q.reason})`).join('; ')}.` : ''}`;
+  const gaps = (st.gaps_left || []).length ? ` Show them what the maker left out of this phase on purpose, each with its reason, and ask whether they agree: ${st.gaps_left.map((g) => `${g.id} (${g.why})`).join('; ')}.` : '';
+  const stepWhys = stepBoard(ctx, stage.id).rows.filter((r) => r.confirmed && r.confirmed.why).map((r) => `step ${r.n}, ${r.title}: ${r.confirmed.why}`);
+  const travel = `${gaps}${stepWhys.length ? ` Tell them why you confirmed each step of the design system: ${stepWhys.join(' | ')}.` : ''}${minors ? ` Tell them that ${minors} minor finding(s) travel with this phase (${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}).` : ''}${settled.length ? ` Tell them which questions were closed without asking them, and why: ${settled.map((q) => `${q.id} (${q.reason})`).join('; ')}.` : ''}`;
   const page = reviewPath(ctx, stage.id);
   const show = page ? ` Give them its review page, ${page}: one file they can open, explore and comment on. If it is missing or stale, run: review ${ctx.slug} ${stage.id}.` : ` Write its review page first: review ${ctx.slug} ${stage.id}.`;
-  if (tk) return { ...base, action: 'confirm-for-user', audits: st.audits, minor_findings: minors, review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'} for ${phaseName(stage.id)} (stage "${stage.id}"). ${tk.by} is away and you stand in for them, so do not wait. Before you confirm for them, reread three things: the goal in the spec; what they wrote (${path.basename(ctx.rootDir)}/${WORDS_DIRNAME}/, ${ctx.slug}/notes/, the words they confirmed in the spec); and every audit report of this round (${[...new Set(st.audits.map((a) => a.report))].join(', ') || 'none'}), the minor findings included. Then write why they would say yes to this phase as it stands, and run: confirm ${ctx.slug} ${stage.id} --for-user --why "<the reason, in full sentences they will read>". If what you reread shows they would not say yes, do not confirm: save what you found in notes/, run begin again and have the maker rework it. If you cannot tell, leave the phase unconfirmed and say so in the report.${travel}` };
-  return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'}. Present ${phaseName(stage.id)} (stage "${stage.id}") to the user in plain words and end your turn.${show}${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they comment or ask for a change instead, save their words in notes/, run begin again and have the maker rework from their words.` };
+  if (tk) return { ...base, action: 'confirm-for-user', audits: st.audits, minor_findings: minors, gaps_left: st.gaps_left || [], review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'} for ${phaseName(stage.id)} (stage "${stage.id}"). ${tk.by} is away and you stand in for them, so do not wait. Before you confirm for them, reread three things: the goal in the spec; what they wrote (${path.basename(ctx.rootDir)}/${WORDS_DIRNAME}/, ${ctx.slug}/notes/, the words they confirmed in the spec); and every audit report of this round (${[...new Set(st.audits.map((a) => a.report))].join(', ') || 'none'}), the minor findings included. Then write why they would say yes to this phase as it stands, and run: confirm ${ctx.slug} ${stage.id} --for-user --why "<the reason, in full sentences they will read>". If what you reread shows they would not say yes, do not confirm: save what you found in notes/, run begin again and have the maker rework it. If you cannot tell, leave the phase unconfirmed and say so in the report.${travel}` };
+  return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, gaps_left: st.gaps_left || [], review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'}. Present ${phaseName(stage.id)} (stage "${stage.id}") to the user in plain words and end your turn.${show}${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they comment or ask for a change instead, save their words in notes/, run begin again and have the maker rework from their words.` };
+}
+
+// The one step of the design system that is due: build it, check it, or decide on it.
+function designStep(ctx, stage, steps, base) {
+  const row = steps.current;
+  const of = { n: row.n, title: row.title, status: row.status, round: row.round, files: row.files, guide: row.guide };
+  const label = stepLabel(row);
+  if (row.status === 'submitted') {
+    const report = stepReport(stage.id, row);
+    return { ...base, action: 'step-check', step: of, dispatch: dispatchOf('design-auditor'), report, instruction: `${label} is handed in and passed the orchestrator's own checks. Dispatch a fresh ${who('design-auditor')} for this step only. It reads ${row.files.join(', ')} against the step's guide (skills/design-system/${row.guide}) and writes ${report}, whose first heading reads "# Step ${row.n} audit by design-auditor, round ${row.round}". Record it with: step ${ctx.slug} check --agent design-auditor --report ${report}` };
+  }
+  if (row.status === 'checked') return { ...base, action: 'step-confirm', step: of, report: row.check.report, instruction: `${label} passed the orchestrator's checks and the ${roleTitle('design-auditor')}'s (${row.check.report}). Now you, the ${LEAD_ROLE}, decide. Read ${row.files.join(', ')} and the report against the goal in the spec and what the user said. Then: step ${ctx.slug} confirm --why "<why this step serves this product as it stands, in full sentences>", or: step ${ctx.slug} back --why "<what must change, and why>". The user is shown your reasons when they confirm the phase. Do not ask them now.` };
+  const dispatch = dispatchOf('design-lead', row.backs);
+  const failure = row.last_failure && ['back', 'open'].includes(row.status) ? ` It was sent back by the ${row.last_failure.by === LEAD_ROLE ? LEAD_ROLE : roleTitle(row.last_failure.by)}: ${row.last_failure.report ? `give it the report, ${row.last_failure.report}, and have it answer every finding` : `"${row.last_failure.why}"`}.` : '';
+  const changed = row.status === 'changed' ? ' Its files, or the step it builds on, changed after it was confirmed, so it is checked again.' : '';
+  return { ...base, action: 'step-build', step: of, dispatch, instruction: `${label}. Dispatch the ${who('design-lead')} for this step only: it follows skills/design-system/${row.guide} and writes ${row.files.join(', ')}, and nothing of a later step.${changed}${failure}${dispatchLine(dispatch)}\nWhen it reports done, run: step ${ctx.slug} submit (the orchestrator checks the step itself first)` };
 }
 
 // Who makes a stage, as one phrase for the dispatch line.
@@ -4054,10 +4781,18 @@ function sprintStep(ctx, board, base, release) {
   const sprint = { id: row.id, n: row.n, total: board.total, name: row.name, covers: row.covers, status: row.status, round: row.status === 'checking' ? row.round : row.round + 1 };
   if (row.status === 'checking') {
     const waiting = SPRINT_CHECKERS.filter((a) => !row.checks.some((c) => c.agent === a));
-    return { ...base, action: 'sprint-check', sprint, waiting, hand_in: handInMark(row.digest), brief: briefRel('build', row.round, row.id), instruction: `${sprintLabel(board, row)} is built and waits for its check. Dispatch a fresh checker for each of: ${whoAll(waiting)}. Tell each the slice (${row.id}), its round (${row.round}), the fingerprint of this hand-in (${handInMark(row.digest)}) and the orchestrator's brief (${briefRel('build', row.round, row.id)}): they check this slice, and that the slices before it still work. Record each with: sprint ${ctx.slug} check --agent <name> --report ${sprintDir(row.id)}/<name>-r${row.round}.md${release}` };
+    const due = waiting[0];
+    const brief = briefRel('build', row.round, row.id);
+    const told = `Tell it the slice (${row.id}), its round (${row.round}), the fingerprint of this hand-in (${handInMark(row.digest)}) and the orchestrator's brief (${brief}): it checks this slice, and that the slices before it still hold.`;
+    const what = due === 'tester'
+      ? `It writes its tests from the spec, each named with the id it proves, and says how each place of the slice is brought into each state (${planInterface(loadBuildPlan(ctx.solutionDir) || {}).open.openers || 'the openers file of the build plan'}). When its check is recorded, the orchestrator runs those tests itself in a clean copy, reads the result of every test and opens every place built so far: a pass is recorded only if that run holds.`
+      : `It reviews the code of the slice and the tests the ${roleTitle('tester')} wrote for it, with the orchestrator's own run of them (${sprintDir(row.id)}/run-r${row.round}.json), and says what it found in the section "## ${TESTS_REVIEW}" of its report.`;
+    return { ...base, action: 'sprint-check', sprint, waiting, due, dispatch: dispatchOf(due), hand_in: handInMark(row.digest), brief, instruction: `${sprintLabel(board, row)} is built and waits for its check${waiting.length > 1 ? `, first by the ${roleTitle(due)}` : ` by the ${roleTitle(due)}`}. Dispatch a fresh ${who(due)}. ${told} ${what} It saves its report as ${sprintDir(row.id)}/${due}-r${row.round}.md. Record it with: sprint ${ctx.slug} check --agent ${due} --report ${sprintDir(row.id)}/${due}-r${row.round}.md${release}` };
   }
   const failure = row.last_failure && row.last_failure.round === row.round ? ` This slice failed its check: give it the reports and have it answer every finding before anything else: ${row.last_failure.reports.join(', ')}.` : '';
-  return { ...base, action: 'sprint-build', sprint, instruction: `${sprintLabel(board, row)}, round ${sprint.round}. Dispatch the ${who('builder')} for this slice only: everything in its covers list (${row.covers.join(', ') || 'see the build plan'}) and nothing else.${row.done_when ? ` Done when: ${row.done_when.replace(/[.\s]+$/, '')}.` : ''}${failure} It saves its sprint report as ${sprintDir(row.id)}/builder-r${sprint.round}.md.${release}\nWhen it reports done, run: sprint ${ctx.slug} submit` };
+  const dispatch = dispatchOf('builder', row.fails || 0);
+  const places = row.places && row.places.length ? ` It builds the place${row.places.length > 1 ? 's' : ''} ${row.places.join(', ')}: each mark as the component the design system resolved it to (${D.CHOICES_FILE}), never one of its own.` : '';
+  return { ...base, action: 'sprint-build', sprint, dispatch, instruction: `${sprintLabel(board, row)}, round ${sprint.round}. Dispatch the ${who('builder')} for this slice only: everything in its covers list (${row.covers.join(', ') || 'see the build plan'}) and nothing else.${places}${row.done_when ? ` Done when: ${row.done_when.replace(/[.\s]+$/, '')}.` : ''}${failure}${dispatchLine(dispatch)} It saves its sprint report as ${sprintDir(row.id)}/builder-r${sprint.round}.md.${release}\nWhen it reports done, run: sprint ${ctx.slug} submit (the orchestrator writes the generated files and reads the interface code against the design system first)` };
 }
 
 // A solution that was designed before the design direction existed already
@@ -4072,7 +4807,7 @@ function earlierScreensNote(ctx, stageId) {
 
 // Auditors whose check is a run, not a read: they audit every round, also
 // after they passed, because any change to the work can change the result.
-const ALWAYS_REAUDIT = new Set(['domain-guardian', 'tester']);
+const ALWAYS_REAUDIT = new Set(['domain-guardian', 'tester', 'code-reviewer']);
 
 function damagedMessage(rootDir, slug, e) {
   if (e instanceof Tampered) {
@@ -4136,7 +4871,8 @@ const DESIGN_SYSTEM_TEMPLATE = {
       interface_languages: [],
       changelog: [],
     }, null, 2) + '\n',
-    'patterns.md': '# Interaction patterns\n\nEmpty until the first design direction.\n',
+    'principles.md': '# Principles\n\nEmpty until the first design direction. Each principle is a "## " heading, and under it which of two good things wins when they pull apart.\n',
+    'patterns.json': JSON.stringify({ patterns: [], choose: [] }, null, 2) + '\n',
     'content-guide.md': '# Content guide\n\nEmpty until the first design direction. Voice and tone, message formulas, capitalisation, numbers and dates, per interface language.\n',
   },
   look: {
@@ -4146,9 +4882,8 @@ const DESIGN_SYSTEM_TEMPLATE = {
       brand: {},
       changelog: [],
     }, null, 2) + '\n',
-    'tokens.json': JSON.stringify({ color: {}, type: {}, space: {}, radius: {}, elevation: {}, modes: { light: {}, dark: {} } }, null, 2) + '\n',
-    'components.md': '# Components\n\nEmpty until the first visual design system stage. Each component: purpose, states, when to use it, accessibility notes, touch size per device.\n',
-    'preview/index.html': '<!doctype html>\n<meta charset="utf-8">\n<title>Design system</title>\n<p>Empty until the first visual design system stage renders every token and component here.</p>\n',
+    'foundations.json': JSON.stringify({ foundations: {}, own: [] }, null, 2) + '\n',
+    'tokens.json': JSON.stringify({ primitive: {}, semantic: {}, component: {} }, null, 2) + '\n',
   },
 };
 
@@ -4158,7 +4893,13 @@ const HELP = `atelier orchestrator
   next <slug> [--json]               the one action allowed now
   begin <slug> <stage>               start or rework the current stage
   sprint <slug> [--json]             the sprints of the build: one per slice of the build plan
-  sprint <slug> submit               the current slice is built: hand it to its two checkers
+  step <slug> [--json]               the six steps of the design system (phases 2 and 5) and where each stands
+  step <slug> submit                 the current step is built: the orchestrator checks it, then the Design QA Analyst does
+  step <slug> check --agent design-auditor --report reports/<stage>/steps/step-<n>-r<round>.md
+  step <slug> confirm --why "..."    the Product Manager confirms the checked step, with the reason  (back --why "...": sends it back)
+  step <slug> reopen <n> --why "..." open a confirmed step again; only the steps that build on it run again
+  sprint <slug> submit               the current slice is built: the orchestrator writes the generated files and reads the
+                                     interface code against the design system, then hands it to the QA Engineer and the Senior Software Engineer
   sprint <slug> check --agent A --report reports/build/sprints/<slice>/F
                                      record one checker's verdict on the current slice
   submit <slug> <stage>              hand the stage to its auditors (the build: after its last sprint)
@@ -4185,7 +4926,10 @@ const HELP = `atelier orchestrator
                                      the user agrees to what an edition holds, as it is written now; asked again when it changes
   prove <slug>                       the orchestrator runs the tests itself, in a clean copy that holds only what an export would hold:
                                      the whole product, the core alone, each extension with what it needs, every edition. At any time
-                                     once the build is handed in; after "MORE TO RUN" it is run again and goes on where it stopped
+                                     once the build is handed in; after "MORE TO RUN" it is run again and goes on where it stopped.
+                                     It reads the result of every test: an id is proven only by a passing test named with it.
+                                     It opens every place of the whole product and reads what it shows against the design system.
+                                     The hand-in of the build runs it by itself
   import <slug> --name "Name"         record an existing product as found, in five steps that change no file of it
   import <slug> undo --by NAME --words "their reply"
                                      take an import away again, with everything it added
@@ -4199,8 +4943,11 @@ const HELP = `atelier orchestrator
                                      the user takes the latest design system version for a solution
   keep-pin <slug> --by NAME --words "their reply"
                                      the user keeps the older version for a solution
-  generate <slug>                    write the tokens (prototype, code) and the message wording (code)
+  generate <slug>                    write the generated files now (every hand-in writes them too)
   restore <slug> <stage>             put a confirmed stage's files back as the user confirmed them
+  restore <slug> <stage>|reports     put back files that changed where no work is open: a phase after the open one, or recorded reports
+  accept-files <slug> --by NAME --words "their reply"
+                                     the user says those changed files are right as they stand
   questions <slug> [--json]          the domain questions raised in reports, open and closed
   answer <slug> <id> --by NAME --words "their reply"   (or --settled "why it needs nothing from the user")
   takeover start --by NAME --choice restricted|custom|full [--instructions "..."] [--allow-export "their words"] [--allow-accounts-money "their words"]
@@ -4240,7 +4987,9 @@ try {
       if (!release) refuse(`Another orchestrator command has been running in this workspace for a while (${path.basename(lockRoot)}/.lock). Run this command again in a moment.`);
       process.on('exit', release);
     }
+    currentCommand = cmd;
     commands[cmd](args);
+    if (lastCtx && (MOVES_WORK.has(cmd) || SETTLES.has(cmd) || !lastCtx.state.untouched)) settleUntouched(lastCtx);
     runPendingSave();
     if (takeoverNotice && !args.opt.json) console.log(takeoverNotice);
   }

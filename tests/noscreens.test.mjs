@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  PLUGIN, workspace, passAndConfirm, writeRules, setProfile, LOOK, changelog, nextOf, mustProve, sprintHandIn, sprintCheck, MAKER_REPORT,
+  PLUGIN, F, passSteps, BUILDER_REPORT, workspace, passAndConfirm, writeRules, setProfile, LOOK, changelog, nextOf, mustProve, sprintHandIn, sprintCheck, MAKER_REPORT,
 } from './helpers.mjs';
 
 const TODO_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-todo.json');
@@ -17,6 +17,7 @@ const S = 'todo';
 
 const INTERFACE = {
   interface: 'One person uses it in a terminal on their own computer: they type a command with its arguments and read the lines it prints back.',
+  read_as: 'terminal',
   answers: {
     wireframes: { form: 'an annotated transcript of every command, what is typed and what comes back, in every state', why: 'What this person meets is text in a terminal, so the text itself is what they can judge.', open: 'design/wireframes/session.md' },
     'visual-system': { form: 'the rules for the printed text: order, alignment, the marks that set a late task apart', why: 'It presents itself through how its lines are laid out and marked, not through colours on a page.', open: 'design/visual/output.md' },
@@ -69,6 +70,9 @@ test('a product with no screen, no server and no database goes through all nine 
   const covers = [...refusing, ...spec.exceptions.map((e) => e.id)];
   ws.must('begin', S, 'design-direction');
   writeRules(ws, S, 1);
+  // What a line this program prints can mean, taken from its own spec; A-01 types, and hits nothing.
+  const model = F.meaningsFor(spec, { target: 0 });
+  put('design/direction/meanings.json', model);
   put('design/direction/interface.json', INTERFACE);
   put('design/direction/commands.md', '# What each command does when it is refused, and when there is nothing to list\n');
   put('design/direction/messages.json', { languages: ['en'], messages: covers.map((id, i) => ({ id: `MSG-0${i + 1}`, covers: [id], says: 'What happened and what to do.' })) });
@@ -79,12 +83,14 @@ test('a product with no screen, no server and no database goes through all nine 
     ['form', 'design/direction/interface.json', 'A terminal: the form of each design phase follows from it.'],
   ]));
   report('design-direction', 'design-lead');
+  assert.match(ws.run('submit', S, 'design-direction').out, /Step 1 of 6 \(Principles\) is not confirmed/);
+  passSteps(ws, S);
   ws.must('submit', S, 'design-direction');
   passAndConfirm(ws, S, 'design-direction');
 
   // Phase 3. One actor, one place: where tasks are done is left out, with the reason.
   ws.must('begin', S, 'tasks');
-  put('design/tasks.md', '# Tasks\n\n## TK-01 Note a task\nA-01. S-01.\n');
+  put('design/tasks.md', `# Tasks\n\n## TK-01 Note a task\nA-01. ${spec.workflows.flatMap((w) => w.steps).map((st) => st.id).join(', ')}. What can go wrong: ${spec.exceptions.map((e) => e.id).join(', ')}.\n`);
   put('lists/tasks.json', list('tasks', [['tasks', 'design/tasks.md', 'What A-01 comes to the terminal to get done, command by command.']], { leaves_out: [{ answers: 'places', why: 'A-01 does every task from the one prompt they are already at, as technology.interface says, so there is no way between places to design.' }] }));
   report('tasks', 'solution-designer');
   ws.must('submit', S, 'tasks');
@@ -100,6 +106,9 @@ test('a product with no screen, no server and no database goes through all nine 
     ['states', 'design/wireframes/session.md', 'What is printed for a list with nothing in it, with one task, and with more than fits the window.'],
   ]));
   report('wireframes', 'solution-designer');
+  // Every line it prints is marked with what it means, as on a screen.
+  assert.match(ws.run('submit', S, 'wireframes').out, /marks\.json is missing/);
+  put('design/wireframes/marks.json', F.marksFor(model.meanings));
   assert.doesNotMatch(ws.run('submit', S, 'wireframes').out, /index\.html/);
   passAndConfirm(ws, S, 'wireframes');
 
@@ -108,15 +117,18 @@ test('a product with no screen, no server and no database goes through all nine 
   setProfile(ws);
   fs.appendFileSync(path.join(ws.root, 'profile.md'), '\nWhat people know it by: every line it prints starts with todo>\n');
   ws.write(`${LOOK(S)}/look.json`, { version: 2, brand: { 'the prompt': { value: 'every line it prints starts with todo>', source: 'profile.md' } }, changelog: changelog(S, 2) });
-  ws.write(`${LOOK(S)}/tokens.json`, { line: { width: '72' }, mark: { late: '!' } });
-  ws.write(`${LOOK(S)}/components.md`, '# Components\n\n## A line of output\nOne fact per line, the state first.\n');
+  for (const [rel, content] of Object.entries(F.terminalLook(model.meanings))) put(rel, content);
   put('design/visual/output.md', '# Printed text\n\nOne fact per line, the state first. A late task starts with the late mark.\n');
   put('lists/visual-system.json', list('visual-system', [
     ['presents', ['design/visual/system/look.json', 'design/visual/output.md'], 'How the printed lines are ordered and marked.'],
     ['recognisable', 'design/visual/system/look.json', 'The prompt, which the user already shows under this name.'],
-    ['used', 'design/visual/system/components.md', 'The one thing the transcript uses: a line of output, in its three states.'],
+    ['used', 'design/visual/system/components.json', 'The one thing the transcript uses: a line of output, in one variant per meaning.'],
   ]));
   report('visual-system', 'design-lead');
+  // Its components take the properties of a terminal, not of a page, and no preview page is written.
+  assert.equal(passSteps(ws, S).action, 'work');
+  assert.ok(!fs.existsSync(path.join(ws.root, LOOK(S), 'preview')));
+  assert.deepEqual(ws.read(`${S}/design/visual/choices.json`).choices.map((c) => `${c.component}/${c.variant}`), model.meanings.map((m) => `line/${m.id}`));
   const visual = ws.run('submit', S, 'visual-system');
   assert.ok(visual.ok, visual.out);
   assert.doesNotMatch(visual.out, /preview|logo|colours|typefaces/);
@@ -132,13 +144,13 @@ test('a product with no screen, no server and no database goes through all nine 
 
   // Phase 7. No data model file: what is kept is one file, described with the rest. Code in build/, tests in checks/, a rule in a data file.
   ws.must('begin', S, 'architecture');
-  put('architecture/architecture.md', '# How it is built\n\nOne program. The tasks are one file in the home folder.\n');
   const ids = [];
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
   ids.push(...RISKS.map((r) => r.id));
-  const plan = { stack: 'node', code_paths: ['build'], test_paths: ['checks'], test_command: 'node --test', run_command: 'node build/todo.js', setup_command: 'node -e 0', deploy_guide: 'build/INSTALL.md', messages_path: 'build/messages.json', rules_in: ['build/rules.json'], risks: RISKS, slices: [{ id: 'SL-01', name: 'note, list and tick off', covers: ids, depends_on: [], done_when: 'A-01 can note a task and tick it off.' }], not_in_code: [], release: RELEASE };
+  put('architecture/architecture.md', `# How it is built\n\nOne program. The tasks are one file in the home folder.\n\nWhere each is enforced: ${[...spec.entities.map((e) => e.id), ...ids].join(', ')}.\n`);
+  const plan = { stack: 'node', code_paths: ['build'], test_paths: ['checks'], test_command: 'node --test', test_report: { format: 'tap' }, interface: F.terminalInterface('build', 'checks'), run_command: 'node build/todo.js', setup_command: 'node -e 0', deploy_guide: 'build/INSTALL.md', messages_path: 'build/messages.json', rules_in: ['build/rules.json'], risks: RISKS, slices: [{ id: 'SL-01', name: 'note, list and tick off', covers: ids, places: ['PL-01'], depends_on: [], done_when: 'A-01 can note a task and tick it off.' }], not_in_code: [], release: RELEASE };
   put('architecture/build-plan.json', plan);
   put('lists/architecture.json', list('architecture', [
     ['plan', 'architecture/build-plan.json', 'One slice: the whole program is small enough to be built and proven at once.'],
@@ -160,20 +172,29 @@ test('a product with no screen, no server and no database goes through all nine 
   ws.project('build/todo.js', [...ids.filter((id) => id !== inData), ...msgs].map((id) => `// ${id}`).join('\n') + '\n');
   ws.project('build/rules.json', JSON.stringify({ [inData]: { days: 30 } }));
   ws.project('checks/todo.test.js', ids.map((id) => `// ${id}`).join('\n') + '\n');
-  ws.must('generate', S);
+  const right = F.terminalProduct({ meanings: model.meanings });
+  for (const [rel, content] of Object.entries(right)) ws.project(rel, content);
+  ws.project('build/ui/line.js', right['build/ui/line.js'].replace(/"act":"[0-9;]+"/, '"act":"1;2;3"'));
+  let wrong = true;
   const trace = JSON.parse(ws.must('trace', S, '--json'));
   assert.equal(Object.values(trace.gaps.build).flat().length, 0, JSON.stringify(trace.gaps.build));
   assert.ok(RISKS.every((r) => trace.must_prove.includes(r.id)));
   while (nextOf(ws, S).action === 'sprint-build') {
     sprintHandIn(ws, S);
     const proven = mustProve(ws, S);
-    ws.project('checks/spec-tests/spec.test.js', `const test = require('node:test');\n${proven.map((id) => `test('${id} holds', () => {});`).join('\n')}\n`);
-    ws.write(`${S}/reports/build/proof.json`, { hand_in: nextOf(ws, S).hand_in, command: 'node --test', passed: proven.length, failed: 0, proven: proven.map((id) => ({ id, file: 'checks/spec-tests/spec.test.js', test: `${id} holds` })) });
+    ws.project('checks/spec-tests/spec.test.js', F.specTests(proven));
+    if (wrong) {
+      // The orchestrator runs the program itself and reads what it prints: a line in another colour than the design system gives fails.
+      assert.match(sprintCheck(ws, S, 'tester').out, /its fg is #010203, and the design system gives it #0e7490/);
+      ws.project('build/ui/line.js', right['build/ui/line.js']);
+      wrong = false;
+      ws.write(`${S}/reports/build/sprints/SL-01/builder-r2.md`, BUILDER_REPORT('SL-01', 2));
+      ws.must('sprint', S, 'submit');
+    }
     for (const agent of ['tester', 'code-reviewer']) { const r = sprintCheck(ws, S, agent); assert.ok(r.ok, r.out); }
   }
-  ws.must('submit', S, 'build');
-  const proven = mustProve(ws, S);
-  ws.write(`${S}/reports/build/proof.json`, { hand_in: nextOf(ws, S).hand_in, command: 'node --test', passed: proven.length, failed: 0, proven: proven.map((id) => ({ id, file: 'checks/spec-tests/spec.test.js', test: `${id} holds` })) });
+  assert.match(ws.must('submit', S, 'build'), /PASSED: the whole product/);
+  assert.equal(ws.read(`${S}/reports/build/read.json`).read_as, 'terminal');
   passAndConfirm(ws, S, 'build');
 
   // Phase 9. One person: one page for the start and the watch, and the help is what the program prints.

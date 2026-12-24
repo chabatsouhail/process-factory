@@ -12,6 +12,7 @@ import {
 // A program used by typing commands: nothing in it is a page.
 const TERMINAL = {
   interface: 'One person uses it in a terminal: they type a command with its arguments and read the lines it prints back.',
+  read_as: 'terminal',
   answers: {
     wireframes: { form: 'an annotated transcript of every command, what is typed and what comes back', why: 'What the user meets is text in a terminal, so the text itself is what can be judged.', open: 'design/wireframes/session.md' },
     'visual-system': { form: 'the rules for the printed text: order, alignment, emphasis, the wording of states', why: 'Its presentation is how its lines are laid out and marked, not colours on a page.', open: 'design/visual/output.md' },
@@ -75,8 +76,6 @@ test('a product with no screens goes through phases 4 to 6 in its own form, and 
   ws.must('begin', 'demo', 'visual-system');
   setProfile(ws);
   ws.write(`${LOOK('demo')}/look.json`, { version: 2, brand: { logo: { not_used: 'A terminal shows no picture.' }, colours: { not_used: 'It prints in the colours of the terminal it runs in.' }, typefaces: { not_used: 'The terminal sets the typeface.' } }, changelog: changelog('demo', 2) });
-  ws.write(`${LOOK('demo')}/tokens.json`, {});
-  ws.write(`${LOOK('demo')}/components.md`, '# Components\n\n## A line of output\nOne fact per line.\n');
   ws.write('demo/design/visual/visual.md', '# Visual direction\n');
   assert.match(ws.run('submit', 'demo', 'visual-system').out, /design\/visual\/output\.md/);
   ws.write('demo/design/visual/output.md', '# Printed text\n\nOne fact per line, the state first.\n');
@@ -112,7 +111,9 @@ test('a product with screens loses none of its checks', () => {
   passAndConfirm(ws, 'demo', 'wireframes');
   ws.must('begin', 'demo', 'visual-system');
   writeLook(ws, 'demo', 2);
-  fs.rmSync(path.join(ws.root, LOOK('demo'), 'preview'), { recursive: true });
   ws.write('demo/design/visual/visual.md', '# Visual direction\n');
-  assert.match(ws.run('submit', 'demo', 'visual-system').out, /preview\/index\.html/);
+  // The preview page is the orchestrator's: it writes it from the component definitions.
+  ws.must('submit', 'demo', 'visual-system');
+  assert.match(fs.readFileSync(path.join(ws.root, LOOK('demo'), 'preview/index.html'), 'utf8'), /data-ds="button"/);
+  assert.match(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, LOOK('demo'), 'preview/index.html') } }), /orchestrator's own record/);
 });

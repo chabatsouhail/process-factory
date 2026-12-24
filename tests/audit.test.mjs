@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  EXAMPLE_SPEC, REPORT, workspace, record, confirmSpec, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, passSprints, roundOf,
+  EXAMPLE_SPEC, REPORT, workspace, record, confirmSpec, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, passSprints, sprintHandIn, sprintCheck, roundOf,
   RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 import { product, settle, git, gitInit, writeRunningProof } from './product.mjs';
@@ -146,14 +146,17 @@ test('the files at the top of the project that the product needs are locked, tes
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
   writeBuild(ws, 'demo', ids);
   needs(ws);
-  passSprints(ws, 'demo');
-  // A file the plan names and nobody wrote is missing from the product.
-  assert.match(ws.run('submit', 'demo', 'build').out, /REFUSED[^]*product\.config\.json/);
+  // A file the plan names and nobody wrote is missing from the product: the
+  // orchestrator's own run in a clean copy fails at the first sprint.
+  sprintHandIn(ws, 'demo');
+  writeProof(ws, 'demo', prove);
+  assert.match(sprintCheck(ws, 'demo', 'tester').out, /REFUSED[^]*The tests do not pass in a clean copy/);
+  // The product is at fault, so the QA Engineer's verdict is fail and the slice goes back.
+  assert.ok(sprintCheck(ws, 'demo', 'tester', 'fail').ok);
+  assert.ok(sprintCheck(ws, 'demo', 'code-reviewer', 'fail').ok);
   ws.project('product.config.json', '{ "name": "demo" }');
   passSprints(ws, 'demo');
-  ws.must('submit', 'demo', 'build');
-  writeProof(ws, 'demo', prove);
-  assert.match(ws.must('prove', 'demo'), /PASSED: the whole product/);
+  assert.match(ws.must('submit', 'demo', 'build'), /PASSED: the whole product/);
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'build', a);
   ws.say('Yes, confirmed.');
   ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
@@ -172,14 +175,11 @@ test('the files at the top of the project that the product needs are locked, tes
   writeBuild(other, 'demo', ids2);
   needs(other);
   other.project('product.config.json', '{ "name": "demo" }');
-  passSprints(other, 'demo');
-  other.must('submit', 'demo', 'build');
+  sprintHandIn(other, 'demo');
   writeProof(other, 'demo', prove);
-  const failed = other.run('prove', 'demo');
+  const failed = sprintCheck(other, 'demo', 'tester');
   assert.equal(failed.ok, false);
-  assert.match(failed.out, /FAILED[^]*project_files/);
-  other.write('demo/reports/build/tester-r1.md', REPORT('build', 'tester'));
-  assert.match(other.run('audit', 'demo', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r1.md').out, /REFUSED[^]*The orchestrator's own run failed for the whole product/);
+  assert.match(failed.out, /REFUSED[^]*The tests do not pass in a clean copy[^]*project_files/);
 });
 
 test('where no hook runs, nothing is recorded in the user\'s name unless they switch the check off', () => {

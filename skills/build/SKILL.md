@@ -25,15 +25,15 @@ Speak to the user in these titles. Commands, files and task messages use the ids
 | --- | --- | --- | --- | --- |
 | 1 | Discovery and Requirements | `spec` | Business Analyst (`spec-writer`) | Lead Business Analyst (`spec-auditor`), Domain Expert (`domain-guardian`) |
 | 2 | UX and Content Guidelines | `design-direction` | Head of Design (`design-lead`) | Design QA Analyst (`design-auditor`), UX Researcher (`usability-auditor`), Domain Expert |
-| 3 | Task Analysis and Information Architecture | `tasks` | UX Designer (`solution-designer`) | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
-| 4 | Wireframing | `wireframes` | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 3 | Task Analysis and Information Architecture | `tasks` | UX Designer (`solution-designer`) | Design QA Analyst, UX Researcher, Domain Expert |
+| 4 | Wireframing | `wireframes` | UX Designer | Design QA Analyst, UX Researcher, Domain Expert |
 | 5 | Visual Design | `visual-system` | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
-| 6 | UI Design and Prototyping | `prototype` | UI Designer (`ui-designer`) | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 6 | UI Design and Prototyping | `prototype` | UI Designer (`ui-designer`) | Design QA Analyst, UX Researcher, Domain Expert |
 | 7 | Solution Architecture | `architecture` | Solution Architect (`architect`) | Principal Architect (`architecture-auditor`), Domain Expert |
-| 8 | Development and Testing, in sprints | `build` | Software Engineer (`builder`) | each sprint: QA Engineer (`tester`), Senior Software Engineer (`code-reviewer`); the whole product: those two, UX Researcher, Head of Design, Domain Expert |
-| 9 | Rollout and Adoption | `rollout` | Launch Manager (`rollout-planner`) | Release Manager (`release-auditor`), Head of Design, Domain Expert |
+| 8 | Development and Testing, in sprints | `build` | Software Engineer (`builder`) | each sprint: QA Engineer (`tester`), Senior Software Engineer (`code-reviewer`); the whole product: those two, UX Researcher, Design QA Analyst, Domain Expert |
+| 9 | Rollout and Adoption | `rollout` | Launch Manager (`rollout-planner`) | Release Manager (`release-auditor`), Design QA Analyst, Domain Expert |
 
-The agents are dispatched with the Agent tool under the names `atelier:<agent id>`. The Head of Design is the maker of two phases and an auditor of five: tell it in the task message which it is this time. Each agent carries its own model and effort setting. Leave them as they are unless the escalation rule below applies.
+The agents are dispatched with the Agent tool under the names `atelier:<agent id>`. The Head of Design makes the design system and audits nothing: nobody checks work that follows its own rules. Each agent carries its own model and effort setting. Leave them as they are unless `next` tells you otherwise: after work was sent back twice it names the effort, and after three times the model, to dispatch the maker with.
 
 ## Tools
 
@@ -53,7 +53,9 @@ If the path above still shows a `${...}` placeholder, find `scripts/workshop.mjs
 | `init <slug> --name "Name"` | create a solution |
 | `begin`, `submit`, `audit`, `confirm`, `reopen` | move a phase; only you run these |
 | `changes <slug>` | every change so far: what changed by id, which phases ran again and why, which kept their confirmation and on what evidence |
-| `prove <slug>` | the orchestrator runs the tests itself, for every product, in a clean copy that holds only what an export would hold: the whole product, the core without any extension, the core with each extension and only what it needs, and every edition as recorded. Allowed from the hand-in of the build on, also after it is confirmed. When it prints MORE TO RUN, run it again: it goes on where it stopped. Only you run it |
+| `prove <slug>` | the orchestrator runs the tests itself, for every product, in a clean copy that holds only what an export would hold: the whole product, the core without any extension, the core with each extension and only what it needs, and every edition as recorded. Allowed from the hand-in of the build on, also after it is confirmed. When it prints MORE TO RUN, run it again: it goes on where it stopped. It reads the result of every single test: an id is proven only by a passing test that is named with it and that stands in the QA Engineer's `spec-tests` folder. It also opens every place of the product and reads what it shows against the design system. The hand-in of the build runs it by itself. Only you run it |
+| `step <slug>`, `step <slug> submit`, `step <slug> check --agent design-auditor --report …`, `step <slug> confirm --why "…"`, `step <slug> back --why "…"`, `step <slug> reopen <n> --why "…"` | the six steps of the design system in phases 2 and 5: see "The design system is built in steps" |
+| `restore <slug> <stage>`, `accept-files <slug> --by … --words …` | files that changed where no work is open: put back as recorded, or taken as they stand on the user's word |
 | `edition <slug> <name> --by --words` | the user agrees to what an edition holds, as it is written now; only you run it, with their words |
 | `messages [--last N]` | what the user wrote, by number, as it was recorded; every `--words "..."` can be given as `--message <number>` instead, which quotes that whole message |
 | `strike <number> --by --words` | the user takes one of their recorded messages back: its text is removed from the record and from `workshop/user-words/`; only you run it, on their word |
@@ -125,6 +127,10 @@ Record every auditor's audit, also after one of them has failed the phase: the r
 
 **sprint-build / sprint-check.** Phase 8. See "Phase 8 runs in sprints" below.
 
+**step-build / step-check / step-confirm.** Phases 2 and 5. See "The design system is built in steps" below.
+
+**files-changed.** A file changed where no work is open: a phase after the open one, a confirmed phase's files outside a change, or a recorded report. Nothing else moves until it is settled. Never repair it by hand. Run `restore <slug> <stage>` (or `restore <slug> reports`) to put the files back as they were recorded. Only when the user says in their own words that the files are right as they stand, run `accept-files <slug> --by "<their name>" --words "<their reply>"`.
+
 **confirm.** Section 5.
 
 **questions.** One or more domain questions from the reports are open, and the phase cannot be confirmed until each is closed. Section 4.
@@ -147,20 +153,36 @@ Record every auditor's audit, also after one of them has failed the phase: the r
 
 Between steps, keep the user aware with one or two plain lines at each turn of events: which phase, who is working or checking, by title, and what came back. Do not paste reports. They can ask for any of them.
 
+### The design system is built in steps
+
+Phases 2 and 5 are not one piece of work. The design system is built in six steps, each on the one before: principles, then interaction and content (phase 2), then the component list, foundations, tokens, and components with their choosing rules (phase 5). `next` walks you through each step [complete]:
+
+1. **`step-build`.** Dispatch the Head of Design for the one step `next` names, with the slug, the step, the plugin root and the workspace path. After a send-back, add the report or the reason `next` gives. When it reports done, run `step <slug> submit`: the orchestrator checks the step itself first and refuses with what is wrong.
+2. **`step-check`.** Dispatch a fresh Design QA Analyst for this step only and record its report with `step <slug> check --agent design-auditor --report reports/<stage>/steps/step-<n>-r<round>.md`.
+3. **`step-confirm`.** This decision is yours, as the Product Manager, and you do not ask the user. Read the step's files and the report against the goal in the spec and what the user said. Then `step <slug> confirm --why "<why this step serves this product as it stands>"` or `step <slug> back --why "<what must change, and why>"`. Write full sentences: the user reads your reasons on the review page when they confirm the phase.
+
+A step that is word for word what the published design system holds is confirmed as it stands. When every step of the phase stands, `next` tells you to run `submit <slug> <stage>`, and the phase is audited and confirmed like any other. To change a confirmed step, run `step <slug> reopen <n> --why "…"`: only the steps that build on it run again. The orchestrator numbers the version, writes the changelog and the preview, and writes `choices.json`, `tokens.css` and `components.css` itself. Nobody else does.
+
+### What the orchestrator checks at a hand-in
+
+At the hand-in of the wireframes, the prototype, every sprint and the build, the orchestrator writes the generated files and checks the work against the design system itself. It reads the source for a value, a component or a variant the system does not hold, compares each choice with the one the rules give for the marked meaning, and from the prototype on opens every place in a browser and reads what is really shown. A refusal lists each fault with its file. Dispatch the maker with that list, as for a failed audit. The product needs Chrome or Chromium on the machine for the running check (`ATELIER_BROWSER` names it when it is not found).
+
+Tasks, wireframes, prototype and architecture are also refused at their hand-in while a spec id they must cover is missing, unless the phase list names it under `"gaps"` with a reason. The gaps and their reasons are shown to the user on the review page: say them when you ask for confirmation.
+
 ### Phase 8 runs in sprints
 
 Phases 1 to 7 and 9 are each one piece of work, audited once and confirmed. Phase 8 is built in sprints, one per slice of the confirmed build plan, in the plan's order, so that a fault is found one slice after it was made and not at the end. `next` walks you through it [complete]:
 
 1. **`sprint-build`.** Dispatch the Software Engineer for the one slice `next` names, with the slug, the slice id, the sprint round, the plugin root and the workspace path. After a failed check, add the paths of the checkers' reports that `next` lists. When it reports done, read its report for domain questions and for what it wrote under "What else this product needs", then run `sprint <slug> submit`.
-2. **`sprint-check`.** Dispatch a fresh QA Engineer and a fresh Senior Software Engineer, in parallel in one message, each with the slug, the stage id `build`, the slice id, the sprint round, the plugin root and the workspace path. Record each from its own report:
+2. **`sprint-check`.** Dispatch a fresh QA Engineer first, then a fresh Senior Software Engineer, each with the slug, the stage id `build`, the slice id, the sprint round, the plugin root and the workspace path. `next` names who is due. The QA Engineer writes the tests, each named with the id it proves, in its `spec-tests` folder. When you record its pass, the orchestrator runs the tests itself in a clean copy and refuses the pass unless they pass and every id of the slice is proven by one of them; the result is in `reports/build/sprints/<slice>/run-r<round>.json`. The Senior Software Engineer then reviews the code and the QA Engineer's tests with that result. Record each from its own report:
 
    ```
    sprint <slug> check --agent <tester | code-reviewer> --report reports/build/sprints/<slice>/<agent>-r<round>.md
    ```
 
-   Record both, also when the first one failed the slice. Nothing is carried in a sprint: after a fail, the Software Engineer fixes the slice before any other slice is touched, and both check the fix.
+   Record both, the QA Engineer first, also when it failed the slice. Nothing is carried in a sprint: after a fail, the Software Engineer fixes the slice before any other slice is touched, and both check the fix.
 3. **When both pass**, the orchestrator says so and writes the review page of the build again. **Tell the user now, and do not wait for a reply**: a short note with which sprint of how many is done, what works now and how to try it (from the "For the user" section of the Software Engineer's sprint report, which the orchestrator names), and the review page. The note asks for nothing. Then run `next` and start the next sprint in the same turn. If the user answers the note with a comment, treat it as section 5 says for a comment.
-4. **After the last sprint**, `next` tells you to run `submit <slug> build`. All five auditors of the phase then audit the whole product once, in parallel, as in any phase, and after they pass the user confirms. For every product, `next` also tells you to run `prove <slug>` after the submit: the orchestrator runs the setup and the tests itself, in a clean copy outside the project that holds only the code folders, the test folders and the files the build plan names under `project_files`, and the QA Engineer's pass is recorded only with that run. A product with extensions is also run as the core alone, with each extension, and as every edition. This takes as long as the product's tests take, several times over when there are extensions: tell the user it is running. When it prints MORE TO RUN, run `prove <slug>` again until it says everything passed. If `prove` fails, it says which run failed (the whole product, the core alone, the core with one extension, or an edition); a failure that does not happen in the project itself usually means the product needs a file the plan does not name, which goes to the Solution Architect. Otherwise dispatch the Software Engineer or the QA Engineer with that output, as for a failed audit. A build that works but cannot be released from its guide is not finished: if `submit` refuses for the release guide or a generated file, dispatch the Software Engineer for exactly that.
+4. **After the last sprint**, `next` tells you to run `submit <slug> build`. All five auditors of the phase then audit the whole product once, in parallel, as in any phase, and after they pass the user confirms. For every product, the submit runs `prove <slug>` by itself: the orchestrator runs the setup and the tests itself, in a clean copy outside the project that holds only the code folders, the test folders and the files the build plan names under `project_files`, and the QA Engineer's pass is recorded only with that run. A product with extensions is also run as the core alone, with each extension, and as every edition. This takes as long as the product's tests take, several times over when there are extensions: tell the user it is running. When it prints MORE TO RUN, run `prove <slug>` again until it says everything passed. If `prove` fails, it says which run failed (the whole product, the core alone, the core with one extension, or an edition); a failure that does not happen in the project itself usually means the product needs a file the plan does not name, which goes to the Solution Architect. Otherwise dispatch the Software Engineer or the QA Engineer with that output, as for a failed audit. A build that works but cannot be released from its guide is not finished: if `submit` refuses for the release guide or a generated file, dispatch the Software Engineer for exactly that.
 
 An upstream verdict in a sprint reopens the earlier phase like any other. When the build runs again in a change, the sprints whose slices cover nothing that changed stand, and `begin` says how many; every other slice is built and checked again, and the whole product is audited once at the end. A build that is only reworked after its audit, or reopened for a defect, keeps the sprints it passed.
 
@@ -180,7 +202,7 @@ The state lives in `workshop/<slug>/state.json` and is saved to git after every 
 
 ### When work keeps failing
 
-Weak work goes back until it passes. Verification is already built into every phase, so do not answer a failure by simply raising power. On the second failed round of a phase or of a sprint, dispatch the maker with effort one level higher than its setting. On the third, one model tier higher (sonnet to opus, opus to fable) at its original effort. A maker already on the top tier gets one more effort level instead. Never push opus beyond high effort. When the orchestrator notes that a phase or a sprint keeps coming back, tell the user in two or three plain sentences what keeps failing, then carry on unless they decide otherwise. Often the real cause is a missing piece of domain knowledge: look for it in the findings and ask.
+Weak work goes back until it passes. Verification is already built into every phase, so do not answer a failure by simply raising power. You do not decide when to raise it: `next` does. After work was sent back twice, its instruction names the effort to dispatch the maker with, and after three times the model too. Dispatch exactly as it says. When the orchestrator notes that a phase or a sprint keeps coming back, tell the user in two or three plain sentences what keeps failing, then carry on unless they decide otherwise. Often the real cause is a missing piece of domain knowledge: look for it in the findings and ask.
 
 ## 4. Domain questions, at any stage
 

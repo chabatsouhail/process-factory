@@ -1,6 +1,7 @@
 ---
 name: process-spec
 description: "The method for turning what a person says about their idea, and the process it serves, into a complete, machine-checkable process spec. It covers the product goal, the eight-part process model (entity, workflow, events, actors, rules, records, outcome, exceptions), how to ask about vague or missing domain knowledge instead of guessing, and the spec.json format with its gap checker. Use it when writing, reviewing or revising a process spec, or when modelling the process behind any software before designing it."
+user-invocable: false
 ---
 
 # Process spec: from what people say to a model software can be built from

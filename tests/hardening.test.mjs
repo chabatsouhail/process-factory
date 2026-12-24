@@ -10,7 +10,7 @@ import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
-  workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
+  F, workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
   confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, sprintHandIn, sprintCheck, passSprints,
   RISK, NOTHING_ELSE,
 } from './helpers.mjs';
@@ -37,12 +37,12 @@ test('audits recorded at the same moment are all kept', async () => {
   ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
   writeTexts(ws, 'demo');
   ws.must('submit', 'demo', 'wireframes');
-  const agents = ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'];
+  const agents = ['design-auditor', 'usability-auditor', 'domain-guardian'];
   for (const a of agents) ws.write(`demo/reports/wireframes/${a}-r1.md`, REPORT('wireframes', a));
   const codes = await Promise.all(agents.map((a) => new Promise((done) => {
     spawn(process.execPath, [WORKSHOP, 'audit', 'demo', 'wireframes', '--agent', a, '--report', `reports/wireframes/${a}-r1.md`], { cwd: ws.dir, env: ws.env }).on('exit', done);
   })));
-  assert.deepEqual(codes, [0, 0, 0, 0]);
+  assert.deepEqual(codes, [0, 0, 0]);
   assert.equal(nextOf(ws, 'demo').action, 'confirm', 'no audit was lost');
   assert.equal(fs.existsSync(path.join(ws.root, '.lock')), false, 'the lock is given back');
   assert.ok(fs.existsSync(path.join(ws.root, 'demo', 'state.json.bak')), 'the state before the last change is kept');
@@ -271,34 +271,47 @@ test('the build: proof of the tests, what the lock covers, and the release it re
   fs.rmSync(path.join(ws.dir, 'app/ids.txt'));
   fs.rmSync(path.join(ws.dir, 'tests/ids.txt'));
 
-  // The tester's pass needs the proof of its run, id by id: at the sprint already.
+  // The QA Engineer's pass rests on the orchestrator's own run, id by id: at the sprint already.
   writeBuild(ws, 'demo', ids);
   assert.deepEqual(mustProve(ws, 'demo'), prove);
   assert.match(ws.run('submit', 'demo', 'build').out, /after the last sprint, and Sprint 1 of 1 .* has not passed/);
+  // The Software Engineer names a test of its own with an id.
+  ws.project('tests/own.test.js', F.specTests([prove[0]]));
   sprintHandIn(ws, 'demo');
   const check = () => sprintCheck(ws, 'demo', 'tester').out;
-  assert.match(check(), /reports\/build\/proof\.json is missing/);
+  const esc = (t) => t.replace(/[()]/g, '\\$&');
+  assert.match(check(), new RegExp(esc(`No test that ran and passed proves: ${prove[0]} (the tests named with it are the maker's own: no file in a spec-tests folder holds it); ${prove[1]} (no test that ran is named with it)`)));
   writeProof(ws, 'demo', prove.slice(1));
-  assert.match(check(), new RegExp(`names no test file inside the test paths that holds: ${prove[0]}\\.`));
-  writeProof(ws, 'demo', prove, { failed: 2 });
-  assert.match(check(), /"passed" above 0 and "failed": 0/);
+  assert.match(check(), new RegExp(esc(`No test that ran and passed proves: ${prove[0]} (the tests named with it are the maker's own: no file in a spec-tests folder holds it). An id is proven by a test whose name holds it`)));
+  ws.project('tests/spec-tests/spec.test.js', F.specTests(prove, "() => { throw new Error('not so'); }"));
+  assert.match(check(), /The tests do not pass in a clean copy of the product/);
+  ws.project('tests/spec-tests/spec.test.js', F.specTests(prove).replace(`test('${prove[2]} holds'`, `test.skip('${prove[2]} holds'`));
+  assert.match(check(), new RegExp(esc(`No test that ran and passed proves: ${prove[2]} ("${prove[2]} holds" was skipped)`)));
   writeProof(ws, 'demo', prove);
   assert.match(check(), /Recorded: tester says pass/, 'writing the tester\'s own tests did not change what was handed in');
+  const ran = ws.read('demo/reports/build/sprints/SL-01/run-r1.json');
+  assert.equal(ran.ok, true);
+  assert.deepEqual(ran.proven.map((x) => x.id), prove);
+  // The Senior Software Engineer reads those tests, and says what it found.
+  const rel = 'reports/build/sprints/SL-01/code-reviewer-r1.md';
+  ws.write(`demo/${rel}`, REPORT('Build sprint SL-01', 'code-reviewer').replace(/\n## The QA Engineer's tests\n[^]*?(?=\n## |$)/, '\n'));
+  assert.match(ws.run('sprint', 'demo', 'check', '--agent', 'code-reviewer', '--report', rel).out, /REFUSED[^]*it has no section "## The QA Engineer's tests"/);
   assert.ok(sprintCheck(ws, 'demo', 'code-reviewer').ok);
 
-  // After the last sprint the whole product is audited, and the tests are run again for it.
-  ws.must('submit', 'demo', 'build');
+  // After the last sprint the whole product is handed in, and the orchestrator runs everything again itself.
+  assert.match(ws.must('submit', 'demo', 'build'), /PASSED: the whole product/);
   ws.write('demo/reports/build/tester-r1.md', REPORT('build', 'tester'));
   const tester = () => ws.run('audit', 'demo', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r1.md');
-  // The orchestrator runs the tests itself, of every product, with or without extensions.
-  assert.match(tester().out, /run-proof\.json is missing\. Run: prove demo/);
+  // A run proves the files it ran on: tests changed since prove nothing.
+  ws.project('tests/spec-tests/more.test.js', F.specTests(['R-01'], "() => { throw new Error('new'); }"));
+  assert.match(tester().out, /run-proof\.json was made on other files than the ones that stand now\. Run again: prove demo/);
+  assert.match(ws.run('prove', 'demo').out, /FAILED: the whole product[^]*REFUSED: The build is not proven/);
+  assert.match(tester().out, /REFUSED[^]*The orchestrator's own run failed for the whole product/);
+  fs.rmSync(path.join(ws.dir, 'tests/spec-tests/more.test.js'));
   assert.match(ws.must('prove', 'demo'), /PASSED: the whole product/);
-  // A proof says which hand-in it proves: one of another hand-in proves nothing here.
-  writeProof(ws, 'demo', prove, { hand_in: '0123456789ab' });
-  assert.match(tester().out, /proof\.json does not prove this hand-in\. It says "hand_in": "0123456789ab"/);
-  writeProof(ws, 'demo', prove);
+  assert.deepEqual(ws.read('demo/reports/build/run-proof.json').proven.map((x) => x.id), prove);
   assert.ok(tester().ok);
-  for (const a of ['code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian']) record(ws, 'demo', 'build', a);
+  for (const a of ['code-reviewer', 'usability-auditor', 'design-auditor', 'domain-guardian']) record(ws, 'demo', 'build', a);
   ws.say('I looked at it. Yes, confirmed.');
   ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   assert.equal(nextOf(ws, 'demo').stage, 'rollout');

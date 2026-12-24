@@ -1,6 +1,7 @@
 ---
 name: workshop-rules
 description: "The working rules of the atelier pipeline that every maker and auditor agent follows. It covers the nine stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a workshop workspace (a folder named workshop with a spec.json per solution)."
+user-invocable: false
 ---
 
 # Workshop rules
@@ -83,25 +84,44 @@ A stage is a phase of the work. The user sees its title and the title of each ro
 | --- | --- | --- | --- | --- | --- |
 | 1 | Discovery and Requirements | `spec` | 1 Process research, 2 User research | Business Analyst (`spec-writer`) | Lead Business Analyst (`spec-auditor`), Domain Expert (`domain-guardian`) |
 | 2 | UX and Content Guidelines | `design-direction` | The interaction and content rules for steps 3 to 8 | Head of Design (`design-lead`) | Design QA Analyst (`design-auditor`), UX Researcher (`usability-auditor`), Domain Expert |
-| 3 | Task Analysis and Information Architecture | `tasks` | 3 Task analysis, 4 Information architecture | UX Designer (`solution-designer`) | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
-| 4 | Wireframing | `wireframes` | 5 Wireframes | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 3 | Task Analysis and Information Architecture | `tasks` | 3 Task analysis, 4 Information architecture | UX Designer (`solution-designer`) | Design QA Analyst, UX Researcher, Domain Expert |
+| 4 | Wireframing | `wireframes` | 5 Wireframes | UX Designer | Design QA Analyst, UX Researcher, Domain Expert |
 | 5 | Visual Design | `visual-system` | The look for steps 6 to 8, for the components the wireframes use | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
-| 6 | UI Design and Prototyping | `prototype` | 6 User interface, 7 Prototype, 8 Usability test | UI Designer (`ui-designer`) | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 6 | UI Design and Prototyping | `prototype` | 6 User interface, 7 Prototype, 8 Usability test | UI Designer (`ui-designer`) | Design QA Analyst, UX Researcher, Domain Expert |
 | 7 | Solution Architecture | `architecture` | 9 Technical architecture | Solution Architect (`architect`) | Principal Architect (`architecture-auditor`), Domain Expert |
-| 8 | Development and Testing | `build` | 10 Building | Software Engineer (`builder`) | QA Engineer (`tester`), Senior Software Engineer (`code-reviewer`), UX Researcher, Head of Design, Domain Expert |
-| 9 | Rollout and Adoption | `rollout` | 11 First limited release, 12 Close watch, 13 Release to everyone | Launch Manager (`rollout-planner`) | Release Manager (`release-auditor`), Head of Design, Domain Expert |
+| 8 | Development and Testing | `build` | 10 Building | Software Engineer (`builder`) | QA Engineer (`tester`), Senior Software Engineer (`code-reviewer`), UX Researcher, Design QA Analyst, Domain Expert |
+| 9 | Rollout and Adoption | `rollout` | 11 First limited release, 12 Close watch, 13 Release to everyone | Launch Manager (`rollout-planner`) | Release Manager (`release-auditor`), Design QA Analyst, Domain Expert |
 
 The user is the Product Owner: they give the domain knowledge, answer every domain question, and confirm every phase. The lead conversation is the Product Manager: it runs the orchestrator, dispatches the agents and speaks with the user. No agent manages another. The orchestrator keeps the order.
 
 **While the user is away** they can ask the Product Manager to stand in for them (a takeover): it then decides what they would decide and confirms phases for them, so that the work does not stop, and they keep or reopen each of those phases when they are back. For you as an agent nothing changes: the same work, the same standards, the same report. No audit is skipped or overruled in a takeover, and what you would ask the user still goes under "Domain questions".
 
-Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the Domain Expert and the QA Engineer every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, or the user asks for a change, that stage is reopened and runs its full cycle again. What happens to the stages after it is decided by the orchestrator alone: see "A change reruns what it touches" below. A solution that takes a design system version whose look alone changed keeps its design direction, tasks, wireframes and visual design system stage, and runs again from the prototype.
+Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the Domain Expert, the QA Engineer and the Senior Software Engineer every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, or the user asks for a change, that stage is reopened and runs its full cycle again. What happens to the stages after it is decided by the orchestrator alone: see "A change reruns what it touches" below. A solution that takes a design system version whose look alone changed keeps its design direction, tasks, wireframes and visual design system stage, and runs again from the prototype.
 
-**The build runs in sprints** inside that cycle, one per slice of the confirmed build plan. The Software Engineer builds a slice, the QA Engineer and the Senior Software Engineer check it, and a fail is fixed before the next slice starts. The user gets a short note after each sprint and confirms nothing until the end. After the last sprint all five auditors of the build check the whole product once, and then the user confirms. The detail is in the build section of `stages.md`.
+**The design system is built in six steps** inside that cycle: two in the design direction, four in the visual design system. The Head of Design builds one step, the orchestrator's code checks it, the Design QA Analyst checks it, and the Product Manager confirms it with a reason or sends it back, before the next step starts. The `design-system` skill gives the steps.
+
+**The build runs in sprints** inside that cycle, one per slice of the confirmed build plan. The Software Engineer builds a slice, the QA Engineer checks it and then the Senior Software Engineer, who also reads the QA Engineer's tests, and a fail is fixed before the next slice starts. The user gets a short note after each sprint and confirms nothing until the end. After the last sprint all five auditors of the build check the whole product once, and then the user confirms. The detail is in the build section of `stages.md`.
 
 **Each phase starts with its list.** Before the maker of phases 2 to 7 and 9 makes anything, it writes what this product needs from the phase: see "The list of a phase" above.
 
 **Paper, then proof.** In phases 1 to 7 every rule and exception is checked on paper: auditors read it and walk it by hand. From phase 8 on each one is proven by a test that runs. Never tell the user that something was tested when it was read.
+
+**Two rules decide who checks what** [complete]:
+
+1. **A maker does not judge its own work.** No agent audits what it made, or what was made from its own rules. The Head of Design builds the design system and audits nothing. The QA Engineer's tests are read by the Senior Software Engineer.
+2. **What code can decide the same way every time is not left to an agent.** The orchestrator does it itself, at the hand-in, and its refusal is final until the work changes. An agent's report that says otherwise changes nothing.
+
+What the orchestrator does itself [complete]:
+
+| When | What it does, with no agent |
+| --- | --- |
+| Every hand-in of phases 3, 4, 6 and 7 | Refuses while an id of the spec that the phase must cover is missing, unless the list of the phase names it under `gaps` with the reason. The user sees each gap when they confirm. |
+| Every step of the design system | Checks the step's files against the model (the `design-system` skill lists the checks), computes what each mark becomes, writes the preview, numbers the version and writes its changelog. |
+| The hand-in of the wireframes | Checks the marks: every meaning exists, one main action per place and state, every thing has a mark. |
+| The hand-in of the prototype, of every sprint and of the whole product | Writes the generated files. Reads the interface code for any look value that is not a token and any component built twice. Opens every place in every state, as a person would meet it, and compares what shows with the design system and the wording, value by value. |
+| Before the QA Engineer's pass of a sprint is recorded, and when the build is handed in | Runs the tests itself in a clean copy and reads the result of every single test. An id is proven only by a passing test of the QA Engineer that is named with it. |
+| Every command that moves the work | Compares the files of every phase after the open one, and every report it recorded, with what they were. A difference stops the work until the user has it put back or accepts it. |
+| Work sent back twice | Tells the Product Manager to dispatch the maker with more effort; sent back three times, on a stronger model. |
 
 A run goes all the way: through all nine stages, until the finished product is ready to release. What that means depends on the kind of product, so the architecture decides it for this one (the `release` part of the build plan), and the build ends with a product that someone who was not there can release from the written guide. The workshop itself never puts a product where its users reach it, opens accounts or spends money. Those steps are the user's.
 
@@ -133,7 +153,7 @@ What each stage must produce is in [reference/stages.md](reference/stages.md). H
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" <command>
 ```
 
-Only the Product Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `reopen`, `prove`, `import`, `take-version`, `keep-pin`, `answer`, `restore`, `review`, `save`, `sync`, `branch`, `edition`, `strike`, `unchecked` and `accept-state`. Agents never run them and never edit `state.json`. The orchestrator signs its state files, and the hooks refuse a shell command that writes to them, to the record of the user's messages, to the locks, to the proofs or to the orchestrator's switches: a refusal is reported, never worked around. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `changes`, `sprint <slug>` (the board), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens and the message wording into their work.
+Only the Product Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `step ... submit`, `step ... check`, `step ... confirm`, `step ... back`, `reopen`, `prove`, `import`, `take-version`, `keep-pin`, `answer`, `restore`, `accept-files`, `review`, `save`, `sync`, `branch`, `edition`, `strike`, `unchecked` and `accept-state`. Agents never run them and never edit `state.json`. The orchestrator signs its state files, and the hooks refuse a shell command that writes to them, to the record of the user's messages, to the locks, to the proofs or to the orchestrator's switches: a refusal is reported, never worked around. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `changes`, `sprint <slug>` (the board), `step <slug>` (where the steps stand), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens, the styles of the components and the message wording into their work.
 
 Every maker, and every auditor that has a shell, starts with:
 
@@ -173,26 +193,30 @@ workshop/
     import/                only for a product that was imported: the survey, and the
                              orchestrator's own records (baseline.json, *-check.json). Hands off those.
     lists/<stage>.json       the list of each phase: what this product needs from it
-    design/direction/        messages.json (which messages exist), interface.json (what the
-                             interface is, and the form phases 4 to 6 take); usual: interaction.md,
-                             content-guide.md
+    design/direction/        messages.json (which messages exist), meanings.json (what a thing
+                             can mean in this product), interface.json (what the interface is,
+                             the form phases 4 to 6 take, and how the product is read when it
+                             runs); usual: interaction.md, content-guide.md
     design/direction/system/ this solution's own copy of the rules of the design system:
-                             system.json, patterns.md, content-guide.md. The Head of Design changes
-                             them here, in the design direction. system-lock.json beside it is the
-                             pin, written by the orchestrator.
+                             system.json, principles.md, patterns.json, content-guide.md. The
+                             Head of Design changes them here, in the design direction.
+                             system-lock.json beside it is the pin, written by the orchestrator.
     design/tasks.md
     design/information-architecture.md   usual; design/tasks/ for anything else of phase 3
     design/wireframes/       phase 4 in the form interface.json names (for screens: low-fidelity
-                             pages, index.html first); messages.json (the wording of every message);
-                             additions.md if anything was added
-    design/visual/           usual: visual.md (what is styled and where it is used); tokens.json if needed
+                             pages, index.html first); messages.json (the wording of every
+                             message); marks.json (what each thing a person meets means)
+    design/visual/           usual: visual.md; exceptions.json if the product has one of the two
+                             kinds; choices.json (what each mark becomes), written by the
+                             orchestrator
     design/visual/system/    this solution's own copy of the look of the design system: look.json,
-                             tokens.json, components.md, preview/, assets/. The Head of Design changes
-                             it here, in the visual design system stage. system-lock.json beside it
-                             is the pin, written by the orchestrator.
+                             foundations.json, tokens.json, components.json, choosing.json,
+                             assets/, and preview/, written by the orchestrator. The Head of
+                             Design changes it here, in the visual design system stage.
+                             system-lock.json beside it is the pin, written by the orchestrator.
     design/prototype/        phase 6 in the form interface.json names (for screens: a clickable
-                             prototype, index.html first; tokens.css, generated); additions.md and
-                             tokens.json if anything was added
+                             prototype, index.html first; tokens.css and components.css,
+                             generated; openers.json, how each place is opened)
     design/usability-test.md usual
     architecture/build-plan.json
     architecture/            usual: architecture.md, data-model.md
@@ -200,7 +224,9 @@ workshop/
                              (help for the people who use the product)
     reports/<stage>/         maker notes and audit reports, one file per agent per round
     reports/build/sprints/<slice>/   the same for each sprint of the build
-    reports/build/proof.json the QA Engineer's record of its last run of the tests
+    reports/<stage>/steps/   the Design QA Analyst's check of each step of the design system
+    reports/**/checks-r<n>.json, run-r<n>.json, reports/build/read.json, run-proof.json
+                             what the orchestrator checked and ran itself. Nobody edits them.
     reports/build/screens/   screenshots of the running product, when the UX Researcher took them
     review/<stage>/index.html   the review page of each phase, for the user. Written by the
                              orchestrator from the files above. Nobody edits it.
@@ -281,7 +307,7 @@ One product can be given to different people in different shapes. What differs b
 - **An extension is an optional part of the product, named after what it does** ("Carrier labels", `X-01`), never after who asked for it. One may use it, several, or nobody yet. A core feature that someone must not have is moved out of the core into an extension: those who had it keep it, the others leave it out.
 - **In the spec** every extension is listed under `extensions`, and every item that belongs to one says so (`"extension": "X-01"`). The core never depends on an extension. An extension depends on another only when it says so (`requires`), and it may say that it cannot be used with another (`excludes`). The spec check refuses everything else, and it checks that the spec is whole without any extension and with each one and only what it needs.
 - **In the code** every extension has one code folder and one tests folder of its own, named in the build plan. Everything of the extension is there and nowhere else. Shared code never names an extension, its ids or its folder: it offers a place to plug in and takes whatever extensions are present. The orchestrator refuses a sprint or a build that breaks this.
-- **In the tests** what belongs to an extension is proven by tests in that extension's tests folder, and the core by tests outside every extension's folder. The orchestrator then runs the tests itself (`prove`), in clean copies that hold only the code folders, the test folders and the plan's `project_files`: on the whole product, on a copy without any extension, on a copy with each extension and only what it needs, and on a copy of every edition as recorded. A copy is the product without the folders of the extensions that are left out, with the settings file holding that copy's values. That run is what shows an extension cannot break the core.
+- **In the tests** what belongs to an extension is proven by tests in that extension's tests folder, and the core by tests outside every extension's folder. When the build is handed in the orchestrator runs the tests itself, in clean copies that hold only the code folders, the test folders and the plan's `project_files`: on the whole product, on a copy without any extension, on a copy with each extension and only what it needs, and on a copy of every edition as recorded. A copy is the product without the folders of the extensions that are left out, with the settings file holding that copy's values. That run is what shows an extension cannot break the core.
 - **Turning an extension off hides what it stored and never deletes it.** An extension keeps its data in its own tables, files or fields. A product that runs without the extension leaves them alone, and shows them again when the extension is back. No migration, start-up step or clean-up removes an absent extension's data. The Solution Architect designs it so, the Software Engineer builds it so, and the Senior Software Engineer checks it.
 - **An edition is a named list of extensions and setting values**: what one group of those who get the product gets. The group may be one client, several, a plan such as "Basic", or the user's own second copy with different settings. Each has one record, `editions/<id>.json`. The Product Manager writes it from the user's words. Agents read it and never edit it. The edition **Base** exists in every product and is the core alone with the standard settings; no other edition may take that name.
 - **Settings reach the code through one generated file.** The build plan names it (`settings_path`). The orchestrator writes it with the standard value of every setting, and writes an edition's values into a copy made for that edition. The code reads settings from that file and nowhere else, and nobody edits it by hand.
@@ -305,13 +331,15 @@ After an import the product's nine stages stand confirmed "as found". What a cha
 
 ## Design direction, visual design system and the shared design system
 
-The Head of Design sets the rules in two stages, on top of a design system shared by every solution in the workspace (the `design-system` skill). The **design direction**, right after the spec, sets the interaction and content rules: tasks and wireframes depend on them. The **visual design system** stage, after the wireframes, makes the look: it styles the components those screens really use. Every later stage follows both: tasks and screens use the patterns and words, the wireframes word every message of the catalog, the prototype and the code take their tokens from a generated file, the code reads every message from a generated file, and the guides for the people who use the product name everything exactly as the build shows it.
+The Head of Design sets the rules in two stages, on top of a design system shared by every solution in the workspace (the `design-system` skill). The **design direction**, right after the spec, sets the principles, the interaction and content rules, and what a thing can mean in this product: tasks and wireframes depend on them. The **visual design system** stage, after the wireframes, makes the look: foundations, tokens, components, and the rules that choose a component and a variant for each meaning. Every later stage follows both: tasks and screens use the patterns and words, the wireframes word every message of the catalog and mark what each thing means, the prototype and the code build each mark as the component the rules give and take every value from generated files, the code reads every message from a generated file, and the guides for the people who use the product name everything exactly as the build shows it.
 
 **The system you read is your solution's own copy**: the rules in `design/direction/system/`, the look in `design/visual/system/`. It is the version this solution is designed against, whatever has been published since. Never read `workshop/design-system/versions/` for your work.
 
-**Nothing is retyped.** `workshop.mjs generate <slug>` writes `design/prototype/tokens.css` at the prototype stage, and the files the build plan names under `tokens_path` and `messages_path` at the build stage. The orchestrator refuses a prototype, a sprint or a build whose copy differs from what it generates. Nobody edits those files by hand: change the tokens or the wording at their source, then generate again.
+**Nothing is retyped.** `workshop.mjs generate <slug>` writes `design/prototype/tokens.css` and `components.css` at the prototype stage, and the files the build plan names under `tokens_path`, `interface.components_css` and `messages_path` at the build stage. The orchestrator writes them again at every hand-in. Nobody edits those files by hand: change the tokens, the components or the wording at their source.
 
-**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the places that use it, which pattern or component of the system comes closest and what it lacks for this case, and whether it names this product's own subject (an entity, an actor or a word of this spec). One that does stays with the solution. One that does not may be shared. A token added at the prototype goes in `design/prototype/tokens.json`. The Head of Design approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution. It can be promoted into the shared system later, as a change to the stage that owns that part of the system. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
+**Nobody picks from a list.** The UX Designer marks what each thing means. The orchestrator computes, from the choosing rules, the one component and variant for each mark (`design/visual/choices.json`). The UI Designer and the Software Engineer build exactly that. A look value that is not a token of the system, anywhere in a prototype or in the product's interface code, is refused by the orchestrator, which also opens the running result and compares it. Two things only may show outside the system, and only when `design/visual/exceptions.json` lists them: a value the person supplies, and content embedded from someone else.
+
+**What the system lacks.** A screen can need a pattern or a meaning the direction lacks, and a prototype or the product a component, a variant or a token the look lacks. Nobody adds one on the side: there is no list of additions and no token file outside the system. Report it under "Upstream problems" for the phase that owns it. The Product Manager reopens that phase, or the one step of it, the Head of Design adds what is lacking, and it is checked like the rest. The same holds for a new message (the catalog is the design direction's) and for a change to something the system already defines.
 
 Brand facts are the user's, like domain facts. Nobody guesses one. The name and the tone are settled at the design direction. What makes the product recognisable as the user's is settled at the visual design system stage, and is this product's own answer: a logo, colours and typefaces are where it most often starts, and a product without a picture has others.
 

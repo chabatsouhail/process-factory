@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import { compareDesign, READ_AS } from './design.mjs';
 
 // The folder of a workspace and the marker file in it. A workspace made before
 // version 0.14 has the names of that time and keeps them, with all it holds.
@@ -40,9 +41,10 @@ export const VISUAL_STAGE = 'visual-system';
 export const VERSIONS_DIRNAME = 'versions';
 export const SYSTEM_INDEX = 'index.json';
 // The design system has two parts, each owned by one stage. The rules
-// (interaction patterns, content guide, the name, the tone, the languages)
-// are set in the design direction, before any screen is drawn. The look
-// (logo, colours, typefaces, tokens, styled components) is made in the visual
+// (principles, interaction patterns, content guide, the name, the tone, the
+// languages) are set in the design direction, before any screen is drawn. The
+// look (logo, colours, typefaces, foundations, tokens in three groups,
+// components and the rules that choose between them) is made in the visual
 // design system stage, after the wireframes, when it is known which
 // components the screens use. A published version holds both parts, in
 // versions/v<N>/rules and versions/v<N>/look. Each solution carries its own
@@ -55,22 +57,25 @@ export const SYSTEM_PARTS = {
     dir: 'design/direction/system',
     lock: 'design/direction/system-lock.json',
     manifest: 'system.json',
-    files: ['system.json', 'patterns.md', 'content-guide.md'],
+    files: ['system.json', 'principles.md', 'patterns.json', 'content-guide.md'],
     brand: ['name', 'tone'],
-    holds: 'rules (interaction patterns, content guide, name, tone, languages)',
+    holds: 'rules (principles, interaction patterns, content guide, name, tone, languages)',
   },
   look: {
     stage: VISUAL_STAGE,
     dir: 'design/visual/system',
     lock: 'design/visual/system-lock.json',
     manifest: 'look.json',
-    files: ['look.json', 'tokens.json', 'components.md', 'preview/index.html'],
+    // The components, the choosing rules and the preview page come with the
+    // marks of the wireframes: a product whose earlier phases were confirmed
+    // before marks existed has none of the three.
+    files: ['look.json', 'foundations.json', 'tokens.json'],
     // What makes a product recognisable is the product's own answer: its look
     // names its own brand facts. These three are where the answer most often
     // starts, and the names the empty template carries. They are not a limit.
     brand: ['logo', 'colours', 'typefaces'],
     ownBrand: true,
-    holds: 'look (what makes the product recognisable, tokens, components)',
+    holds: 'look (what makes the product recognisable, foundations, tokens, components, choosing rules)',
   },
 };
 export const PART_NAMES = Object.keys(SYSTEM_PARTS);
@@ -121,7 +126,7 @@ export const STAGES = [
     title: 'Task Analysis and Information Architecture',
     steps: '3 Task analysis, 4 Information architecture',
     maker: 'solution-designer',
-    auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/tasks.md', 'design/information-architecture.md', 'design/tasks'],
     required: ['design/tasks.md'],
     questions: [
@@ -134,7 +139,7 @@ export const STAGES = [
     title: 'Wireframing',
     steps: '5 Wireframes: what the user meets at each step, what they can do there, how the product responds',
     maker: 'solution-designer',
-    auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/wireframes'],
     // What it must hold follows the form the Head of Design chose for this
     // product (requiredFiles). These are the files of a product drawn as screens.
@@ -164,7 +169,7 @@ export const STAGES = [
     title: 'UI Design and Prototyping',
     steps: '6 User interface, 7 Prototype, 8 Usability test: something a person can try before it is built',
     maker: 'ui-designer',
-    auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
+    auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/prototype', 'design/usability-test.md'],
     required: ['design/prototype/index.html', 'design/prototype/tokens.css'],
     questions: [
@@ -193,7 +198,7 @@ export const STAGES = [
     steps: '10 Building',
     maker: 'builder',
     // The whole product, once, after the last sprint.
-    auditors: ['tester', 'code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian'],
+    auditors: ['tester', 'code-reviewer', 'usability-auditor', 'design-auditor', 'domain-guardian'],
     // Its list is the build plan the user confirmed in phase 7: the folders
     // of the code and the tests, the slices, and what is not in code and why.
     artifacts: [], // taken from architecture/build-plan.json (code_paths, test_paths)
@@ -204,7 +209,7 @@ export const STAGES = [
     title: 'Rollout and Adoption',
     steps: '11 First limited release, 12 Close watch, 13 Release to everyone',
     maker: 'rollout-planner',
-    auditors: ['release-auditor', 'design-lead', 'domain-guardian'],
+    auditors: ['release-auditor', 'design-auditor', 'domain-guardian'],
     artifacts: ['rollout'],
     required: [],
     questions: [
@@ -366,7 +371,7 @@ const isHtml = (rel) => /\.html?$/i.test(String(rel || ''));
 // browser, which is when the checks made for screens apply to it.
 export function interfaceAnswers(solutionDir) {
   const screens = (id) => ({ applies: true, form: 'screens, as HTML pages', why: '', open: DESIGN_PHASES[id].open, html: true });
-  const out = { declared: false, interface: '', phases: Object.fromEntries(DESIGN_PHASE_IDS.map((id) => [id, screens(id)])), problems: [] };
+  const out = { declared: false, interface: '', read_as: 'browser', phases: Object.fromEntries(DESIGN_PHASE_IDS.map((id) => [id, screens(id)])), problems: [] };
   const file = path.join(solutionDir, INTERFACE_FILE);
   if (!exists(file)) return out;
   out.declared = true;
@@ -395,6 +400,15 @@ export function interfaceAnswers(solutionDir) {
     if (abs === dir || !isInside(dir, abs)) out.problems.push(`${INTERFACE_FILE}: "${id}" opens "${open}", which is not a file inside ${DESIGN_PHASES[id].dir}/. "open" names the file a person opens first to see the answer.`);
     out.phases[id] = { applies: true, form, why, open, html: isHtml(open) };
   }
+  // How the product is read when it runs, so that code can open every place
+  // of it and compare what shows with the design system: as pages in a
+  // browser, as text in a terminal, or as speech. A product drawn as pages is
+  // read in a browser. Another one says which of the three it is.
+  const applies = DESIGN_PHASE_IDS.some((id) => out.phases[id].applies);
+  const readAs = typeof data.read_as === 'string' ? data.read_as.trim() : '';
+  if (!applies) out.read_as = null;
+  else if (readAs) { if (READ_AS.includes(readAs)) out.read_as = readAs; else out.problems.push(`${INTERFACE_FILE}: "read_as" is "${readAs}". It is one of: ${READ_AS.join(', ')}.`); }
+  else if (!out.phases.prototype.html && !out.phases.wireframes.html) { out.read_as = null; out.problems.push(`${INTERFACE_FILE} does not say how the product is read when it runs ("read_as": ${READ_AS.map((r) => `"${r}"`).join(' | ')}). The orchestrator opens every place of the product that way and compares what shows with the design system. A product that is met in another form says which of the three it can be read as: the text it prints, or the speech it sends to a voice.`); }
   return out;
 }
 
@@ -1030,25 +1044,6 @@ export function readPartLock(solutionDir, part) {
   try { return readJson(path.join(solutionDir, SYSTEM_PARTS[part].lock)); } catch { return null; }
 }
 
-function tokenLeaves(obj, prefix = '', out = new Map()) {
-  if (obj && typeof obj === 'object' && !Array.isArray(obj)) for (const [k, v] of Object.entries(obj)) tokenLeaves(v, prefix ? `${prefix}.${k}` : k, out);
-  else if (prefix) out.set(prefix, JSON.stringify(obj));
-  return out;
-}
-
-function sections(file) {
-  let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch { /* missing file: no sections */ }
-  const out = new Map();
-  const parts = text.split(/^## +/m);
-  for (const part of parts.slice(1)) {
-    const nl = part.indexOf('\n');
-    const heading = (nl < 0 ? part : part.slice(0, nl)).trim();
-    out.set(heading, (nl < 0 ? '' : part.slice(nl + 1)).trim());
-  }
-  return out;
-}
-
 // What changed in one part of the design system from one folder to another,
 // and what it means for a solution designed against the older one.
 //   kind   same | additive | breaking. Additive: everything the older part
@@ -1066,31 +1061,12 @@ export function comparePart(part, oldDir, newDir) {
     const b = JSON.stringify((newSys.brand || {})[key]?.value ?? null);
     if (a !== b) add(`brand ${key} changed`, a !== 'null');
   }
-  const bySection = (file, noun) => {
-    const a = sections(path.join(oldDir, file));
-    const b = sections(path.join(newDir, file));
-    for (const [h, body] of a) {
-      if (!b.has(h)) add(`${noun} "${h}" removed`, true);
-      else if (b.get(h) !== body) add(`${noun} "${h}" changed`, true);
-    }
-    for (const h of b.keys()) if (!a.has(h)) add(`${noun} "${h}" added`, false);
-  };
   if (part === 'rules') {
     const oldLangs = Array.isArray(oldSys.interface_languages) ? oldSys.interface_languages : [];
     const newLangs = Array.isArray(newSys.interface_languages) ? newSys.interface_languages : [];
     for (const l of oldLangs) if (!newLangs.includes(l)) add(`interface language ${l} removed`, true);
     for (const l of newLangs) if (!oldLangs.includes(l)) add(`interface language ${l} added`, false);
-    bySection('patterns.md', 'pattern');
-    bySection('content-guide.md', 'content guide section');
   } else {
-    const oldTokens = tokenLeaves(json(oldDir, 'tokens.json') || {});
-    const newTokens = tokenLeaves(json(newDir, 'tokens.json') || {});
-    for (const [k, v] of oldTokens) {
-      if (!newTokens.has(k)) add(`token ${k} removed`, true);
-      else if (newTokens.get(k) !== v) add(`token ${k} changed`, true);
-    }
-    for (const k of newTokens.keys()) if (!oldTokens.has(k)) add(`token ${k} added`, false);
-    bySection('components.md', 'component');
     const assets = (dir) => new Map(listFiles(path.join(dir, 'assets')).map((f) => [path.relative(dir, f).split(path.sep).join('/'), sha256(fs.readFileSync(f))]));
     const oldAssets = assets(oldDir);
     const newAssets = assets(newDir);
@@ -1100,6 +1076,9 @@ export function comparePart(part, oldDir, newDir) {
     }
     for (const f of newAssets.keys()) if (!oldAssets.has(f)) add(`${f} added`, false);
   }
+  // The principles, patterns, foundations, tokens, components and choosing
+  // rules are compared by what they hold, whichever format a version is in.
+  for (const c of compareDesign(part, oldDir, newDir)) add(c.what, c.breaking);
   const kind = !changes.length ? 'same' : changes.some((c) => c.breaking) ? 'breaking' : 'additive';
   return { kind, changes };
 }

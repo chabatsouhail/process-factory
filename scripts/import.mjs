@@ -64,12 +64,13 @@ export function driftLines(drift, commit) {
 }
 
 // Runs one of the product's own commands, as the product's README would.
-export function runCommand(command, cwd, timeoutSeconds) {
+// With `keep`, what the command printed is returned whole (never saved with the record).
+export function runCommand(command, cwd, timeoutSeconds, { keep = false } = {}) {
   const started = Date.now();
   const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: timeoutSeconds * 1000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, CI: '1' } });
   const output = `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n');
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
-  return { command, ok: r.status === 0 && !r.error, exit: r.status, timed_out: timedOut, seconds: Math.round((Date.now() - started) / 1000), tail: output.slice(-25).join('\n').slice(-3000), error: r.error && !timedOut ? String(r.error.message) : undefined, at: new Date().toISOString() };
+  return { command, ok: r.status === 0 && !r.error, exit: r.status, timed_out: timedOut, seconds: Math.round((Date.now() - started) / 1000), tail: output.slice(-25).join('\n').slice(-3000), error: r.error && !timedOut ? String(r.error.message) : undefined, at: new Date().toISOString(), ...(keep ? { output: String(r.stdout || '') } : {}) };
 }
 
 export const runTimeout = () => {

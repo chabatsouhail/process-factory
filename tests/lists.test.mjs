@@ -20,7 +20,11 @@ function toTasks(ws) {
   confirmSpec(ws, 'demo');
   confirmDirection(ws, 'demo', 1);
   ws.must('begin', 'demo', 'tasks');
-  ws.write('demo/design/tasks.md', '# Tasks\n');
+  // The tasks name every step a person does and every exception, as the hand-in asks.
+  const spec = ws.read('demo/spec.json');
+  const human = new Set(spec.actors.filter((x) => x.kind === 'human').map((x) => x.id));
+  const named = [...spec.workflows.flatMap((w) => w.steps).filter((x) => human.has(x.actor)).map((x) => x.id), ...spec.exceptions.map((x) => x.id)];
+  ws.write('demo/design/tasks.md', `# Tasks\n\n## TK-01 Ask for leave and decide on it\n\nSteps and exceptions: ${named.join(', ')}.\n`);
   ws.bare = true;
   ws.write('demo/reports/tasks/solution-designer-r1.md', MAKER_REPORT('tasks', 'solution-designer'));
 }

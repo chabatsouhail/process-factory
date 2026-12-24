@@ -406,13 +406,34 @@ function taskCards(solutionDir, spec, names) {
 }
 
 function proofHtml(solutionDir, spec, names, trace) {
-  const proof = readData(path.join(solutionDir, 'reports/build/proof.json'));
-  const must = trace ? trace.must_prove : [];
-  const by = new Map();
-  for (const p of list(proof && proof.proven)) if (p && typeof p.id === 'string') (by.get(p.id) || by.set(p.id, []).get(p.id)).push(p);
+  const proof = readData(path.join(solutionDir, 'reports/build/run-proof.json'));
+  const found = new Set(list(trace && trace.as_found));
+  const must = (trace ? trace.must_prove : []).filter((id) => !found.has(id));
+  const by = new Map(list(proof && proof.proven).filter((p) => p && typeof p.id === 'string').map((p) => [p.id, list(p.tests)]));
   const proven = must.filter((id) => by.has(id)).length;
-  const run = proof ? `<p>Last run of the tests: <code>${esc(proof.command || '')}</code>, <strong>${esc(proof.passed)}</strong> passed, <strong>${esc(proof.failed)}</strong> failed.</p>` : '<p class="muted">The QA Engineer has not written the proof of a run yet.</p>';
-  return `${run}<p>${proven} of ${must.length} rules, state changes and exceptions that the system must enforce have a test that proves them so far.</p>${table(['', 'What must hold', 'Proven by'], must.map((id) => [idTag(id), esc(names.get(id) || ''), by.has(id) ? by.get(id).map((p) => `<div><code>${esc(p.file)}</code><br>${esc(p.test || '')}</div>`).join('') : '<span class="warn">not proven yet</span>']), 'Nothing in this process is enforced by the system.')}`;
+  const run = proof ? `<p>The workshop ran the tests itself, in a clean copy, with <code>${esc(proof.command || '')}</code>, and read the result of every single test. ${proof.ok ? 'Every run passed.' : proof.complete ? 'Not every run passed.' : 'Not every run is done yet.'}</p>` : '<p class="muted">The workshop has not run the tests of the whole product yet.</p>';
+  return `${run}<p>${proven} of ${must.length} rules, state changes and exceptions that the system must enforce are proven: a test named with the id ran and passed.</p>${table(['', 'What must hold', 'Proven by'], must.map((id) => [idTag(id), esc(names.get(id) || ''), by.has(id) ? by.get(id).map((t) => `<div><code>${esc(t)}</code></div>`).join('') : '<span class="muted">not proven yet</span>']))}`;
+}
+
+// ---------- the design system model ----------
+const STEP_TITLES = { 1: 'Principles', 2: 'Interaction and content', 3: 'Component list', 4: 'Foundations', 5: 'Tokens', 6: 'Components and choosing rules' };
+function stepsHtml(state, stageId) {
+  const steps = (state.stages[stageId] && state.stages[stageId].steps) || {};
+  const rows = Object.entries(steps).map(([n, r]) => [esc(`${n}. ${STEP_TITLES[n] || ''}`), esc(r.status === 'confirmed' ? 'confirmed' : String(r.status || '').replace('_', ' ')), r.confirmed ? esc(r.confirmed.as_published ? `Unchanged from design system version ${r.confirmed.as_published}, which was confirmed before.` : r.confirmed.why || '') : '', r.check ? `<code>${esc(r.check.report)}</code>` : '']);
+  return `<p class="muted">The design system is built one step at a time. Each step is checked by code, then by the Design QA Analyst, then confirmed by the ${esc(LEAD_ROLE)}, with the reason below. You confirm the whole phase.</p>${table(['Step', 'Stands', `Why the ${esc(LEAD_ROLE)} confirmed it`, 'Checked in'], rows, 'No step has been handed in yet.')}`;
+}
+function patternsHtml(solutionDir) {
+  const data = readData(path.join(solutionDir, 'design/direction/system/patterns.json')) || {};
+  const meanings = readData(path.join(solutionDir, 'design/direction/meanings.json')) || {};
+  return `<h3>Interaction patterns</h3>${table(['Pattern', 'When', 'What starts it', 'What the person sees', 'When it takes long', 'When it fails'], list(data.patterns).map((x) => [`<code>${esc(x.id)}</code>`, esc(x.when), esc(x.starts), esc(x.sees), esc(x.long), esc(x.fails)]))}<h3>Which pattern a situation takes</h3>${table(['Question', 'Pattern'], list(data.choose).map((x) => [esc(x.ask), `<code>${esc(x.pattern)}</code>`]))}<h3>What a thing on a screen can mean</h3><p class="muted">The UX Designer marks each thing a person meets with one of these meanings. Code then turns each mark into one component.</p>${table(['Meaning', 'Kind', 'What it means', 'From the spec'], list(meanings.meanings).map((x) => [`<code>${esc(x.id)}</code>`, esc(x.kind), esc(x.means), list(x.from).map(idTag).join(' ')]))}`;
+}
+function componentsHtml(solutionDir) {
+  const data = readData(path.join(solutionDir, 'design/visual/system/components.json')) || {};
+  const rules = readData(path.join(solutionDir, 'design/visual/system/choosing.json')) || {};
+  const made = readData(path.join(solutionDir, 'design/visual/choices.json')) || {};
+  const comps = table(['Component', 'What it is for', 'Variants', 'Shows these meanings'], list(data.components).map((c) => [`<code>${esc(c.id)}</code>`, esc(c.purpose), list(c.variants).map((v) => `<div><code>${esc(v.id)}</code>: ${esc(v.means)}</div>`).join(''), list(c.serves).map((m) => `<code>${esc(m)}</code>`).join(' ')]));
+  const picked = table(['Place', 'Mark', 'Meaning', 'Component', 'Variant', 'Decided by the question'], list(made.choices).map((c) => [idTag(c.place), idTag(c.mark), `<code>${esc(c.meaning)}</code>`, `<code>${esc(c.component)}</code>`, `<code>${esc(c.variant)}</code>`, esc(c.ask || '')]), 'Not computed yet: the components and the choosing rules come first.');
+  return `<h3>Components</h3>${comps}<h3>Choosing rules</h3><p class="muted">For each kind of thing, the questions are asked in order and the first that fits decides. Nobody picks a component by eye.</p>${list(rules.families).map((f) => `<h4>${esc(f.kind)}</h4>${table(['Question', 'Component', 'Variant'], list(f.questions).map((q) => [esc(q.ask), `<code>${esc(q.then && q.then.component)}</code>`, `<code>${esc(q.then && q.then.variant)}</code>`]))}`).join('')}<h3>What each mark of the wireframes shows as</h3><p class="muted">Computed by the workshop from the marks and the choosing rules.</p>${picked}`;
 }
 
 function sprintsHtml(solutionDir, names, sprints) {
@@ -478,9 +499,8 @@ function listedDocTabs(solutionDir, stageId, shown) {
 const SHOWN = {
   'design-direction': ['design/direction/interaction.md', 'design/direction/content-guide.md', 'design/direction/system'],
   tasks: ['design/tasks.md', 'design/information-architecture.md'],
-  wireframes: ['design/wireframes/additions.md'],
   'visual-system': ['design/visual/visual.md', 'design/visual/system'],
-  prototype: ['design/usability-test.md', 'design/prototype/additions.md'],
+  prototype: ['design/usability-test.md'],
   architecture: ['architecture/architecture.md', 'architecture/data-model.md'],
   rollout: ['rollout/rollout-plan.md', 'rollout/hypercare.md', 'rollout/full-deployment.md', 'rollout/guides'],
 };
@@ -509,7 +529,9 @@ function fixedTabs(ctx, spec, names) {
         ...(roles.length ? [tabCards('Rules per role', roles, '<p class="muted">How the product behaves for each role, where they are, in the time they have. Nothing is drawn yet: these are the rules everything a person meets will follow.</p>')] : []),
         tabPlain('Messages', block('Messages', `<p>Every moment the product can refuse an action or meet an exception has a message. Here is what each one must tell the person. The exact wording is written with the wireframes.</p>${messageTabs(solutionDir, names).html}`)),
         tabDoc('How it speaks', `${file('design/direction/content-guide.md')}\n\n${file('design/direction/system/content-guide.md')}`),
-        tabDoc('Patterns', file('design/direction/system/patterns.md')),
+        ...(file('design/direction/system/principles.md').trim() ? [tabDoc('Principles', file('design/direction/system/principles.md'))] : []),
+        tabPlain('Patterns and meanings', block('Patterns and meanings', patternsHtml(solutionDir))),
+        tabPlain('Steps', block('Steps', stepsHtml(ctx.state, stageId))),
         tabPlain('Name and tone', block('Name and tone', brandHtml(solutionDir, 'rules'))),
         tabPlain('The interface and its three phases', interfaceHtml(solutionDir)),
       ];
@@ -521,18 +543,17 @@ function fixedTabs(ctx, spec, names) {
     case 'wireframes': return [
       tabForm(interfaceAnswers(solutionDir).declared ? 'What the user meets' : 'Screens', solutionDir, 'wireframes', '<p class="muted">Grey boxes on purpose: placement, controls and real wording, no look yet. Click through them as you would use them.</p>'),
       tabPlain('Wording', block('Wording of the messages', messageTabs(solutionDir, names).html)),
-      ...(file('design/wireframes/additions.md').trim() ? [tabDoc('Additions', file('design/wireframes/additions.md'))] : []),
     ];
     case 'visual-system': return interfaceAnswers(solutionDir).phases['visual-system'].applies ? [
       tabForm(interfaceAnswers(solutionDir).declared ? 'How it presents itself' : 'Components', solutionDir, 'visual-system', '<p class="muted">Every colour, type size and component, each in every state the interface uses it in.</p>'),
       ...doc('Where each is used', 'design/visual/visual.md'),
-      tabCards('Component by component', cardsFromDoc(file('design/visual/system/components.md'))),
+      tabPlain('Components and how they are chosen', block('Components', componentsHtml(solutionDir))),
+      tabPlain('Steps', block('Steps', stepsHtml(ctx.state, stageId))),
       tabPlain('What makes it recognisable', block('What makes it recognisable', brandHtml(solutionDir, 'look'))),
     ] : [tabForm('How it presents itself', solutionDir, 'visual-system')];
     case 'prototype': return [
       tabForm(interfaceAnswers(solutionDir).declared ? 'Something to try' : 'Prototype', solutionDir, 'prototype', '<p class="muted">The real look, clickable from start to done for every task, exceptions included. Nothing is saved: state changes are simulated in the page.</p>'),
       ...doc('Test with real users', 'design/usability-test.md'),
-      ...(file('design/prototype/additions.md').trim() ? [tabDoc('Additions', file('design/prototype/additions.md'))] : []),
     ];
     case 'architecture': return [
       tabPlain('Technology in plain words', block('Technology', facts([['Stack', esc(plan.stack)], ['Set up with', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run with', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Tested with', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Release guide', esc(plan.deploy_guide)], ['Code in', esc(list(plan.code_paths).join(', '))], ['Tests in', esc(list(plan.test_paths).join(', '))]]))),
@@ -658,7 +679,7 @@ function checksTab(ctx) {
         ? 'The safety-net tests were run on the untouched product, and the workshop ran the test command itself as well. Before and after this step, every file of the product was compared with its fingerprint from before the import.'
         : 'This step describes the product as it stands. The auditors checked the description against the code and the screens. Before and after it, every file of the product was compared with its fingerprint from before the import: nothing was changed.')
     : stageId === 'build'
-    ? 'From this phase on, edge cases are tested for real: every rule, state change and exception the system must enforce names the test that proves it, and those tests are run.'
+    ? 'From this phase on, edge cases are tested for real: the workshop runs the tests itself in a clean copy and reads the result of each one. A rule, state change or exception counts as proven only when a test named with its id ran and passed.'
     : before
       ? 'In this phase the edge cases were checked on paper: the auditors read every rule and exception and walked every path by hand. Nothing has been run yet, because there is no product yet. From phase 8 on, each one is proven by a test that runs.'
       : 'The product behind this plan was tested by running it in phase 8. The plan itself was checked on paper, and the release guide was followed in a clean copy.';
@@ -685,7 +706,12 @@ function checksTab(ctx) {
   const sprintNote = stageId === 'build' ? `<p>Each sprint was checked by the ${SPRINT_CHECKERS.map(roleTitle).join(' and the ')} before the next one started (see the Sprints tab). The auditors below check the whole product once, after the last sprint.</p>` : '';
   const settled = (state.questions || []).filter((q) => q.stage === stageId);
   const questions = settled.length ? block('Questions raised', `<h3>Questions the team raised in this phase</h3>${table(['', 'From', 'Question', 'Outcome'], settled.map((q) => [idTag(q.id), esc(roleTitle(q.from)), esc(q.text), q.status === 'answered' ? `You answered: “${esc(q.words)}”` : q.status === 'settled' ? `Closed without asking you: ${esc(q.reason)}` : '<span class="warn">still open</span>']))}`) : '';
-  return { label: 'How it was checked', html: `<p class="honest">${esc(honest)}</p>${sprintNote}<div class="cards">${cards.map((c) => `<article class="card" data-title="${esc(c.title)}" data-tags="" data-c="Check by ${esc(c.title)}">${c.html}</article>`).join('\n')}</div>${questions}` };
+  // What the workshop checked itself, and what the maker left out on purpose.
+  const own = readData(path.join(solutionDir, `reports/${stageId}/checks-r${st.round}.json`)) || (stageId === 'build' ? readData(path.join(solutionDir, 'reports/build/read.json')) : null);
+  const ownNote = own ? `<p>The workshop itself read ${stageId === 'build' ? 'the product' : 'this phase'} against the design system: every look value is a value of the design system, each mark shows as the component the choosing rules give, and each message shows the wording of the catalogue. ${own.running || own.of ? `It opened ${esc((own.running || own).of)} place-and-state pairs to read what is really shown.` : ''}</p>` : '';
+  const left = list(st.gaps_left);
+  const gaps = left.length ? block('Left out on purpose', `<h3>Left out of this phase on purpose</h3><p>The maker left these out and says why. The auditors judged each reason. Do you agree?</p>${table(['', 'What it is', 'Why it was left out'], left.map((g) => [idTag(g.id), esc(specNames(readData(path.join(solutionDir, 'spec.json')) || {}).get(g.id) || ''), esc(g.why)]))}`) : '';
+  return { label: 'How it was checked', html: `<p class="honest">${esc(honest)}</p>${ownNote}${gaps}${sprintNote}<div class="cards">${cards.map((c) => `<article class="card" data-title="${esc(c.title)}" data-tags="" data-c="Check by ${esc(c.title)}">${c.html}</article>`).join('\n')}</div>${questions}` };
 }
 
 // ---------- the page ----------

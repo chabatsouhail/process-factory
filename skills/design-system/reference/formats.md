@@ -4,12 +4,12 @@ Paths under `workshop/` unless stated. The names of files and keys are fixed, be
 
 ## The design system, in two parts
 
-Every solution has its own copy of the system, in two folders. The stage that owns a part fills it at `begin` with that part of the latest published version, or with an empty template (version 0) when nothing is published yet. The files are the same in a solution's copy and in a published version (`design-system/versions/v<N>/rules/` and `design-system/versions/v<N>/look/`). Only the Head of Design edits a copy, during the stage that owns it, and nobody edits a published version. The two parts and their files [complete]:
+Every solution has its own copy of the system, in two folders. The stage that owns a part fills it at `begin` with that part of the latest published version, or with an empty template when nothing is published yet. The files are the same in a solution's copy and in a published version (`design-system/versions/v<N>/rules/` and `design-system/versions/v<N>/look/`). Only the Head of Design edits a copy, during the stage that owns it, and nobody edits a published version. The two parts and their files [complete]:
 
 | Part | Solution's copy | Stage | Files |
 | --- | --- | --- | --- |
-| Rules | `<slug>/design/direction/system/` | design-direction | `system.json`, `patterns.md`, `content-guide.md` |
-| Look | `<slug>/design/visual/system/` | visual-system | `look.json`, `tokens.json`, `components.md`, `preview/index.html`, `assets/` |
+| Rules | `<slug>/design/direction/system/` | design-direction | `system.json`, `principles.md`, `patterns.json`, `content-guide.md` |
+| Look | `<slug>/design/visual/system/` | visual-system | `look.json`, `foundations.json`, `tokens.json`, `components.json`, `choosing.json`, `assets/`, and `preview/index.html`, which the orchestrator writes |
 
 ### `system.json` (rules)
 
@@ -45,46 +45,110 @@ Every solution has its own copy of the system, in two folders. The stage that ow
 
 What the fields mean [complete]:
 
-- `version` is a whole number: the version of the shared system in which this part last changed. When the copy differs from the published version it started from, set it to the latest published number plus one and add a changelog line with that number, the solution and a summary. The orchestrator refuses any other number. One line of numbers covers both parts, so the first look of a workspace is normally version 2.
+- `version` and `changelog` are the orchestrator's. At the hand-in it compares the copy with the latest published version; a copy that differs becomes the next version, and its changelog line says what the comparison found. Do not set either. One line of numbers covers both parts, so the first look of a workspace is normally version 2.
 - Every brand fact has a `value` and a `source`. In `system.json` the two keys are fixed: `name` and `tone`. In `look.json` the keys are the product's own, one or more: each names one thing that makes the product recognisable, found by the three questions of the method. The empty template carries `logo`, `colours` and `typefaces`, because most products with screens have those three; rename, remove or add to them so that the keys say what this product has. The source is `profile.md`, a notes file given from the workshop folder (`<slug>/notes/<file>`), or `assumption`. An assumption carries `confirmed_words`: the user's own reply, exactly. A value may be "none" when the user said so.
 - A file the user handed over lives in `assets/` inside the look, and the fact's value is its path from there.
 
-### `tokens.json` (look)
+### `principles.md` (rules, step 1)
 
-Groups of named values, as deep as the look needs. The form is fixed: a group is an object, a value is a string or a number at the end of a path. The groups and names are this look's own. Which values does the look of this product set, so that everything in the interface takes them from one place? One group per kind of value. The example is the form for a product with screens in two themes; a product that prints, speaks or writes to a terminal has other groups (the width of a line, the pace of speech, the marks that set an error apart).
+One `## ` section per principle. The heading names it; the text says which of two good things wins when they pull apart, when, and at what cost.
+
+### `patterns.json` (rules, step 2)
 
 ```json
 {
-  "color": {
-    "<what it is for>": { "light": "<value>", "dark": "<value>" }
-  },
-  "type":  { "<what it is for>": { "size": "<value>", "line": "<value>", "weight": 400 } },
-  "space": { "1": "<value>", "2": "<value>" },
-  "touch": { "<a way the product is used>": "<the smallest size of what is touched>" }
+  "patterns": [
+    { "id": "<short-name>", "when": "<the situation a person meets more than once>",
+      "starts": "<what starts it>", "sees": "<what the person sees at once>", "long": "<what happens if it takes long>",
+      "fails": "<what happens if it fails>", "back": "<how the person goes back>" }
+  ],
+  "choose": [
+    { "ask": "Can the step never be taken back?", "if": { "undo": false }, "pattern": "<id>" },
+    { "ask": "Otherwise", "pattern": "<id>" }
+  ]
 }
 ```
 
-Names say what a token is for, not what it looks like. Each value the direction's rules ask for an actor (a contrast, a size) is met by a token, and the token says which.
+`choose` is asked in order for every action; the first question that holds decides, and the last has no `if`. A condition tests what code can read: `undo` (true or false, from the spec), `weight`, `meaning`, `pattern`.
 
-The orchestrator generates the tokens file of the prototype and of the code from this file. Every value becomes a CSS custom property named by its path: `color.brand.light` becomes `--color-brand-light`, `space.4` becomes `--space-4`, `type.body.size` becomes `--type-body-size`. Solution-only tokens (`design/visual/tokens.json`, then `design/prototype/tokens.json`) are laid over it in the same format.
+### `foundations.json` (look, step 4)
 
-### `components.md` (look)
+```json
+{
+  "foundations": {
+    "colour": { "answer": "<which colours, and what each is for, in words>" },
+    "elevation": { "applies": false, "why": "<why this product has nothing to answer here>" }
+  },
+  "own": [{ "id": "<short-name>", "question": "<a question this product raises>?", "answer": "<the answer>" }]
+}
+```
 
-One `## ` section per row of the inventory, the heading being its name. Each section says [complete]: what it is for; what it is made of; every state the wireframes show it in, and how each state is told apart; when to use it and when not; what it must do for a person who cannot use it the way most do, and how that person operates it; the size of what is operated, for each way the product is used; and the tokens it uses. The states are the ones the wireframes found for this product. Default, focus, pressed, disabled, loading and error are the states a control on a screen most often has; a component here has the states this product shows it in, which may be fewer or others.
+The ten keys are `colour`, `typography`, `spacing`, `sizing`, `layout`, `shape`, `elevation`, `icons`, `motion`, `timing`. Each is answered or left out with its reason.
 
-### `patterns.md` (rules)
+### `tokens.json` (look, step 5)
 
-One `## ` section per interaction pattern: the problem, the pattern, an example, and the kinds of control it needs, named in plain words. A pattern describes behaviour and sets no colour, size or spacing.
+```json
+{
+  "primitive": { "blue": { "700": "#1d4ed8" }, "size": { "2": "8px", "hit": "44px" } },
+  "semantic": {
+    "color": {
+      "action": {
+        "value": "{primitive.blue.700}", "foundation": "colour",
+        "means": "<what it is for>", "use_when": "<when to use it>", "never_when": "<when never>",
+        "goes_with": ["color.on-strong"], "for": ["<a meaning>"]
+      }
+    }
+  },
+  "component": { "<component>": { "<name>": { "value": "{semantic.color.action}" } } }
+}
+```
 
-Which patterns? One for every situation a person meets more than once in the products of this workspace, found from the spec as the method says: where a rule can refuse, where an exception arises, where a step waits, where a step cannot be undone, where a person picks from many or from none, where the work can be interrupted. There is no minimum set. Situations that products have often had `[starting points]`:
+A primitive is a raw value. A semantic token points at one primitive and says what the value is for. A component token points at one semantic token. `goes_with` lists the semantic tokens it is used together with (empty when it stands alone); code computes the contrast of each pair of colours. `for` names the meanings it shows: each meaning has exactly one.
 
-- A collection of items, some of which need action now.
-- A step that cannot be undone.
-- A refused action and its message.
-- Nothing to show yet, waiting, something went wrong.
-- No connection, and catching up afterwards.
-- Choosing one among many.
-- Entering a value that is easy to get wrong.
+The orchestrator generates the tokens file of the prototype and of the code. Every semantic and component token becomes a custom property named by its path without the tier: `semantic.color.action` becomes `--color-action`, `semantic.space.inside` becomes `--space-inside`. A primitive is generated as `--primitive-<path>`, only so that the semantic tokens can point at it: the source check refuses any other use of one.
+
+### `components.json` (look, steps 3 and 6)
+
+Step 3 writes the list (`id`, `purpose`, `serves`, `acts` or `arranges`). Step 6 completes each one:
+
+```json
+{
+  "components": [
+    {
+      "id": "button", "purpose": "<what it is for>", "serves": ["<a meaning the wireframes mark>"], "acts": true,
+      "element": "button", "target": "{semantic.hit}",
+      "variants": [{ "id": "primary", "means": "<what this variant means>", "one_per_place": true }],
+      "states": ["default", "hover"],
+      "parts": [{ "id": "root" }],
+      "values": [
+        { "property": "padding", "token": "{semantic.space.inside}" },
+        { "property": "background-color", "token": "{semantic.color.action}", "variant": "primary" },
+        { "property": "background-color", "token": "{semantic.color.action-near}", "variant": "primary", "state": "hover" }
+      ]
+    }
+  ]
+}
+```
+
+A value without `variant`, `state` or `part` holds for all of them. Every value is a semantic or a component token. A component that only arranges others has `"serves": []` and `"arranges": "<what it arranges>"`. Properties are CSS properties in a browser; `fg`, `bg`, `bold`, `dim`, `italic`, `underline`, `inverse` in a terminal; `voice`, `rate`, `pitch`, `volume`, `emphasis`, `pause` in speech.
+
+The orchestrator generates the component styles of the prototype (`design/prototype/components.css`) and of the code (`interface.components_css` of the build plan) from this file, and the preview page.
+
+### `choosing.json` (look, step 6)
+
+```json
+{
+  "families": [
+    { "kind": "action", "questions": [
+      { "ask": "Can it never be taken back?", "if": { "undo": false }, "then": { "component": "button", "variant": "final" } },
+      { "ask": "Is it the one action that completes the task?", "if": { "weight": "main" }, "then": { "component": "button", "variant": "primary" } },
+      { "ask": "Otherwise", "then": { "component": "button", "variant": "secondary" } }
+    ] }
+  ]
+}
+```
+
+One family per kind of meaning (`action`, `state`, `feedback`). The questions are asked in order and the first that holds decides.
 
 ### `content-guide.md` (rules)
 
@@ -99,7 +163,7 @@ The orchestrator compares versions by these sections: a section with a new headi
 
 ### `preview/index.html` (look)
 
-Every token and component rendered, in plain HTML and CSS, opened by double click. Made when the form of this phase is pages in a browser.
+Written by the orchestrator at step 6, for a product read in a browser: every component in every variant and state, from the definitions. Nobody edits it.
 
 ## The solution direction: `<slug>/design/direction/`
 
@@ -112,27 +176,47 @@ The files [complete]:
 | `interaction.md` | What this product does in each situation a person meets more than once, with the ids where it arises; and per human actor, the rules that follow from their work context, each naming the line it follows from |
 | `content-guide.md` | This solution's words: the glossary terms as the product shows them, the rule for sample values, anything the shared guide leaves open |
 | `messages.json` | The message catalog |
-| `interface.json` | The interface, and the form of phases 4 to 6 (below) |
+| `meanings.json` | What a thing a person meets can mean, and what each person needs (below) |
+| `interface.json` | The interface, the form of phases 4 to 6, and how the product is read when it runs (below) |
 | `system-lock.json` | The pin for the rules |
 
-## The solution's visual design: `<slug>/design/visual/`
+### `meanings.json` (step 2)
 
-`visual.md` is where most products keep the answers to `used` and `recognisable`. The files [complete]:
-
-| File | Holds |
-| --- | --- |
-| `visual.md` | The inventory, then where each brand fact of the look shows, how the look is applied here, and any solution-only additions with the reason they stay out of the shared system |
-| `tokens.json` | Optional. Solution-only tokens, same format as the shared tokens |
-| `system-lock.json` | The pin for the look |
-
-The inventory in `visual.md` is one table:
-
-```markdown
-| Component | Used on | States shown | Styling |
-| --- | --- | --- | --- |
-| <what it is called in the wireframes> | <each place that uses it> (TK-01) | <each state the wireframes show it in> | added to the system in version 2 |
-| <another> | <the place> (TK-04) | <its states> | solution-only |
+```json
+{
+  "meanings": [
+    { "id": "<short-name>", "kind": "action", "means": "<what it is, in the words of the spec>", "from": ["S-03"] }
+  ],
+  "people": [
+    { "actor": "A-01", "contrast": 4.5, "target": 44 },
+    { "actor": "A-02", "contrast": 7, "why_not": { "target": "<why this person hits nothing>" } }
+  ]
+}
 ```
+
+`kind` is `action`, `state` or `feedback`. `from` names the spec ids the meaning comes from; every refusing rule, exception and step that cannot be undone is named by one. `contrast` is the lowest ratio of text to its ground this person can read, `target` the smallest size in px of what they must hit.
+
+## The solution's visual design: `<slug>/design/visual/` [complete]
+
+| File | Holds | Written by |
+| --- | --- | --- |
+| `visual.md` | Where each brand fact of the look shows, and how the look is applied here | Head of Design |
+| `choices.json` | For every mark: the component and variant the choosing rules give, and the question that decided | The orchestrator, at step 6. Nobody edits it |
+| `exceptions.json` | Optional. The two kinds of exception (below) | Head of Design |
+| `system-lock.json` | The pin for the look | The orchestrator |
+
+### `exceptions.json`
+
+```json
+{
+  "exceptions": [
+    { "kind": "data", "attribute": "E-02.colour", "property": "background-color" },
+    { "kind": "embedded", "service": "<the outside service>" }
+  ]
+}
+```
+
+`data`: a value the person supplies, held by that attribute of the spec; the element that shows it carries `data-from="E-02.colour"`. `embedded`: content from someone else; the build plan lists the service under `outside_services`, and the element carries `data-embed="<service>"`. There is no third kind.
 
 ### `messages.json` (the catalog)
 
@@ -178,20 +262,54 @@ What holds for this file [complete]:
 - This file is the one source of every message's words. Wireframes and prototype show them exactly, marked `data-message="MSG-01"`. The orchestrator generates the code's messages file from it. The help for the people who use the product quotes it.
 - A change of wording is a change to the wireframes stage.
 
-## Additions: `design/wireframes/additions.md`, `design/prototype/additions.md`
+## The marks: `<slug>/design/wireframes/marks.json`
 
-Only when a stage needs something the system lacks: an interaction pattern at the wireframes, a component, pattern or token at the prototype. One `## ` section per addition:
+Written by the UX Designer with the wireframes.
 
-```markdown
-## <its name>
-- Kind: <component, pattern or token>
-- For: <the situation it is for, or what it shows>
-- Used on: <each place that uses it> (TK-04)
-- Why nothing in the system serves: <the pattern or component of the system that comes closest, and what it lacks>
-- Names this product's own subject: <yes, and which entity, actor or word; or no, so it is a candidate for the shared system>
+```json
+{
+  "places": [
+    {
+      "id": "PL-01", "name": "<what the person calls the place>", "pattern": "<a pattern of the design direction>",
+      "states": ["default", "refused"],
+      "marks": [
+        { "id": "MK-01", "meaning": "<a meaning>", "weight": "main" },
+        { "id": "MK-02", "meaning": "<a feedback meaning>", "in": ["refused"], "message": "MSG-01" }
+      ]
+    }
+  ]
+}
 ```
 
-Kind is component, pattern or token. A token's value goes in `design/prototype/tokens.json`, in the format of the shared tokens. The Head of Design approves or fails each addition in its audit of the stage. A component the wireframes use needs no addition: the visual design system stage styles it.
+What holds [complete]:
+
+- Every place lists the states it can be in. Each state is opened and read when the prototype and the product are checked.
+- A mark says what a thing means. It names no component: a mark holds `id`, `meaning`, `weight`, `in` and `message`, and one that holds anything else is refused. `weight` (`main`, `support`, `quiet`) is given for an action only, and a place has one `main` action in a state.
+- `in` lists the states the thing shows in; left out, it shows in all. `message` names the catalogue message it shows.
+- Every refusing rule, exception and step that cannot be undone has a mark, in the place where it arises.
+
+## Markers: how code tells things apart [complete]
+
+| Read as | A component | A mark, a message |
+| --- | --- | --- |
+| `browser` | `data-ds="<component>" data-variant="<variant>"` on its root; `data-part="<part>"` on its other parts | `data-mark="MK-01"`, `data-message="MSG-01"` on the same element |
+| `terminal` | Before it: `ESC ] 5113 ; ds=<component>;variant=<variant>;mark=MK-01;message=MSG-01 BEL`. After it: `ESC ] 5113 ; end BEL` | In the same sequence |
+| `speech` | In SSML, before it: `<mark name="ds=<component>;variant=<variant>;mark=MK-01"/>`. After it: `<mark name="end"/>` | In the same mark |
+
+## Openers: how each place is brought into each state
+
+`design/prototype/openers.json` for the prototype (UI Designer); the file named by `interface.open.openers` of the build plan for the product (QA Engineer, inside a test folder).
+
+```json
+{
+  "openers": [
+    { "place": "PL-01", "state": "default", "url": "design/prototype/index.html" },
+    { "place": "PL-01", "state": "refused", "url": "design/prototype/index.html", "steps": [{ "fill": "#days", "value": "99" }, { "click": "[data-mark=MK-01]" }, { "for": "[data-message]" }] }
+  ]
+}
+```
+
+In a browser an opener names a `url` (a file path, or a path under the address the product answers at) and optional `steps`: `click`, `fill` with `value`, and `for`, which waits for something to show. In a terminal or in speech it names `run`: a command that prints that place in that state. A place or a state without an opener fails.
 
 ## interface.json (the interface, and the form of phases 4 to 6)
 
@@ -200,6 +318,7 @@ Kind is component, pattern or token. A token's value goes in `design/prototype/t
 ```json
 {
   "interface": "In plain words: who or what exchanges with the product, where, and how they give it something and get something back. Taken from technology.interface of the spec.",
+  "read_as": "browser",
   "answers": {
     "wireframes":    { "form": "", "why": "", "open": "design/wireframes/<file>" },
     "visual-system": { "form": "", "why": "", "open": "design/visual/<file>" },
@@ -210,6 +329,7 @@ Kind is component, pattern or token. A token's value goes in `design/prototype/t
 
 What the fields mean [complete]:
 
+- `read_as`: how the orchestrator reads the product when it runs: `browser` (pages), `terminal` (text a program prints) or `speech` (SSML sent to a voice). Left out, a product whose wireframes or prototype are HTML pages is read in a browser; any other product must say.
 - `form`: in a few words, the form this phase's answer takes for this product. It is chosen for the product and written in your own words; there is no list to pick from.
 - `why`: why that form lets the people it is for judge the answer. The user reads it.
 - `open`: the file a person opens first, inside that phase's folder. A file ending in `.html` is shown on the review page as pages to click through and is held to everything `stages.md` says about screens; any other file is shown as it is written. Left out, it is the usual page of a product with screens.

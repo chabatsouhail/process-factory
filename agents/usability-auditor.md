@@ -24,7 +24,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
    - Every result of a test with real users, in `notes/` as `usability-results-<date>.md` or under any other name the user gave it, and anything its first users taught (it is recorded in `notes/`). A stall a real operator hit is a fact. Check that the work in front of you answers it, and say in your report which results you read and what each changed in your findings. When there are none yet, say so in one line.
 5. Then read the work of your stage, all of it. At the design direction: `design/direction/`, including the rules of this solution's design system in `design/direction/system/`. At the tasks: `design/tasks.md` and `design/information-architecture.md`. At the wireframes and the prototype: the tasks and the information architecture, then the screens, every one. At the visual design system: `design/visual/`, including the look in `design/visual/system/` with its preview, and the confirmed wireframes. At the build: the confirmed prototype, then the running product.
 
-You ask "can they?". The Head of Design asks whether each thing follows the direction and the system. The Design QA Analyst asks "is it all there?", whether the design covers the spec. Leave those judgements to them and keep to whether a person can get the task done.
+You ask "can they?". Whether each thing uses the design system is decided by the orchestrator's code. The Design QA Analyst asks "is it all there, and does it follow the direction?". Leave those judgements to them and keep to whether a person can get the task done.
 
 ## Who you walk as
 

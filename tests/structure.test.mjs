@@ -12,7 +12,7 @@ import {
   PLUGIN, WORKSHOP, GUARD, FILLER, REPORT, ALL_COVERS, msgId,
   workspace, record, passAndConfirm, confirmSpec, confirmDirection, confirmVisual, writeTexts, nextOf, denied,
   toBuild, writeProof, mustProve, sprintHandIn, sprintCheck, SPRINT_REPORT, BUILDER_REPORT,
-  RISK, NOTHING_ELSE,
+  RISK, NOTHING_ELSE, F, put, passSteps,
 } from './helpers.mjs';
 import { STAGES, ROLES, SPRINT_CHECKERS, roleTitle } from '../scripts/lib.mjs';
 
@@ -81,6 +81,8 @@ const code = (ws, ids, messages = false) => {
   const all = [...ids, ...(messages ? ALL_COVERS.map((_, i) => msgId(i)) : [])].map((id) => `// ${id}`).join('\n') + '\n';
   ws.project('app/main.js', all);
   ws.project('tests/main.test.js', all);
+  // The place the wireframes mark, built from the components of the design system.
+  for (const [rel, content] of Object.entries(F.productFiles())) if (!fs.existsSync(path.join(ws.dir, rel))) ws.project(rel, content);
   ws.must('generate', 'demo');
 };
 
@@ -118,9 +120,9 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   assert.match(ws.run('audit', 'demo', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r1.md').out, /REFUSED/, 'the audit of the whole product waits for the last sprint');
 
   // The QA Engineer proves what this slice covers, and no more is asked of it yet.
-  assert.match(sprintCheck(ws, 'demo', 'tester').out, /proof\.json is missing/);
+  assert.match(sprintCheck(ws, 'demo', 'tester').out, /The QA Engineer's pass cannot be recorded[^]*No test that ran and passed proves/);
   writeProof(ws, 'demo', proveOf(ids.slice(0, half)));
-  assert.match(sprintCheck(ws, 'demo', 'tester').out, /Recorded: tester says pass\. Still to report: Senior Software Engineer/);
+  assert.match(sprintCheck(ws, 'demo', 'tester').out, /Recorded: tester says pass\. The orchestrator ran its tests in a clean copy: they pass, and each id of the slice is proven by a test named with it \(reports\/build\/sprints\/SL-01\/run-r1\.json\)\. Still to report: Senior Software Engineer/);
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /already reported on this round of the sprint/);
 
   // Code changed after the hand-in is not what was checked.
@@ -140,9 +142,8 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   ws.project('app/main.js', `${main}// the fix\n`);
   sprintHandIn(ws, 'demo');
   assert.deepEqual(nextOf(ws, 'demo').waiting, SPRINT_CHECKERS, 'the pass of the first round is not carried');
-  assert.match(sprintCheck(ws, 'demo', 'tester').out, /proof\.json does not prove this hand-in/, 'the tests are run again for the fix');
-  writeProof(ws, 'demo', proveOf(ids.slice(0, half)));
   assert.ok(sprintCheck(ws, 'demo', 'tester').ok);
+  assert.equal(ws.read('demo/reports/build/sprints/SL-01/run-r2.json').ok, true, 'the tests are run again for the fix');
   const passed = sprintCheck(ws, 'demo', 'code-reviewer').out;
 
   // The user gets a note that asks for nothing, and the next sprint starts by itself.
@@ -163,9 +164,10 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   sprintHandIn(ws, 'demo');
   writeProof(ws, 'demo', prove);
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /cannot pass while what its slice covers is not traceable in code and tests/);
-  assert.match(sprintCheck(ws, 'demo', 'code-reviewer', 'fail').out, /Recorded: code-reviewer says fail/);
+  assert.match(sprintCheck(ws, 'demo', 'code-reviewer', 'fail').out, /checks a sprint after the QA Engineer/);
   ws.write('demo/reports/build/sprints/SL-02/tester-r1.md', SPRINT_REPORT('SL-02', 'tester', 1, 'fail'));
-  assert.match(ws.must('sprint', 'demo', 'check', '--agent', 'tester', '--report', 'reports/build/sprints/SL-02/tester-r1.md'), /failed its check/);
+  assert.match(ws.must('sprint', 'demo', 'check', '--agent', 'tester', '--report', 'reports/build/sprints/SL-02/tester-r1.md'), /Recorded: tester says fail/);
+  assert.match(sprintCheck(ws, 'demo', 'code-reviewer', 'fail').out, /failed its check/);
   code(ws, ids, true);
   sprintHandIn(ws, 'demo');
   writeProof(ws, 'demo', prove);
@@ -180,7 +182,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
   ws.must('submit', 'demo', 'build');
   next = nextOf(ws, 'demo');
-  assert.deepEqual(next.waiting, ['tester', 'code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian']);
+  assert.deepEqual(next.waiting, ['tester', 'code-reviewer', 'usability-auditor', 'design-auditor', 'domain-guardian']);
   writeProof(ws, 'demo', prove);
   ws.must('prove', 'demo');
   for (const a of next.waiting) record(ws, 'demo', 'build', a);
@@ -211,10 +213,10 @@ test('a sprint that finds a fault in an earlier phase sends the work back there'
   const ids = toBuild(ws, 'demo', twoSlices);
   code(ws, ids);
   sprintHandIn(ws, 'demo');
-  ws.write('demo/reports/build/sprints/SL-01/code-reviewer-r1.md', `# Build sprint SL-01 audit by code-reviewer, round 1\n\nVerdict: upstream (target: architecture)\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The data model cannot hold what the slice needs\n${FILLER}\n\n${NOTHING_ELSE}`);
-  ws.must('sprint', 'demo', 'check', '--agent', 'code-reviewer', '--report', 'reports/build/sprints/SL-01/code-reviewer-r1.md');
+  ws.write('demo/reports/build/sprints/SL-01/code-reviewer-r1.md', `# Build sprint SL-01 audit by code-reviewer, round 1\n\nVerdict: upstream (target: architecture)\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The data model cannot hold what the slice needs\n${FILLER}\n\n## The QA Engineer's tests\n\nEach test was read against the rule it names. The orchestrator's own run of them passed.\n\n${NOTHING_ELSE}`);
   writeProof(ws, 'demo', mustProve(ws, 'demo'));
-  assert.match(sprintCheck(ws, 'demo', 'tester').out, /Upstream change needed\. Stage "architecture" is reopened/);
+  assert.ok(sprintCheck(ws, 'demo', 'tester').ok);
+  assert.match(ws.must('sprint', 'demo', 'check', '--agent', 'code-reviewer', '--report', 'reports/build/sprints/SL-01/code-reviewer-r1.md'), /Upstream change needed\. Stage "architecture" is reopened/);
   const next = nextOf(ws, 'demo');
   assert.equal(next.stage, 'architecture');
   assert.match(ws.run('sprint', 'demo', 'submit').out, /REFUSED/);
@@ -255,9 +257,8 @@ test('every phase gets a review page made from its files, and nobody edits it', 
   ws.write('demo/design/tasks.md', `# Tasks\n\nWhat each role gets done.\n\n## TK-01 Open a case (${human.id})\n\n1. Fill in the form.\n2. Send it.\n\nWhen ${ex.id} happens, the form says why.\n\n## TK-02 Close a case\n\n- Check the record.\n`);
   ws.write('demo/design/information-architecture.md', '# App map\n\n## Sections\n\n| Section | Holds |\n| --- | --- |\n| Cases | every case |\n');
   ws.must('submit', 'demo', 'tasks');
-  assert.deepEqual(nextOf(ws, 'demo').waiting, ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian']);
+  assert.deepEqual(nextOf(ws, 'demo').waiting, ['design-auditor', 'usability-auditor', 'domain-guardian']);
   record(ws, 'demo', 'tasks', 'design-auditor');
-  record(ws, 'demo', 'tasks', 'design-lead');
   record(ws, 'demo', 'tasks', 'domain-guardian');
   record(ws, 'demo', 'tasks', 'usability-auditor', 'fail');
   assert.ok(!fs.existsSync(path.join(ws.root, 'demo/review/tasks/index.html')), 'no page while the audits have not passed');

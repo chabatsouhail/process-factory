@@ -80,12 +80,17 @@ function keepWords(root, n, at, words) {
 
 function onPrompt(input) {
   const arrived = new Date().toISOString();
-  const written = theUsersMessages(typeof input.prompt === 'string' ? input.prompt : '', arrived).filter((m) => m.text.trim() && !NOT_THE_USER.test(m.text));
-  if (!written.length) return;
+  const found = theUsersMessages(typeof input.prompt === 'string' ? input.prompt : '', arrived).filter((m) => m.text.trim() && !NOT_THE_USER.test(m.text));
+  if (!found.length) return;
   const key = ensureKey();
   for (const root of rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
     try {
       const kept = readMessages(root) || [];
+      // A message of theirs that is passed on again, with the moment they
+      // wrote it, is the one already on record: it is not new words, and it
+      // does not mean they are back.
+      const written = found.filter((m) => m.at === arrived || !kept.some((k) => k.at === m.at && k.text === m.text.slice(0, MESSAGE_MAX_CHARS)));
+      if (!written.length) continue;
       const file = path.join(root, TURN_FILE);
       let n = 0;
       try { n = parseInt(fs.readFileSync(file, 'utf8'), 10) || 0; } catch { /* first message */ }
@@ -260,8 +265,8 @@ function onEdit(input) {
       deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/workshop.mjs review <slug> <stage>');
       return;
     }
-    if ((segments[1] === IMPORT_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json' || (segments[1] === 'reports' && /^brief-r\d+\.md$/.test(base))) {
-      deny('This file is the orchestrator\'s own record of what it compared, checked or ran. Nobody edits it. It is written again by the command that made it (import, submit, sprint submit, prove).');
+    if ((segments[1] === IMPORT_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || ['reports/build/run-proof.json', 'reports/build/read.json', 'design/visual/choices.json', 'design/visual/system/preview/index.html'].includes(segments.slice(1).join('/')) || (segments[1] === 'reports' && /^(brief|checks|run)-r\d+\.(md|json)$/.test(base))) {
+      deny('This file is the orchestrator\'s own record of what it computed, compared, checked or ran. Nobody edits it. It is written again by the command that made it (import, step submit, submit, sprint submit, sprint check, prove).');
       return;
     }
     if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {

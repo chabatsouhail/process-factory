@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, SCREENS, RELEASE, ALL_COVERS, msgId, record, handIn, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
-  RISK, NOTHING_ELSE,
+  RISK, NOTHING_ELSE, F, put, passSteps,
 } from './helpers.mjs';
 
 const EXTENSIONS = [
@@ -32,7 +32,7 @@ function gitInit(dir) {
   git(dir, 'config', 'commit.gpgsign', 'false');
 }
 
-const TEST_FILE = (ids) => `const test = require('node:test');\n${ids.map((id) => `test('${id} holds', () => {});`).join('\n')}\n`;
+const TEST_FILE = (ids) => F.specTests(ids);
 const COVERS = [...ALL_COVERS, ['R-21'], ['R-22'], ['R-23']];
 
 // The files of the product: shared code, one folder per extension, tests that run.
@@ -48,7 +48,7 @@ function writeProduct(ws, slug, coreIds) {
     ws.project(`tests/extensions/${FOLDER[x.id]}/spec-tests/spec.test.js`, TEST_FILE([EXT_RULE[x.id]]));
     ws.project(`tests/extensions/${FOLDER[x.id]}/data.test.js`, `const test = require('node:test');\ntest('${x.id} keeps its data when it is switched off and on again', () => {});\n`);
   }
-  ws.must('generate', slug);
+  for (const [rel, content] of Object.entries(F.productFiles())) ws.project(rel, content);
 }
 
 function writeRunningProof(ws, slug) {
@@ -56,8 +56,6 @@ function writeRunningProof(ws, slug) {
   const owner = (id) => Object.keys(EXT_RULE).find((x) => EXT_RULE[x] === id);
   const core = ids.filter((id) => !owner(id));
   ws.project('tests/spec-tests/spec.test.js', TEST_FILE(core));
-  const where = (id) => (owner(id) ? `tests/extensions/${FOLDER[owner(id)]}/spec-tests/spec.test.js` : 'tests/spec-tests/spec.test.js');
-  ws.write(`${slug}/reports/build/proof.json`, { hand_in: handIn(ws, slug), command: 'node --test', passed: ids.length, failed: 0, proven: ids.map((id) => ({ id, file: where(id), test: `${id} holds` })) });
 }
 
 // A product with three extensions, in a git repository, confirmed up to and
@@ -73,23 +71,24 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   ws.must('submit', slug, 'spec');
   passAndConfirm(ws, slug, 'spec');
   ws.must('begin', slug, 'design-direction');
-  writeRules(ws, slug, 1);
+  writeRules(ws, slug, 1, { refused: Object.values(EXT_RULE) });
   for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
   ws.write(`${slug}/design/direction/interface.json`, SCREENS);
   ws.write(`${slug}/design/direction/messages.json`, { languages: ['en'], messages: COVERS.map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })) });
+  passSteps(ws, slug);
   ws.must('submit', slug, 'design-direction');
   passAndConfirm(ws, slug, 'design-direction');
   confirmTasks(ws, slug);
   ws.must('begin', slug, 'wireframes');
   ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');
   writeTexts(ws, slug, COVERS.length);
+  put(ws, slug, F.marksFiles());
   ws.must('submit', slug, 'wireframes');
   passAndConfirm(ws, slug, 'wireframes');
   confirmVisual(ws, slug, 2);
   ws.must('begin', slug, 'prototype');
-  ws.write(`${slug}/design/prototype/index.html`, '<!doctype html><title>prototype</title>');
+  put(ws, slug, F.prototypeFiles());
   ws.write(`${slug}/design/usability-test.md`, '# Test\n');
-  ws.must('generate', slug);
   ws.must('submit', slug, 'prototype');
   passAndConfirm(ws, slug, 'prototype');
   ws.must('begin', slug, 'architecture');
@@ -101,10 +100,10 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
   ids.push(RISK.id);
   ws.write(`${slug}/architecture/build-plan.json`, {
-    risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md',
-    tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json',
+    risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', test_report: { format: 'tap' }, run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md',
+    tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', interface: F.PLAN_INTERFACE,
     extensions: EXTENSIONS.map((x) => ({ id: x.id, code: `app/extensions/${FOLDER[x.id]}`, tests: `tests/extensions/${FOLDER[x.id]}` })),
-    slices: [{ id: 'SL-01', name: 'core', covers: ids, depends_on: [], done_when: 'done' }, ...EXTENSIONS.map((x, i) => ({ id: `SL-0${i + 2}`, name: x.name, covers: [EXT_RULE[x.id]], depends_on: ['SL-01'], done_when: 'done' }))],
+    slices: [{ id: 'SL-01', name: 'core', covers: ids, places: ['PL-01'], depends_on: [], done_when: 'done' }, ...EXTENSIONS.map((x, i) => ({ id: `SL-0${i + 2}`, name: x.name, covers: [EXT_RULE[x.id]], depends_on: ['SL-01'], done_when: 'done' }))],
     not_in_code: [], release: RELEASE,
   });
   ws.must('submit', slug, 'architecture');
@@ -117,9 +116,7 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
     for (const agent of ['tester', 'code-reviewer']) { const r = sprintCheck(ws, slug, agent); assert.ok(r.ok, `sprint check by ${agent} failed:\n${r.out}`); }
   }
   ws.must('submit', slug, 'build');
-  writeRunningProof(ws, slug);
   if (until === 'submitted') return ids;
-  ws.must('prove', slug);
   for (const a of nextOf(ws, slug).waiting) record(ws, slug, 'build', a);
   ws.say('Yes, confirmed.');
   ws.must('confirm', slug, 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
@@ -150,7 +147,7 @@ function settle(ws, slug = 'demo') {
       }
     }
     ws.must('submit', slug, next.stage);
-    if (next.stage === 'build') { writeRunningProof(ws, slug); ws.must('prove', slug); }
+
     said.push(passAndConfirm(ws, slug, next.stage));
   }
   return said.join('\n');

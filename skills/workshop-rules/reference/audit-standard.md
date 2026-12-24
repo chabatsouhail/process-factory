@@ -26,7 +26,7 @@ The three severities and their meanings are fixed. The examples in the third col
 | Major | Works but fails the user or the next stage in a way that will cost later. | A frequent task buried three levels deep. An error message that does not say what to do. A slice with no test for its exception. A decision that contradicts the profile without a reason. |
 | Minor | Should be better, harms nothing if it ships. | Inconsistent label. A missing caption. A redundant field. |
 
-Design findings follow the same scale. A brand fact nobody stated, or a refusal with no message, is blocking. A screen built outside the design system (a colour, component or pattern that is neither in the system nor declared in the stage's additions list, or a message worded on the screen and not in the wording file), or an operator guide that names a button the build does not have, is major.
+Design findings follow the same scale. A brand fact nobody stated, or a refusal with no message, is blocking. Whether a screen is built from the design system is not an auditor's finding: the orchestrator reads that itself at every hand-in and refuses the hand-in. What is left to judge is what code cannot: a meaning marked wrongly, a choosing rule that sends the user the wrong way, wording that is in the catalog but does not help. Those are major, as is an operator guide that names a button the build does not have.
 
 ## Verdict [complete]
 

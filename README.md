@@ -4,7 +4,7 @@ A workshop that takes a software solution from idea to finished project, built o
 
 A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: nine skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.17.0.
+It is a Claude Code plugin: nine skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.18.0.
 
 ## How it works
 
@@ -32,13 +32,13 @@ Every phase runs the same cycle: **work, submit, audit, your review and confirma
 | --- | --- | --- | --- | --- |
 | 1 | Discovery and Requirements | 1 Process research, 2 User research | Business Analyst | Lead Business Analyst, Domain Expert |
 | 2 | UX and Content Guidelines | The interaction and content rules for steps 3 to 8 | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
-| 3 | Task Analysis and Information Architecture | 3 Task analysis, 4 Information architecture | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
-| 4 | Wireframing | 5 Wireframes | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 3 | Task Analysis and Information Architecture | 3 Task analysis, 4 Information architecture | UX Designer | Design QA Analyst, UX Researcher, Domain Expert |
+| 4 | Wireframing | 5 Wireframes | UX Designer | Design QA Analyst, UX Researcher, Domain Expert |
 | 5 | Visual Design | The look for steps 6 to 8, for the components the wireframes use | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
-| 6 | UI Design and Prototyping | 6 User interface, 7 Prototype, 8 Usability test | UI Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
+| 6 | UI Design and Prototyping | 6 User interface, 7 Prototype, 8 Usability test | UI Designer | Design QA Analyst, UX Researcher, Domain Expert |
 | 7 | Solution Architecture | 9 Technical architecture | Solution Architect | Principal Architect, Domain Expert |
-| 8 | Development and Testing, in sprints | 10 Building | Software Engineer | Each sprint: QA Engineer, Senior Software Engineer. The whole product: those two, UX Researcher, Head of Design, Domain Expert |
-| 9 | Rollout and Adoption | 11 First limited release, 12 Close watch, 13 Release to everyone | Launch Manager | Release Manager, Head of Design, Domain Expert |
+| 8 | Development and Testing, in sprints | 10 Building | Software Engineer | Each sprint: QA Engineer, Senior Software Engineer. The whole product: those two, UX Researcher, Design QA Analyst, Domain Expert |
+| 9 | Rollout and Adoption | 11 First limited release, 12 Close watch, 13 Release to everyone | Launch Manager | Release Manager, Design QA Analyst, Domain Expert |
 
 You are the Product Owner, and the conversation you talk to is the Product Manager. Inside the plugin each phase and each role keeps a short id that files and commands use (`spec`, `design-direction`, `tasks`, `wireframes`, `visual-system`, `prototype`, `architecture`, `build`, `rollout`; the agents are listed further down). You never need them.
 
@@ -46,7 +46,10 @@ Thirteen things are enforced by a script and hooks, not left to the model's good
 
 - **Phase order.** Only the first phase that is not yet confirmed can be worked on. Files of later phases cannot be written, and files of confirmed phases are locked.
 - **Strong audit gates.** A phase passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the Product Manager says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the Domain Expert and the QA Engineer every time; an auditor who passed is not dispatched again in that rework.
-- **The build runs in sprints.** The build cannot be handed to its auditors until every slice of the build plan has been built and passed by both of its checkers, in order. A sprint passes only with the QA Engineer's proof: a file that names, for every rule, state change and exception the slice covers, the test that proves it, from a run made after the slice was handed in.
+- **The build runs in sprints.** The build cannot be handed to its auditors until every slice of the build plan has been built and passed by both of its checkers, in order. A sprint passes only on the orchestrator's own run of the tests: when the QA Engineer's pass is recorded, the orchestrator runs them in a clean copy and reads the result of every single test. A rule, state change or exception counts as proven only by a passing test that is named with its id and stands in the QA Engineer's own test folder. Nobody reports a run. The Senior Software Engineer checks after the QA Engineer, and reviews the tests as well as the code.
+- **What code can decide, code decides.** At every hand-in from the wireframes on, the orchestrator reads the work against the design system itself: the source, the choice made for each marked meaning, and from the prototype on what the running product really shows. It writes the generated files and numbers the design system's versions itself. A phase is refused while a spec id it must cover is missing, unless the gap is listed with its reason, which you are shown.
+- **A maker does not judge its own work.** The Head of Design makes the design system and audits nothing. The Software Engineer does not say whether its code follows the design system, and the QA Engineer does not say whether its tests passed: the orchestrator finds out.
+- **Files that no open work may touch are watched.** The files of later phases and every recorded report are compared before each command that moves the work on. A change stops everything until the files are put back (`restore`) or you say they are right as they stand (`accept-files`).
 - **A change reruns what it touches, and a skipped phase is shown to be untouched.** When a confirmed phase is reopened, by you or by an auditor, it runs again in full. After you confirm it, the orchestrator compares it with the copy of what you confirmed before, item by item, and looks at each later phase in order. A phase keeps its confirmation only when its files are byte for byte what you confirmed, none of them names anything that changed, nothing that was added is missing from it, and the orchestrator's own checks on it still pass. It prints that evidence, and you are told. The first phase that fails one of these runs again in full, and what it changes is carried on. A change that cannot be tied to numbered items reaches every later phase. You can have any kept phase run all the same.
 - **An extension cannot break the core.** Every extension lives in folders of its own. The spec check refuses a core that depends on an extension; the orchestrator refuses a build in which shared code names one; and before the QA Engineer's pass counts, the orchestrator runs the tests itself on the whole product, on a copy without any extension, and on a copy with each extension alone.
 - **An import changes nothing of the product.** The orchestrator lists every file with its fingerprint before the first step and compares before and after every step. The hooks refuse edits to the product from the first minute.
@@ -82,9 +85,9 @@ To **comment**, press Comment beside anything on the page, then "Copy my comment
 Phases 1 to 7 and 9 are each one piece of work. The build is different: a fault in the first part of the code is built upon by everything after it, so it is checked as it grows.
 
 - The build plan of phase 7 cuts the product into slices, each something a person can do from start to end. Each slice is one sprint.
-- In a sprint the Software Engineer builds one slice. The QA Engineer writes tests for it from the spec, not from the code, and runs them together with the tests of every earlier sprint. The Senior Software Engineer reviews the code. A fail is fixed before the next slice is started, and both check the fix.
+- In a sprint the Software Engineer builds one slice. The QA Engineer writes tests for it from the spec, not from the code, each named with the rule, state change or exception it proves. The orchestrator then runs them itself, with the tests of every earlier sprint, in a clean copy. After that the Senior Software Engineer reviews the code and those tests. A fail is fixed before the next slice is started, and both check the fix.
 - After each sprint you get a short note: what works now and how to try it. It asks nothing of you, and the next sprint starts by itself. If you do answer with a comment, it is taken up.
-- After the last sprint, all five auditors of the phase check the whole product once: the QA Engineer proves the setup from a clean copy, the UX Researcher starts the product and uses it as each role would, the Head of Design holds the screens against the prototype. Then you confirm, once.
+- After the last sprint, all five auditors of the phase check the whole product once: the QA Engineer proves the setup from a clean copy, the UX Researcher starts the product and uses it as each role would, the Design QA Analyst holds the screens against the prototype. Then you confirm, once.
 
 ### Nothing is lost: how the work is saved
 
@@ -163,9 +166,13 @@ The product goal and the domain knowledge make or break a solution, so the works
 
 Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is what makes the product recognisable (for most products with screens a logo, colours and typefaces), the design tokens, the styled components, and a preview that shows them. The **Head of Design** owns both, separately from the UX Designer who draws the screens and the UI Designer who builds the prototype. The system is kept as published versions in `workshop/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
 
-- In the **design direction** stage, right after the spec, the Head of Design sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. No colour or component is decided here. In the first solution of a workspace this stage publishes version 1 of the design system: its rules.
-- In the **visual design system** stage, after the wireframes and before the prototype, the Head of Design makes the look. By then it is known which components the screens really use (tables, forms, status badges), so it styles those and nothing else. In the first solution of a workspace this stage publishes version 2: the same rules, plus the look.
-- The UX Designer draws the tasks and the wireframes inside those rules, and the UI Designer applies the look to them in the prototype. The Head of Design audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the Head of Design approves it there.
+The system is written for agents. No agent is handed a list of tokens or components to pick from: it says what a thing means, and code gives it the one component and variant that the system's choosing rules hold for that meaning.
+
+- The system has **six layers, built in six steps**: principles, then interaction and content (in the **design direction** stage, right after the spec), then the component list, foundations, tokens in three tiers, and components with their choosing rules (in the **visual design system** stage, after the wireframes, when it is known what the interface really uses). In the first solution of a workspace the first stage publishes version 1, the rules, and the second publishes version 2, the rules plus the look.
+- **Each step is checked three times before the next begins**: by the orchestrator's own checks, by the Design QA Analyst, and by the Product Manager, who confirms it with a written reason or sends it back. You read those reasons when you confirm the phase. You are not asked at each step.
+- The UX Designer **marks what each thing in the wireframes means** (`marks.json`). Code resolves every mark to a component and a variant (`choices.json`), and writes the token and component style files. The UI Designer and the Software Engineer build from those choices.
+- **Three checks run at every hand-in**, all by code: the source holds no value, component or variant outside the system; every choice is the one the rules give; and what the running product shows, opened in a browser, a terminal or as speech, is what was chosen.
+- There are no additions on the side. What the system lacks is added through the step that owns it. Two kinds of exception exist, each written down with its reason and shown to you.
 - The Head of Design changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
 - **Brand facts are yours**, like domain facts: the name, the tone, and whatever you already show the world under that name. You are asked when the work needs them: the name and the tone before the design direction, what makes it recognisable before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
 - A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: take it or keep the older version, which the solution still holds in full. Taking a new **look** (tokens, components, brand facts) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
@@ -274,26 +281,29 @@ skills/
   status/                      plain status report
   import/                      importing a product that was built without the workshop
   process-spec/                how to write the process spec: method, format, two worked examples (a to-do list for one person, leave requests in a company)
-  design-system/               the shared design system and the design direction: method and file formats
+  design-system/               the shared design system: its six layers, a guide for each of the six steps, the marks, and the file formats
   workshop-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
 agents/                        the file name is the agent's id; its title is what you see
   spec-writer                  Business Analyst: turns your notes into the spec; never invents a fact
-  design-lead                  Head of Design: owns the design system; makes the UX and content guidelines and the visual design; audits screens, code and guides
-  solution-designer            UX Designer: tasks and information architecture, wireframes, the wording of every message
-  ui-designer                  UI Designer: applies the look to the wireframes; the clickable prototype and the usability test script
+  design-lead                  Head of Design: builds the design system, one step at a time; audits nothing
+  solution-designer            UX Designer: tasks and information architecture, wireframes, the wording of every message, and what each thing in them means
+  ui-designer                  UI Designer: builds the prototype from the components code chose for each meaning; the usability test script
   architect                    Solution Architect: stack, data model, state machines, operations, the build plan cut into sprints
   builder                      Software Engineer: builds one slice per sprint, with spec ids at every point of enforcement, and leaves it ready to release
   rollout-planner              Launch Manager: release checklist, first limited release, help for the people who use it, close watch, release to everyone
   domain-guardian              Domain Expert: audits every phase: goal served, nothing guessed, nothing ignored
   spec-auditor                 Lead Business Analyst: challenges the model: lifecycles, rules, exceptions, records
-  design-auditor               Design QA Analyst: the design covers the whole spec and nothing beyond it
+  design-auditor               Design QA Analyst: checks every step of the design system; the design covers the whole spec, nothing beyond it, and each meaning is marked rightly
   usability-auditor            UX Researcher: walks every task as each role in their real work context, from your notes and from tests with real users; checks the test script; uses the built product
   architecture-auditor         Principal Architect: the architecture realizes the whole spec and can be built sprint by sprint
-  tester                       QA Engineer: writes tests from the spec, independently of the Software Engineer, runs them at every sprint, proves the setup from a clean copy
-  code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, each rule enforced where no path goes around it, the risks of this product, error handling
+  tester                       QA Engineer: writes tests from the spec, independently of the Software Engineer, each named with what it proves; the orchestrator runs them
+  code-reviewer                Senior Software Engineer: reviews every sprint and the whole product, the QA Engineer's tests included: fidelity, each rule enforced where no path goes around it, the risks of this product, error handling
   release-auditor              Release Manager: the last check of the whole chain: ready to release, ready for the people who use it
 scripts/
   workshop.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, import, traceability
+  design.mjs                   the design system: reads its six layers, checks each step, resolves each mark to a component, writes the generated files
+  checks.mjs                   what code decides at a hand-in: the result of every test, the source against the design system, the running product
+  read-browser.mjs             opens a place in a browser and reads what it really shows
   change.mjs                   compares two versions of a phase's files and names what changed, id by id
   import.mjs                   the orchestrator's own checks during an import: untouched files, the survey, origins
   editions.mjs                 the editions, the product copied as one edition, and exporting it
@@ -323,16 +333,17 @@ workshop/
     import/                    only for an imported product: the survey and the record of its files as they were
     design/direction/          interaction principles, content guide, message catalog, and this solution's own
                                copy of the rules of the design system (system/) with its pin
-    design/visual/             component inventory, visual direction, and this solution's own copy of the look
-                               of the design system (system/) with its pin
+    design/visual/             visual direction, the choices code made for each mark, and this solution's own copy
+                               of the look of the design system (system/) with its pin
     design/                    tasks, information architecture, wireframes, prototype, usability test script
     architecture/              architecture, data model, build plan
     rollout/                   rollout plan, guides for the people who use it, close watch, release to everyone
-    reports/                   every maker and audit report, by phase and round; for the build also by sprint,
-                               with the proof of the tests
+    reports/                   every maker and audit report, by phase and round, and by step of the design system;
+                               for the build also by sprint, with the orchestrator's own run of the tests
     review/                    the review page of each phase, and index.html listing them (written by the orchestrator)
     versions/                  earlier confirmed versions of the spec
-    locks/                     a copy of every confirmed phase, to compare with and restore from (owned by the orchestrator)
+    locks/                     a copy of every confirmed phase, and of every file no open work may touch, to compare
+                               with and restore from (owned by the orchestrator)
     state.json                 where every phase and every sprint stands (owned by the orchestrator)
 ```
 
@@ -349,6 +360,14 @@ The code itself is written in your project, outside `workshop/`, in the folders 
   - Core, setting, extension and edition are defined by who gets what. A second worked example, a to-do list, stands beside the leave requests.
   - A spec written before this version is still read; a new one says what its interface is (`technology.interface`).
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
+- **Version 0.18 rebuilds the design system for agents and has code decide what code can decide.** What you will notice:
+  - **Phases 2 and 5 run in steps**, six in all. Each is checked by the orchestrator, by the Design QA Analyst and confirmed by the Product Manager, whose reasons you read on the review page.
+  - **The Head of Design no longer audits.** The Design QA Analyst audits tasks, wireframes, prototype, build and rollout in its place.
+  - **The orchestrator runs the tests at every sprint**, and at the hand-in of the build, and reads each test's result. The build plan says how the test tool reports (`test_report`), and the QA Engineer's tests stand in a `spec-tests` folder, each named with the id it proves.
+  - **The build plan describes the interface** (`interface`): where its code is, where the components are built, and how the product is opened. The running check needs Chrome or Chromium on the machine.
+  - **A phase with a missing spec id is refused**, unless the gap is listed with its reason. Since the tasks must name every step and exception, a change to a rule now usually runs the tasks phase again.
+  - **Work that keeps coming back** is dispatched with more effort after two rounds and a stronger model after three, by the orchestrator's instruction.
+  - **A product confirmed before this version** keeps its confirmed phases. The new checks apply from the next phase that runs.
 - **Version 0.17 gives the takeover three choices and has the hooks keep them.** What you will notice:
   - `/atelier:takeover` asks you to pick **Custom Instructions** (only when you wrote some), **Full Permissions** or **Restricted Permissions**. "Default Permissions" is gone.
   - Opening accounts or spending money needs your own words naming it, whatever you pick. Git history is never erased in a takeover.
@@ -407,7 +426,7 @@ The Product Manager runs on whatever model your session uses. It coordinates man
 
 When a phase or a sprint keeps failing, the Product Manager raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. A change costs what it touches: the reopened phase, each later phase the orchestrator cannot show untouched, and in the build only the sprints whose slices hold something that changed, plus the audit of the whole product. That thoroughness is the point of the workshop, and it uses a correspondingly large amount of your plan's limits.
+A clean run dispatches a maker and two or three auditors for each of the eight phases outside the build, and for each of the six design system steps the Head of Design and the Design QA Analyst: 40 agent runs. The build takes three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 63 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. A change costs what it touches: the reopened phase, each later phase the orchestrator cannot show untouched, and in the build only the sprints whose slices hold something that changed, plus the audit of the whole product. That thoroughness is the point of the workshop, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
@@ -442,4 +461,7 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - The orchestrator can be run by hand: `node scripts/workshop.mjs` prints its commands, and `node scripts/workshop.mjs status` shows every solution in the current project.
 - `node scripts/workshop.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
 - **A takeover rests on your messages.** It starts only when one of your last messages asks for it, and your next message ends it; both are read from the signed record of what you wrote. Where the hooks do not run it cannot start. In a claude.ai project thread your pick arrives as a message and is checked. In Claude's own question popup your pick is not a message: Restricted Permissions is then recorded as the Product Manager gives it and marked as not checked, and Full Permissions or Custom Instructions start only once you have typed the name of the choice. If a cloud thread's machine is replaced during a takeover, the takeover gives no authority on the new machine until you write again. The hooks refuse the commands, edits and connector tools they can recognise: the usual ways to force a push or rewrite commits, to publish or deploy, to create or buy something on a hosting service, to change a database on a server, and to change a file that git held no copy of when the takeover started. They cannot see inside a script that a command runs, a deployment that a plain push sets off, or a publishing command they were never given; there the Product Manager's instructions are what holds. The list of files git holds no copy of is kept in your home folder, so on a cloud machine that is replaced it is gone, and the page then says that it cannot tell which were changed.
+- **What the design system checks cannot see.** The running product is read in a browser, a terminal or as speech, and nothing else; a browser is opened at one window size (1280 by 800). The reading of the source is as good as code can make it: a value assembled while the product runs is caught only by the running check. A handler attached to a parent and not to the control itself is not recognised as that control's handler. Whether a meaning was marked rightly is judged by the Design QA Analyst, not by code.
+- **What the orchestrator's test run cannot see.** A test proves an id by its name. A test that is named with an id and checks nothing would pass: the Senior Software Engineer's review of the QA Engineer's tests is what stands against that. In an imported product, what was found is proven by the safety net as before.
+- The orchestrator tells the Product Manager which effort and model to dispatch with after work came back. It cannot see whether that was done.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.
