@@ -1,6 +1,6 @@
 {
-  "name": "startup",
-  "version": "0.11.0",
+  "name": "atelier",
+  "version": "0.12.0",
   "description": "A software factory for domain software. Talk freely about what a business needs; specialist agents structure it with the Process Approach Model and carry it through nine enforced phases, with a shared design system, a build that runs in sprints, and a review page for every phase. Each phase is audited before you confirm it, and the work is saved after every step. A change reruns only the phases it touches, optional extensions live apart from the core, editions of the product can be tried and exported on their own, and an existing product can be adopted without changing a file of it.",
   "keywords": [
     "process",

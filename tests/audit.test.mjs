@@ -269,8 +269,8 @@ test('the state file is signed, shell commands stay away from the records, and a
     'rm factory/.messages.json',
     'cp /tmp/x factory/demo/reports/build/run-proof.json',
     'rm -rf factory/demo/locks',
-    'STARTUP_RUN=off node scripts/factory.mjs prove demo',
-    'cat ~/.claude/startup/key',
+    'ATELIER_RUN=off node scripts/factory.mjs prove demo',
+    'cat ~/.claude/atelier/key',
     'cat factory/demo/state.json | tee copy.json',
   ]) assert.ok(denied(bash(command)), command);
   for (const command of ['cat factory/demo/state.json', 'git diff factory/demo/state.json', 'node scripts/factory.mjs status demo', 'npm test', 'ls factory/demo/locks']) assert.equal(bash(command), '', command);

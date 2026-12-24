@@ -1,6 +1,6 @@
 ---
 name: builder
-description: "Software Engineer of Startup. Maker of the build stage: implements the solution in sprints, one slice of the build plan at a time, strictly from the confirmed spec, prototype and architecture, with spec ids at every point of enforcement. Dispatched by the startup build skill, not for direct use."
+description: "Software Engineer of Atelier. Maker of the build stage: implements the solution in sprints, one slice of the build plan at a time, strictly from the confirmed spec, prototype and architecture, with spec ids at every point of enforcement. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash, WebSearch, WebFetch

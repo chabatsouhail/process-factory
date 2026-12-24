@@ -1,10 +1,10 @@
 ---
 name: status
-description: "Show where a startup solution stands, in plain words - which phase it is in (or which step of an adoption), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
+description: "Show where an atelier solution stands, in plain words - which phase it is in (or which step of an adoption), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
-# Startup: status
+# Atelier: status
 
 Report where things stand. Change nothing: this skill runs only the read-only commands.
 
@@ -19,7 +19,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" system
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" branch
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `startup` plugin folder.
+If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `atelier` plugin folder.
 
 Speak in the titles the user knows: the phase by its number and title (phase 3, Task Analysis and Information Architecture), each role by its title (UX Designer, QA Engineer). `status` and `next` print both the titles and the ids.
 
@@ -29,7 +29,7 @@ Then tell the user, in this order and in plain words:
 2. **Where the solution is**: the current phase, its round, and whether a maker is working or auditors are checking. In phase 8, the sprints from `sprint <slug>`: how many of how many are done, which one is being built or checked, and what the last one that passed delivers.
 3. **What is confirmed**, one line per phase, with the date. For a product that was adopted, say which phases still stand "as found". While a product is being adopted, the five steps take the place of the nine phases.
 4. **A change that is running**, from `changes <slug>`: what changed, which phases ran or will run again and why, and which kept their confirmation and on what evidence. Quote the orchestrator's reasons; do not judge for yourself what a change touches.
-5. **The editions**, when there are any besides Base: each with the extensions it includes, how many settings differ from the standard, the release it was last exported at, and whether that export misses what changed since, as `status` lists them. Say it plainly when an edition is written and the user has not agreed to it, or changed since they agreed, or has not been tested since it or the product changed: such an edition cannot be exported, and `/startup:build` settles it.
+5. **The editions**, when there are any besides Base: each with the extensions it includes, how many settings differ from the standard, the release it was last exported at, and whether that export misses what changed since, as `status` lists them. Say it plainly when an edition is written and the user has not agreed to it, or changed since they agreed, or has not been tested since it or the product changed: such an edition cannot be exported, and `/atelier:build` settles it.
    A confirmation marked "not checked against their messages" was recorded while the check of the user's words was switched off: say so.
 6. **What came back**, if a phase or a sprint failed or an upstream phase was reopened: the reason in one or two sentences, taken from the audit reports under `reports/<stage>/` or `reports/build/sprints/<slice>/`.
 7. **Open domain questions and unconfirmed assumptions**, from `questions <slug>` (the register of what agents asked, with what is still open) and from `check`, brand questions from the Head of Design included.
@@ -38,4 +38,4 @@ Then tell the user, in this order and in plain words:
 
 Say honestly how things were checked: before phase 8 on paper, from phase 8 on by tests that run.
 
-Keep it short. Use the user's words for things, not ids. Offer the review pages and the report files by name if they want detail, and say that `/startup:build` carries the work on, and takes any change they want, in their own words; `/startup:run` lets them try an edition, and `/startup:export` delivers one.
+Keep it short. Use the user's words for things, not ids. Offer the review pages and the report files by name if they want detail, and say that `/atelier:build` carries the work on, and takes any change they want, in their own words; `/atelier:run` lets them try an edition, and `/atelier:export` delivers one.

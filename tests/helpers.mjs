@@ -16,7 +16,7 @@ function workspace(under = os.tmpdir()) {
   const dir = fs.mkdtempSync(path.join(under, 'pf-test-'));
   // The key that signs the user's messages lives outside the project.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-'));
-  const env = { ...process.env, STARTUP_HOME: home };
+  const env = { ...process.env, ATELIER_HOME: home };
   // A product's own tests, run by the orchestrator, are not a part of this test run.
   delete env.NODE_TEST_CONTEXT;
   const run = (...args) => {

@@ -61,7 +61,7 @@ function nothingToPush(repo, remote, branches) {
 // instead, so that it is on the server either way, and the line says so.
 // Returns '' when there was nothing to do, else one line that starts with a space.
 export function pushWork(rootDir, repo, { quietWhenCurrent = false } = {}) {
-  if (switchedOff('STARTUP_PUSH')) return '';
+  if (switchedOff('ATELIER_PUSH')) return '';
   const remotes = out(repo.git(['remote'])).split('\n').map((x) => x.trim()).filter(Boolean);
   if (!remotes.length) return quietWhenCurrent ? '' : ' Not pushed: this repository has no remote.';
   const remote = remoteOf(repo);
@@ -104,7 +104,7 @@ export function commitAndPush(rootDir, repo, paths, title, body) {
 // The prompt hook's part: commit one file, now, and push without waiting.
 // Silent, and never in the way of the message it serves.
 export function saveFileNow(rootDir, file, title) {
-  if (switchedOff('STARTUP_COMMIT')) return;
+  if (switchedOff('ATELIER_COMMIT')) return;
   const repo = openRepo(rootDir);
   if (!repo) return;
   const rel = repo.rel(file);
@@ -112,7 +112,7 @@ export function saveFileNow(rootDir, file, title) {
   if (repo.git(['add', '--', rel], undefined, 8000).status !== 0) return;
   if (repo.git(['diff', '--cached', '--quiet', '--', rel]).status === 0) return;
   if (repo.git(['commit', '-q', '-m', title, '--', rel], undefined, 8000).status !== 0) return;
-  if (switchedOff('STARTUP_PUSH')) return;
+  if (switchedOff('ATELIER_PUSH')) return;
   const remote = remoteOf(repo);
   const branch = productBranch(rootDir, repo, { record: false });
   if (!remote || !branch) return;

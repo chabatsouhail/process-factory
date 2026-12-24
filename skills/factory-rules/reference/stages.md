@@ -238,7 +238,7 @@ Maker: the Implementation Manager (`rollout-planner`). Auditors: the Release Man
 
 `rollout/hypercare.md`
 - The intensive support period: who is on the floor and when, how operators report a problem, how fast each kind of problem is answered, the daily review, and exit criteria.
-- A learning log template: each learning in the operator's or the user's own words, with where and when it was seen. The user brings the log to `/startup:build`, where each learning is sorted (core, setting, extension, usability problem or defect) and becomes a change.
+- A learning log template: each learning in the operator's or the user's own words, with where and when it was seen. The user brings the log to `/atelier:build`, where each learning is sorted (core, setting, extension, usability problem or defect) and becomes a change.
 
 `rollout/full-deployment.md`
 - The conditions that the selective deployment must have proven before committing everywhere, the order of the wider rollout, and the support model after it.

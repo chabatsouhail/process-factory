@@ -1,6 +1,6 @@
 ---
 name: spec-writer
-description: "Business Analyst of Startup. Maker of the spec stage: turns the user's raw notes into the process spec, with the product goal, the eight-part process model, the platform, assumptions and open questions. Never invents domain facts. Dispatched by the startup build skill, not for direct use."
+description: "Business Analyst of Atelier. Maker of the spec stage: turns the user's raw notes into the process spec, with the product goal, the eight-part process model, the platform, assumptions and open questions. Never invents domain facts. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Write, Edit, Grep, Glob, Bash

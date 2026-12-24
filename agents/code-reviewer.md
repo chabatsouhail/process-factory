@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "Senior Software Engineer of Startup. Auditor of the build stage: reviews every sprint as it is built, then the whole product, against the confirmed spec and architecture for fidelity, enforcement on the server, security, error handling and maintainability. Dispatched by the startup build skill, not for direct use."
+description: "Senior Software Engineer of Atelier. Auditor of the build stage: reviews every sprint as it is built, then the whole product, against the confirmed spec and architecture for fidelity, enforcement on the server, security, error handling and maintainability. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash, Write

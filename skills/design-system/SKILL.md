@@ -1,6 +1,6 @@
 ---
 name: design-system
-description: "The method and file formats of the startup design system: the shared design system kept as published versions in two parts, the rules (interaction patterns, content guide, name, tone) and the look (logo, colours, typefaces, tokens, components, preview); each solution's own copy of both; the per-solution design direction (interaction principles, content guide, message catalog) and visual design system stage (component inventory, visual direction). Use when making or auditing a design direction or a visual design system, when checking screens, code or operator guides against the system, or when promoting a proven component into the system."
+description: "The method and file formats of the atelier design system: the shared design system kept as published versions in two parts, the rules (interaction patterns, content guide, name, tone) and the look (logo, colours, typefaces, tokens, components, preview); each solution's own copy of both; the per-solution design direction (interaction principles, content guide, message catalog) and visual design system stage (component inventory, visual direction). Use when making or auditing a design direction or a visual design system, when checking screens, code or operator guides against the system, or when promoting a proven component into the system."
 ---
 
 # Design system
@@ -87,4 +87,4 @@ The hooks refuse every edit under `factory/design-system/`. A change made there 
 
 ## Promoting what a solution proved
 
-A component or pattern that proved itself in use can be promoted into the shared system. The user asks for it through `/startup:build`. It is a change to the system, so it goes through the stage that owns the part: reopen the visual design system stage of the solution where a component or token was proven, or its design direction for an interaction pattern, with the promotion as the reason. The Head of Design moves it from the solution's additions into the system copy, raises the version and adds the changelog line. A promotion only adds, so no other solution is interrupted, and each gets it the next time it runs that stage.
+A component or pattern that proved itself in use can be promoted into the shared system. The user asks for it through `/atelier:build`. It is a change to the system, so it goes through the stage that owns the part: reopen the visual design system stage of the solution where a component or token was proven, or its design direction for an interaction pattern, with the promotion as the reason. The Head of Design moves it from the solution's additions into the system copy, raises the version and adds the changelog line. A promotion only adds, so no other solution is interrupted, and each gets it the next time it runs that stage.

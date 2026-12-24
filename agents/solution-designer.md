@@ -1,6 +1,6 @@
 ---
 name: solution-designer
-description: "UX Designer of Startup. Maker of two stages: the task analysis with the information architecture, and the wireframes with the wording of every message. Works from the confirmed spec and inside the confirmed UX and content guidelines. Dispatched by the startup build skill, not for direct use."
+description: "UX Designer of Atelier. Maker of two stages: the task analysis with the information architecture, and the wireframes with the wording of every message. Works from the confirmed spec and inside the confirmed UX and content guidelines. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash

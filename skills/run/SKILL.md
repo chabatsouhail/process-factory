@@ -1,12 +1,12 @@
 ---
 name: run
-description: "Try a startup product: pick the edition to try (Base, or any edition of the product), which is then remembered until it is changed, and get a copy of exactly that edition, tested, with the commands to start it. Also \"run locally\": puts the edition in a folder on the user's computer and keeps it up to date after every change made through the build. For testing only: it changes neither the product nor any edition. Use when the user wants to run, try, start, demo or test the product or one of its editions."
+description: "Try an atelier product: pick the edition to try (Base, or any edition of the product), which is then remembered until it is changed, and get a copy of exactly that edition, tested, with the commands to start it. Also \"run locally\": puts the edition in a folder on the user's computer and keeps it up to date after every change made through the build. For testing only: it changes neither the product nor any edition. Use when the user wants to run, try, start, demo or test the product or one of its editions."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
-# Startup: run
+# Atelier: run
 
-Lets the user try the product as one of its editions. It is for trying only. It changes no code, no edition and no confirmation. A change to the product always goes through `/startup:build`.
+Lets the user try the product as one of its editions. It is for trying only. It changes no code, no edition and no confirmation. A change to the product always goes through `/atelier:build`.
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" run <slug>
@@ -14,7 +14,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" run <slug> --edition <name>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" run <slug> --copy [--to <folder>]
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `startup` plugin folder. Run `sync` first in a new session.
+If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `atelier` plugin folder. Run `sync` first in a new session.
 
 ## What an edition is
 
@@ -24,7 +24,7 @@ An edition is a named list of extensions and setting values: for one client, for
 
 1. Run `run <slug>`. It prints the edition chosen for trying, the editions that exist and the extensions.
 2. **Ask which edition**, unless the user named one in their message or one is already chosen and they did not ask for another. With nothing chosen it is Base. Record the choice: `run <slug> --edition <name>`. It is remembered, also in later sessions, until the user changes it.
-3. Make the copy and test it: `run <slug> --copy`. The orchestrator copies exactly that edition (the folders of the extensions it leaves out are not in the copy, and its settings file holds the edition's values), runs its tests there, and prints the folder and the commands to start it. The copy holds only the product: the code folders, the test folders and the files the build plan names. A file that looks like a secret stops the copy, with its name; that is fixed in the product through `/startup:build`, never by copying it by hand.
+3. Make the copy and test it: `run <slug> --copy`. The orchestrator copies exactly that edition (the folders of the extensions it leaves out are not in the copy, and its settings file holds the edition's values), runs its tests there, and prints the folder and the commands to start it. The copy holds only the product: the code folders, the test folders and the files the build plan names. A file that looks like a secret stops the copy, with its name; that is fixed in the product through `/atelier:build`, never by copying it by hand.
 4. **Tell the user what they are trying, every time**, in the words the orchestrator prints: the edition, anything turned on or off for the trial, whether the tests passed in the copy, where it is and how to start it. Start it for them when the session can, and say how to reach it.
 
 ## Run locally
@@ -39,10 +39,10 @@ The orchestrator writes only into an empty folder or one an earlier run made. If
 
 ## One extension more or less, for a trial
 
-Only when the user asks to try the edition with an extension turned on or off: `run <slug> --on X-01` or `--off X-02`. That holds for trying only and changes no edition. The orchestrator refuses a combination the spec rules out (an extension without one it needs, two that cannot be used together): tell the user why. A trial setup cannot be exported. If the user wants to keep the combination, it is saved as an edition through `/startup:build` first.
+Only when the user asks to try the edition with an extension turned on or off: `run <slug> --on X-01` or `--off X-02`. That holds for trying only and changes no edition. The orchestrator refuses a combination the spec rules out (an extension without one it needs, two that cannot be used together): tell the user why. A trial setup cannot be exported. If the user wants to keep the combination, it is saved as an edition through `/atelier:build` first.
 
 ## Never
 
-- Never edit a copy made for trying, and never fix anything there. What the trial shows goes to `/startup:build` in the user's words.
+- Never edit a copy made for trying, and never fix anything there. What the trial shows goes to `/atelier:build` in the user's words.
 - Never turn an extension on or off unless the user asked for it in this conversation.
 - Never say what is running from memory: say what the orchestrator printed this time.

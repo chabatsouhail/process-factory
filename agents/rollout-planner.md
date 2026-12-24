@@ -1,6 +1,6 @@
 ---
 name: rollout-planner
-description: "Implementation Manager of Startup. Maker of the rollout stage: prepares the go-live checklist, the selective deployment plan, the operator guides, the hypercare plan and the full deployment conditions from the confirmed solution. Dispatched by the startup build skill, not for direct use."
+description: "Implementation Manager of Atelier. Maker of the rollout stage: prepares the go-live checklist, the selective deployment plan, the operator guides, the hypercare plan and the full deployment conditions from the confirmed solution. Dispatched by the atelier build skill, not for direct use."
 model: sonnet
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash
@@ -28,7 +28,7 @@ Produce `rollout/rollout-plan.md`, `rollout/hypercare.md` and `rollout/full-depl
 - Write one operator guide per human actor in `rollout/guides/<actor-name>.md`, with the actor id in its title, from that actor's ranked tasks: a one-page quick reference for the most frequent tasks, a step-by-step for each task (`TK-` id) and its exceptions, and what each refusal message means and what to do (by `MSG-` id, quoting its wording from `design/wireframes/messages.json` exactly), all in the interface language and following the content guide. Name screens, buttons and messages exactly as the build shows them: read the code, do not go from memory of the prototype. Training uses these guides.
 - Name the fallback: how work continues if the pilot must stop, and how data entered meanwhile is kept.
 - Hypercare has names, hours, a way for an operator to report a problem in seconds, response times by kind of problem, a daily review and exit criteria.
-- Set up the learning log so that each learning is kept in the words of the person who had it, with where and when. The user brings it to `/startup:build`, where each learning is sorted and becomes a change.
+- Set up the learning log so that each learning is kept in the words of the person who had it, with where and when. The user brings it to `/atelier:build`, where each learning is sorted and becomes a change.
 
 ## When the product is being adopted
 

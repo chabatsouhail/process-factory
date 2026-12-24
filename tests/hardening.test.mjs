@@ -396,7 +396,7 @@ test('every step is saved to git, marked while it is not confirmed, and only wha
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'wireframes', a);
   ws.say('Yes, confirmed.');
   const before = log().length;
-  const off = spawnSync(process.execPath, [FACTORY, 'confirm', 'demo', 'wireframes', '--by', 'Tester', '--words', 'Yes, confirmed.'], { cwd: ws.dir, encoding: 'utf8', env: { ...ws.env, STARTUP_COMMIT: 'off' } });
+  const off = spawnSync(process.execPath, [FACTORY, 'confirm', 'demo', 'wireframes', '--by', 'Tester', '--words', 'Yes, confirmed.'], { cwd: ws.dir, encoding: 'utf8', env: { ...ws.env, ATELIER_COMMIT: 'off' } });
   assert.equal(off.status, 0, off.stdout + off.stderr);
   assert.doesNotMatch(off.stdout, /ommitted/);
   assert.equal(log().length, before);

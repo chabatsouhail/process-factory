@@ -1,6 +1,6 @@
 ---
 name: spec-auditor
-description: "Lead Business Analyst of Startup. Auditor of the spec stage: challenges the process model for completeness and coherence, in its lifecycles, rules, exceptions, records, actors and platform. Dispatched by the startup build skill, not for direct use."
+description: "Lead Business Analyst of Atelier. Auditor of the spec stage: challenges the process model for completeness and coherence, in its lifecycles, rules, exceptions, records, actors and platform. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Grep, Glob, Write

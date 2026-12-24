@@ -1,6 +1,6 @@
 ---
 name: release-auditor
-description: "Release Manager of Startup. Auditor of the rollout stage and the last agent before the user: checks the whole chain from goal to rollout plan, that every stage is confirmed and consistent, and that the rollout can really be carried out and measured. Dispatched by the startup build skill, not for direct use."
+description: "Release Manager of Atelier. Auditor of the rollout stage and the last agent before the user: checks the whole chain from goal to rollout plan, that every stage is confirmed and consistent, and that the rollout can really be carried out and measured. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Write
@@ -43,7 +43,7 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 
 **Hypercare and full deployment**
 - Names or roles, hours, a reporting path an operator can use in seconds, response times by kind of problem, a daily review, exit criteria.
-- The learning log keeps each learning in the words of the person who had it, with where and when, and says that the user brings it to `/startup:build`.
+- The learning log keeps each learning in the words of the person who had it, with where and when, and says that the user brings it to `/atelier:build`.
 - The conditions for full deployment can be decided from evidence the pilot will produce.
 - The usability test with real operators: either findings are recorded and were dealt with, or the plan schedules it at the latest in the first days of the pilot.
 

@@ -1,4 +1,4 @@
-// Shared helpers for the startup scripts. No dependencies beyond Node itself.
+// Shared helpers for the atelier scripts. No dependencies beyond Node itself.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -835,7 +835,7 @@ export function readMessages(rootDir) {
 // the project (in the user's home folder). A line added to the record by
 // anything else carries no valid signature and is not counted as the user's.
 export function keyDir() {
-  return process.env.STARTUP_HOME || path.join(os.homedir(), '.claude', 'startup');
+  return process.env.ATELIER_HOME || path.join(os.homedir(), '.claude', 'atelier');
 }
 export function readKey() {
   try { return fs.readFileSync(path.join(keyDir(), 'key'), 'utf8').trim() || null; } catch { return null; }
@@ -903,7 +903,7 @@ export function findQuoted(messages, words, afterTurn, afterAt) {
 export function readAuditReport(text) {
   const problems = [];
   const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
-  const by = heading.match(/\bby\s+(?:startup:)?([a-z][a-z-]*)/i);
+  const by = heading.match(/\bby\s+(?:atelier:)?([a-z][a-z-]*)/i);
   const verdicts = [...text.matchAll(/^[ \t]*(?:\*\*)?Verdict:(?:\*\*)?[ \t]*(pass|fail|upstream)\b([^\n]*)$/gmi)];
   const findings = [...text.matchAll(/^[ \t]*(?:\*\*)?Findings:(?:\*\*)?[ \t]*(\d+)[ \t]*blocking,[ \t]*(\d+)[ \t]*major,[ \t]*(\d+)[ \t]*minor/gmi)];
   if (!by) problems.push('its first heading does not name the auditor ("# <Stage> audit by <auditor>, round <n>")');

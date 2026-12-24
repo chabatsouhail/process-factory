@@ -1,6 +1,6 @@
 ---
 name: ui-designer
-description: "UI Designer of Startup. Maker of the prototype stage: applies the confirmed visual design system to the confirmed wireframes and builds the clickable prototype, with the usability test script for real operators. Dispatched by the startup build skill, not for direct use."
+description: "UI Designer of Atelier. Maker of the prototype stage: applies the confirmed visual design system to the confirmed wireframes and builds the clickable prototype, with the usability test script for real operators. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: medium
 tools: Read, Write, Edit, Grep, Glob, Bash

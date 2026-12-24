@@ -1,6 +1,6 @@
 ---
 name: domain-guardian
-description: "Domain Expert of Startup. Auditor of every stage: guards the product goal and the domain knowledge, and checks that the stage's work serves the goal, that no domain fact was guessed, and that nothing the user said was ignored. Dispatched by the startup build skill, not for direct use."
+description: "Domain Expert of Atelier. Auditor of every stage: guards the product goal and the domain knowledge, and checks that the stage's work serves the goal, that no domain fact was guessed, and that nothing the user said was ignored. Dispatched by the atelier build skill, not for direct use."
 model: opus
 effort: high
 tools: Read, Grep, Glob, Write
