@@ -210,13 +210,47 @@ test('after an import a change goes through the build, and the safety net must s
   assert.match(ws.run('import', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
 });
 
-test('the commands the user has are build, run, export, import and status, and nothing else', () => {
+test('the commands the user has are build, run, export, import, status and takeover, and nothing else', () => {
   const skills = fs.readdirSync(path.join(PLUGIN, 'skills')).sort();
-  assert.deepEqual(skills, ['build', 'design-system', 'export', 'import', 'process-spec', 'run', 'status', 'workshop-rules']);
-  for (const s of ['import', 'build', 'export', 'run', 'status']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
+  assert.deepEqual(skills, ['build', 'design-system', 'export', 'import', 'process-spec', 'run', 'status', 'takeover', 'workshop-rules']);
+  for (const s of ['import', 'build', 'export', 'run', 'status', 'takeover']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
   const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   for (const file of [...read('skills'), ...read('agents'), ...read('scripts'), 'README.md']) {
     const text = fs.readFileSync(path.join(PLUGIN, file), 'utf8');
     assert.doesNotMatch(text, /(atelier|startup|process-factory):(start|learn|client|adopt)\b|process[- ]factory(?!` to)|start skill|clients\/|writeZip|\.zip\b(?!`\.| and select|\. It then)/, `${file} still speaks of a command or a file that is gone`);
   }
+});
+
+test('the workshop speaks of any interface, a release by kind of product, and a takeover the user starts', () => {
+  const text = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
+  const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+  // Earlier names and the wording of one kind of product are gone from what agents and the user read.
+  for (const file of [...read('skills'), ...read('agents'), 'README.md']) {
+    assert.doesNotMatch(text(file), /Project Manager|Implementation Manager|Business Analysis|ready to deploy|deployment guide|go-live|selective deployment/i, `${file} still uses an earlier name`);
+  }
+  // Phase 1 decides whether the product has an interface, by asking, not by picking from a list.
+  const method = text('skills/process-spec/SKILL.md');
+  assert.match(method, /Does anyone or anything interact with this product\?\n- Who or what\?\n- How do they give it something, and how do they get something back\?/);
+  assert.match(method, /How people manage today is always asked/);
+  assert.match(method, /reference\/example-todo\.json/);
+  const rules = text('skills/workshop-rules/SKILL.md');
+  assert.match(rules, /An interface is any point where someone, or something, exchanges with the product/);
+  assert.match(rules, /illustrations and not a complete list/);
+  assert.match(rules, /Auditors check the answer, not the format/);
+  assert.match(rules, /who gets what\?/);
+  // The Domain Expert keeps its name and brings the field as questions.
+  const expert = text('agents/domain-guardian.md');
+  assert.match(expert, /^description: "Domain Expert of Atelier\./m);
+  assert.match(expert, /as \*\*questions\*\*/);
+  assert.match(expert, /a spec never fails because of them/);
+  assert.match(expert, /at most five in a round, the most consequential first/);
+  // The takeover: one question, two choices in this order, the second always recommended.
+  const takeover = text('skills/takeover/SKILL.md');
+  assert.ok(takeover.indexOf('first: **Custom Instructions**') > 0 && takeover.indexOf('first: **Custom Instructions**') < takeover.indexOf('second: **Default Permissions**'));
+  assert.match(takeover, /\*\*This is always the recommended choice\*\*, whether or not they wrote instructions/);
+  assert.match(takeover, /Never recommend Custom Instructions/);
+  assert.match(takeover, /deleting data that existed before the takeover; exporting the product; going online, opening accounts or spending money/);
+  assert.match(takeover, /A general "do whatever you need" allows none of the three/);
+  assert.match(takeover, /Their first message ends it/);
+  assert.match(takeover, /never skip an auditor, overrule one, or soften a verdict/);
 });

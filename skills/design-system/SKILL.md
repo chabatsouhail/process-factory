@@ -71,7 +71,7 @@ When the user confirms a stage whose part changed, the orchestrator publishes it
 | **Changes the look**: a token, a component, the logo, the colours, the typefaces, an asset changed or removed | A solution that has confirmed its visual design system stage stops, and its user decides. Taking it reruns it from the **prototype** on. Its design direction, tasks, wireframes and visual design system stage stand. A solution that has not reached that stage is not interrupted. |
 | **Changes the rules**: an interaction pattern, a content guide section, the name, the tone, a language changed or removed | It stops, and its user decides. Taking it reruns it from the **design direction** on. |
 
-The user's two choices are `take-version <slug>` and `keep-pin <slug>`, both recorded by the Project Manager (the lead conversation) with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
+The user's two choices are `take-version <slug>` and `keep-pin <slug>`, both recorded by the Product Manager (the lead conversation) with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
 
 The hooks refuse every edit under `workshop/design-system/`. A change made there another way does not reach any solution, because each solution reads its own copy.
 
@@ -82,7 +82,7 @@ The hooks refuse every edit under `workshop/design-system/`. A change made there
 - **The visual design system** styles the components the wireframes use, and only those.
 - **The prototype** takes its tokens from the generated `design/prototype/tokens.css` and uses only the components of the system, the solution-only additions of the visual design system stage, and what its additions list declares.
 - **The build** takes the tokens from the generated file at `tokens_path` and every message from the generated file at `messages_path`, by id.
-- **The operator guides** at rollout name screens, buttons and messages exactly as the build shows them, and follow the content guide.
+- **The guides for the people who use the product**, at rollout, name everything the user meets exactly as the build shows it, and follow the content guide.
 - A stage that needs something the system lacks declares it in its own additions list: an interaction pattern at the wireframes (`design/wireframes/additions.md`), a component, pattern or token at the prototype (`design/prototype/additions.md`, with tokens in `design/prototype/tokens.json`). The Head of Design approves or fails each one when it audits that stage. The workshop rules give the format.
 
 ## Promoting what a solution proved

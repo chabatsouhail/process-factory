@@ -1,16 +1,16 @@
 # Atelier
 
-A workshop that takes a software solution from idea to finished project, built on the Process Approach Model. Every piece of software serves a process that someone goes through: keeping a to-do list is one, and running a company's leave requests is another. You talk freely about what you want. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
+A workshop that takes a software solution from idea to finished project, built on the Process Approach Model. Every piece of software serves a process that someone goes through: keeping a to-do list is one, and running a company's leave requests is another. You talk freely about what you want. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to release, and while you are away the Product Manager can stand in for you so that it does not wait.
 
 A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: eight skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.14.0.
+It is a Claude Code plugin: nine skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.15.0.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  U([You, the Product Owner]) -- talk freely --> L[Project Manager<br/>the lead conversation]
+  U([You, the Product Owner]) -- talk freely --> L[Product Manager<br/>the lead conversation]
   L -- dispatches --> M[Maker agent]
   M -- work --> O{{Orchestrator}}
   O -- submit --> A[Auditor agents<br/>incl. the Domain Expert]
@@ -30,7 +30,7 @@ Every phase runs the same cycle: **work, submit, audit, your review and confirma
 
 | # | Phase | Steps of the model | Who does the work | Who checks it before you |
 | --- | --- | --- | --- | --- |
-| 1 | Business Analysis | 1 Process research, 2 User research | Business Analyst | Lead Business Analyst, Domain Expert |
+| 1 | Discovery and Requirements | 1 Process research, 2 User research | Business Analyst | Lead Business Analyst, Domain Expert |
 | 2 | UX and Content Guidelines | The interaction and content rules for steps 3 to 8 | Head of Design | Design QA Analyst, UX Researcher, Domain Expert |
 | 3 | Task Analysis and Information Architecture | 3 Task analysis, 4 Information architecture | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
 | 4 | Wireframing | 5 Wireframes | UX Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
@@ -38,14 +38,14 @@ Every phase runs the same cycle: **work, submit, audit, your review and confirma
 | 6 | UI Design and Prototyping | 6 User interface, 7 Prototype, 8 Usability test | UI Designer | Design QA Analyst, UX Researcher, Head of Design, Domain Expert |
 | 7 | Solution Architecture | 9 Technical architecture | Solution Architect | Principal Architect, Domain Expert |
 | 8 | Development and Testing, in sprints | 10 Building | Software Engineer | Each sprint: QA Engineer, Senior Software Engineer. The whole product: those two, UX Researcher, Head of Design, Domain Expert |
-| 9 | Rollout and Adoption | 11 Selective deployment, 12 Hypercare, 13 Full deployment | Implementation Manager | Release Manager, Head of Design, Domain Expert |
+| 9 | Rollout and Adoption | 11 First limited release, 12 Close watch, 13 Release to everyone | Launch Manager | Release Manager, Head of Design, Domain Expert |
 
-You are the Product Owner, and the conversation you talk to is the Project Manager. Inside the plugin each phase and each role keeps a short id that files and commands use (`spec`, `design-direction`, `tasks`, `wireframes`, `visual-system`, `prototype`, `architecture`, `build`, `rollout`; the agents are listed further down). You never need them.
+You are the Product Owner, and the conversation you talk to is the Product Manager. Inside the plugin each phase and each role keeps a short id that files and commands use (`spec`, `design-direction`, `tasks`, `wireframes`, `visual-system`, `prototype`, `architecture`, `build`, `rollout`; the agents are listed further down). You never need them.
 
 Thirteen things are enforced by a script and hooks, not left to the model's good will:
 
 - **Phase order.** Only the first phase that is not yet confirmed can be worked on. Files of later phases cannot be written, and files of confirmed phases are locked.
-- **Strong audit gates.** A phase passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the Project Manager says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the Domain Expert and the QA Engineer every time; an auditor who passed is not dispatched again in that rework.
+- **Strong audit gates.** A phase passes only when every required auditor passes it with zero blocking and zero major findings, on a written report made after the submission, on files that have not changed since. The orchestrator reads the verdict and the number of findings from the auditor's own report, and refuses a report whose numbers differ from the findings it lists. What the Product Manager says about an audit counts for nothing. Every auditor of a round reports before anything moves, so the maker gets all findings at once. An auditor's first report of a round stands: it cannot be replaced by a kinder one. A failed audit sends the work back. Afterwards the auditors who failed it audit again, and so do the Domain Expert and the QA Engineer every time; an auditor who passed is not dispatched again in that rework.
 - **The build runs in sprints.** The build cannot be handed to its auditors until every slice of the build plan has been built and passed by both of its checkers, in order. A sprint passes only with the QA Engineer's proof: a file that names, for every rule, state change and exception the slice covers, the test that proves it, from a run made after the slice was handed in.
 - **A change reruns what it touches, and a skipped phase is shown to be untouched.** When a confirmed phase is reopened, by you or by an auditor, it runs again in full. After you confirm it, the orchestrator compares it with the copy of what you confirmed before, item by item, and looks at each later phase in order. A phase keeps its confirmation only when its files are byte for byte what you confirmed, none of them names anything that changed, nothing that was added is missing from it, and the orchestrator's own checks on it still pass. It prints that evidence, and you are told. The first phase that fails one of these runs again in full, and what it changes is carried on. A change that cannot be tied to numbered items reaches every later phase. You can have any kept phase run all the same.
 - **An extension cannot break the core.** Every extension lives in folders of its own. The spec check refuses a core that depends on an extension; the orchestrator refuses a build in which shared code names one; and before the QA Engineer's pass counts, the orchestrator runs the tests itself on the whole product, on a copy without any extension, and on a copy with each extension alone.
@@ -53,7 +53,7 @@ Thirteen things are enforced by a script and hooks, not left to the model's good
 - **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a phase whose copy differs.
 - **The review page is the work itself.** The orchestrator makes the page of each phase from that phase's files and from the auditors' reports. No agent writes it, and the hooks let nobody edit it.
 - **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `workshop/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you take a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
-- **No question about your solution gets lost.** Every domain question an agent raises in a report is kept in a register. A phase cannot be confirmed while one is open, and only your own reply closes it. A point the Project Manager closes without asking you is shown to you with its reason when you confirm.
+- **No question about your solution gets lost.** Every domain question an agent raises in a report is kept in a register. A phase cannot be confirmed while one is open, and only your own reply closes it. A point the Product Manager closes without asking you is shown to you with its reason when you confirm.
 - **Nothing is lost.** When the project is a git repository, the orchestrator commits and pushes the work after every step: each hand-in, each audit, each sprint, each confirmation. Work you have not confirmed is saved too and says so in its title. What you write is saved the moment you send it. Only the workshop's own paths are committed, never a local settings file, never what else you have staged, and nothing is ever forced.
 - **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed phase. When a confirmed file changes outside the workshop it names the files and, if you say so, restores them exactly.
 
@@ -63,15 +63,15 @@ You are not only told what was made. When the audits of a phase pass, the worksh
 
 | Phase | What you can do on its page |
 | --- | --- |
-| 1 Business Analysis | Read the goal, walk the process one step at a time with the rules and exceptions that apply at each step, see each record's lifecycle drawn, and see first what still waits for your yes |
-| 2 UX and Content Guidelines | Read the rules per role, every message the product can show and what it must say, how the product speaks |
+| 1 Discovery and Requirements | Read the goal, walk the process one step at a time with the rules and exceptions that apply at each step, see each record's lifecycle drawn, and see first what still waits for your yes |
+| 2 UX and Content Guidelines | Read the rules per role, every message the product can show and what it must say, how the product speaks, and what its interface is with the form chosen for phases 4 to 6 and why |
 | 3 Task Analysis and Information Architecture | Flip through the tasks one by one, filter them by role, and read under each task the edge cases that surface in it; walk the app map |
-| 4 Wireframing | Click through the wireframes as you would use them, at phone, tablet or full width, and read the wording of every message |
-| 5 Visual Design | See every colour, type size and component in every state, and where each is used |
-| 6 UI Design and Prototyping | Use the prototype from start to done for every task, and read the script for the test with real users |
-| 7 Solution Architecture | Read the technology in plain words, the state diagrams, and the sprint plan |
+| 4 Wireframing | See what the user meets at each step, in the form chosen for the product. For a product with screens: click through the wireframes as you would use them, at phone, tablet or full width. Read the wording of every message |
+| 5 Visual Design | See how the product presents itself. For a product with screens: every colour, type size and component in every state, and where each is used |
+| 6 UI Design and Prototyping | Try it before it is built, from start to done for every task, and read the script for the test with real users |
+| 7 Solution Architecture | Read the technology in plain words, what "ready to release" means for this product, the state diagrams, and the sprint plan |
 | 8 Development and Testing | Follow the sprints, read what works now and how to try it, and see each rule beside the test that proves it |
-| 9 Rollout and Adoption | The go-live checklist with the steps that are yours, the guide of each role, hypercare |
+| 9 Rollout and Adoption | The release checklist with the steps that are yours, the first limited release, the help for the people who use it, the close watch, the release to everyone |
 
 Every page also has a tab **How it was checked**: what each auditor checked, in its own words, what was sent back and that it was fixed, and the questions the team raised. It says honestly how edge cases were checked. In phases 1 to 7 they are checked on paper, by auditors who read every rule and walk every path by hand, because there is no product to run yet. From phase 8 on, each one is proven by a test that runs.
 
@@ -96,14 +96,36 @@ Phases 1 to 7 and 9 are each one piece of work. The build is different: a fault 
 
 ### A run goes all the way
 
-The Project Manager does not stop between phases or between sprints. It pauses only for your confirmation of a phase, for a question about your solution, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every phase stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
+The Product Manager does not stop between phases or between sprints. It pauses only for your confirmation of a phase, for a question about your solution, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every phase stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
 
-The run ends when all nine phases are confirmed and the product is **ready to deploy**:
+The run ends when all nine phases are confirmed and the product is **ready to release**. What that means depends on the kind of product, so it is decided for yours in phase 7 and you read it there before you confirm: what is released and to whom, how it reaches the people who use it, what must exist before first use, where what they put in lives and how it survives, how a release is replaced and taken back, and how a failure is noticed.
 
-- The build is not accepted without a deployment guide, documented settings with no secret in the code, a database created from migrations, a command for reference data and the first administrator, and a setup that works from a clean copy. The QA Engineer proves that setup in a clean copy, and the Release Manager follows the guide once more at the end.
-- The rollout plan opens with a go-live checklist: every step from the confirmed build to a running system, each marked ready or yours to do.
-- Every person who works with the solution gets an operator guide in their language, naming screens, buttons and messages exactly as the build shows them.
-- The workshop never deploys to real hosting, opens accounts or spends money. Going live is your step.
+- The build is not accepted without a release guide, documented settings with no secret in the code, and a setup that works from a clean copy. The QA Engineer proves that setup in a clean copy and checks each of those answers against the product, and the Release Manager follows the guide once more at the end.
+- The rollout has three steps for every product: a first limited release, a close watch, the release to everyone. What goes into each follows from who your users are: a few people who can be trained in a room, one person using their own product, or people nobody can reach.
+- Every person who uses the product gets a guide in their language, naming everything exactly as the build shows it.
+- The workshop never puts the product where its users reach it, opens accounts or spends money. Releasing is your step.
+
+### Any interface, not only screens
+
+An interface is any point where someone, or something, exchanges with the product. A program used in a terminal has one, and so does a service another program calls. Phase 1 decides, in plain words, whether your product has one: does anyone or anything interact with it, who or what, and how do they give it something and get something back? The three phases that design the interface then each answer a question, in a form chosen for your product:
+
+| Phase | The question |
+| --- | --- |
+| 4 Wireframing | What does the user meet at each step, what can they do there, and how does the product respond? |
+| 5 Visual Design | How does the product present itself, so that it is clear and consistent? |
+| 6 UI Design and Prototyping | Can someone try it before it is built? |
+
+The Head of Design chooses the form of each answer in phase 2 and writes why; you read that when you confirm phase 2. The auditors check the answer, not the format. If a question truly does not apply to your product, the reason is written down, checked and shown to you, and the work moves on. A product with screens is designed exactly as before.
+
+### While you are away: the takeover
+
+Work normally pauses whenever it needs you. With `/atelier:takeover` the Product Manager stands in for you until your next message, so that it does not.
+
+- **Starting it.** Write `/atelier:takeover`, with instructions after it if you have any. The Product Manager writes back what it understood, or that there are none and what the defaults are, and asks one question with two choices: **Custom Instructions** or **Default Permissions** (always the recommended one). It starts after your choice.
+- **By default it goes to the end and decides everything about the product**, from your goal and your own words. What you never said is either a preference, which it decides and marks "decided for you", or a fact, which it takes with the most cautious answer, marks as an assumption, and has built as a setting where that is possible. It may confirm every phase for you, phase 1 too, but only after every auditor has passed it. It never skips or overrules an auditor: a phase they keep sending back stays unconfirmed and is reported to you.
+- **Three things always wait for you:** deleting data that existed before the takeover, exporting, and going online, opening accounts or spending money. You can allow any of them for one takeover by naming it in the command. A general "do whatever you need" allows none.
+- **Your instructions** hold for that takeover only: "don't confirm anything about pricing until I'm back", "keep a note of every change to the login".
+- **Your first message ends it.** Before anything else you get the page **While you were away**, riskiest first: the goal it chose if it chose one, assumptions that bear on money, law, safety or personal data, other assumptions, choices, each phase it confirmed for you and why it judged you would say yes, and what you asked to have noted. For each phase you say, in your own words, keep or reopen. Nothing is exported until you have kept every one.
 
 ### The goal and the domain come first
 
@@ -114,7 +136,7 @@ The product goal and the domain knowledge make or break a solution, so the works
 - The spec opens with the goal: the problem, what the solution must achieve and how success is measured. It needs your confirmation in your own words.
 - The **Domain Expert** audits every phase for three things: the work serves the goal, no domain fact was guessed, and nothing you said was ignored.
 - The **UX Researcher** speaks for the people who will use the product, at every phase where their work takes shape: it reads what you said about them in `notes/` and the results of any test you ran with real users, and holds the design and the built product against both.
-- No agent may decide a domain fact. At any phase, makers and auditors report domain questions and the Project Manager puts them to you in plain words, a few at a time. An answer that changes how the process works reopens the spec.
+- No agent may decide a domain fact. At any phase, makers and auditors report domain questions and the Product Manager puts them to you in plain words, a few at a time. An answer that changes how the process works reopens the spec.
 
 ### Design system and Head of Design
 
@@ -129,7 +151,7 @@ Every solution in a workspace shares one design system, in two parts. The **rule
 
 ### Changes, extensions and editions
 
-A product is never finished. Whatever comes after the first release, you say it to `/atelier:build` in your own words, and the Project Manager sorts it:
+A product is never finished. Whatever comes after the first release, you say it to `/atelier:build` in your own words, and the Product Manager sorts it:
 
 | Kind | What it is | Where it goes |
 | --- | --- | --- |
@@ -208,13 +230,14 @@ and say what you want, in any order. Add more whenever it comes to mind. You nev
 
 | Command | What it does |
 | --- | --- |
-| `/atelier:build` | Start a new solution, carry on with one, or change one that exists: what a pilot taught, a new client, a new or removed feature, a defect. This is the Project Manager. |
+| `/atelier:build` | Start a new solution, carry on with one, or change one that exists: what its first users taught, someone new to give it to, a new or removed feature, a defect. This is the Product Manager. |
+| `/atelier:takeover` | Let the Product Manager stand in for you while you are away, with or without instructions after the command. It ends with your next message. |
 | `/atelier:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
 | `/atelier:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
 | `/atelier:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
 | `/atelier:import` | Bring a product that was built without the workshop under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
-The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/workshop.mjs`. Allow it for the project.
+The first time the Product Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/workshop.mjs`. Allow it for the project.
 
 What you will be asked for: answers to questions about your solution and your brand, and a yes at the end of each phase. What you get at each confirmation: the review page of the phase, a short plain summary of what was made and what to try, how it was checked and how many rounds it took. During the build you also get a short note after each sprint, which asks for nothing.
 
@@ -223,12 +246,13 @@ What you will be asked for: answers to questions about your solution and your br
 ```
 .claude-plugin/plugin.json     the manifest
 skills/
-  build/                       the Project Manager: intake, dispatching, sprints, questions, review pages, your confirmations, every change, and the editions
+  build/                       the Product Manager: intake, dispatching, sprints, questions, review pages, your confirmations, every change, and the editions
   run/                         trying an edition, also in a folder on your computer
   export/                      delivering an edition's source code to a repository or folder of its own
+  takeover/                    standing in for you while you are away, and what you are shown when you are back
   status/                      plain status report
   import/                      importing a product that was built without the workshop
-  process-spec/                how to write the process spec: method, format, a worked example
+  process-spec/                how to write the process spec: method, format, two worked examples (a to-do list for one person, leave requests in a company)
   design-system/               the shared design system and the design direction: method and file formats
   workshop-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
 agents/                        the file name is the agent's id; its title is what you see
@@ -237,8 +261,8 @@ agents/                        the file name is the agent's id; its title is wha
   solution-designer            UX Designer: tasks and information architecture, wireframes, the wording of every message
   ui-designer                  UI Designer: applies the look to the wireframes; the clickable prototype and the usability test script
   architect                    Solution Architect: stack, data model, state machines, operations, the build plan cut into sprints
-  builder                      Software Engineer: builds one slice per sprint, with spec ids at every point of enforcement, and leaves it ready to deploy
-  rollout-planner              Implementation Manager: go-live checklist, pilot plan, operator guides, hypercare, conditions for full deployment
+  builder                      Software Engineer: builds one slice per sprint, with spec ids at every point of enforcement, and leaves it ready to release
+  rollout-planner              Launch Manager: release checklist, first limited release, help for the people who use it, close watch, release to everyone
   domain-guardian              Domain Expert: audits every phase: goal served, nothing guessed, nothing ignored
   spec-auditor                 Lead Business Analyst: challenges the model: lifecycles, rules, exceptions, records
   design-auditor               Design QA Analyst: the design covers the whole spec and nothing beyond it
@@ -246,7 +270,7 @@ agents/                        the file name is the agent's id; its title is wha
   architecture-auditor         Principal Architect: the architecture realizes the whole spec and can be built sprint by sprint
   tester                       QA Engineer: writes tests from the spec, independently of the Software Engineer, runs them at every sprint, proves the setup from a clean copy
   code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, server-side enforcement, security, error handling
-  release-auditor              Release Manager: the last check of the whole chain: ready to deploy, ready for operators
+  release-auditor              Release Manager: the last check of the whole chain: ready to release, ready for the people who use it
 scripts/
   workshop.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, import, traceability
   change.mjs                   compares two versions of a phase's files and names what changed, id by id
@@ -281,7 +305,7 @@ workshop/
                                of the design system (system/) with its pin
     design/                    tasks, information architecture, wireframes, prototype, usability test script
     architecture/              architecture, data model, build plan
-    rollout/                   rollout plan, operator guides, hypercare, full deployment
+    rollout/                   rollout plan, guides for the people who use it, close watch, release to everyone
     reports/                   every maker and audit report, by phase and round; for the build also by sprint,
                                with the proof of the tests
     review/                    the review page of each phase, and index.html listing them (written by the orchestrator)
@@ -294,6 +318,14 @@ The code itself is written in your project, outside `workshop/`, in the folders 
 
 ## Updating the plugin
 
+- **Version 0.15 widens the workshop and lets the work go on without you.** What you will notice:
+  - The main conversation is now called the **Product Manager**, phase 1 is **Discovery and Requirements**, and the maker of phase 9 is the **Launch Manager**.
+  - `/atelier:takeover`: the Product Manager stands in for you while you are away (see "While you are away").
+  - Phase 1 always asks how you manage today, decides in plain words whether the product has an interface, and asks what a product someone keeps their own things in raises: the first use with nothing in it, undoing, a lost or replaced device, the same thing in two places, getting it out again. The Domain Expert brings what is commonly known about your product's field as a few questions, never as facts; "no" and "later" are answers.
+  - Phases 4 to 6 design any interface, in a form chosen for the product and shown to you with its reason. A new product needs `design/direction/interface.json`; a product already past phase 2 carries on as screens.
+  - "Ready to release" is decided per product in phase 7 (the `release` part of the build plan, required for products built here), and phase 9 follows who your users are.
+  - Core, setting, extension and edition are defined by who gets what. A second worked example, a to-do list, stands beside the leave requests.
+  - A spec written before this version is still read; a new one says what its interface is (`technology.interface`).
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
 - **Version 0.13 renames the command `adopt`** to `import`: `/atelier:import` brings in a product that was built without the workshop. The steps are the same. The record of an import is in `workshop/<slug>/import/`. A product brought in with `adopt` (versions 0.9 to 0.12) is not carried over: take it away with the version that made it, then import it again.
 - **Version 0.12 renames the plugin** to `atelier`. The name went from `process-factory` to `startup` in version 0.10, and now to `atelier`. The commands are now `/atelier:build`, `/atelier:run`, `/atelier:export`, `/atelier:import` (called `adopt` in version 0.12) and `/atelier:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under an old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `ATELIER_PUSH`, `ATELIER_COMMIT`, `ATELIER_RUN`, `ATELIER_RUN_TIMEOUT`, `ATELIER_PROVE_BUDGET` and `ATELIER_HOME`, and the key that signs your messages moves to `~/.claude/atelier/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
@@ -332,11 +364,11 @@ Each agent declares its own model tier and effort, chosen by what the work needs
 | Principal Architect (architecture-auditor), Senior Software Engineer (code-reviewer), QA Engineer (tester) | opus | high | Review and proof where a miss becomes a silent fault in the product. The one who proves the code is not weaker than the one who writes it |
 | UX Designer (solution-designer), UI Designer (ui-designer), Software Engineer (builder), UX Researcher (usability-auditor), Release Manager (release-auditor) | opus | medium | Substantial multi-step work |
 | Design QA Analyst (design-auditor) | sonnet | high | Systematic coverage checks |
-| Implementation Manager (rollout-planner) | sonnet | medium | Structured planning from confirmed inputs |
+| Launch Manager (rollout-planner) | sonnet | medium | Structured planning from confirmed inputs |
 
-The Project Manager runs on whatever model your session uses. It coordinates many steps over a long run, so the strongest tier you have suits it (`/model fable` or `/model opus`). Depending on your plan, the fable tier can bill to usage credits instead of your plan's included limits. If you prefer not to use it, change `model: fable` to `model: opus` and `effort: medium` to `effort: high` in `agents/architect.md`.
+The Product Manager runs on whatever model your session uses. It coordinates many steps over a long run, so the strongest tier you have suits it (`/model fable` or `/model opus`). Depending on your plan, the fable tier can bill to usage credits instead of your plan's included limits. If you prefer not to use it, change `model: fable` to `model: opus` and `effort: medium` to `effort: high` in `agents/architect.md`.
 
-When a phase or a sprint keeps failing, the Project Manager raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
+When a phase or a sprint keeps failing, the Product Manager raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
 A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. A change costs what it touches: the reopened phase, each later phase the orchestrator cannot show untouched, and in the build only the sprints whose slices hold something that changed, plus the audit of the whole product. That thoroughness is the point of the workshop, and it uses a correspondingly large amount of your plan's limits.
 
@@ -345,8 +377,9 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - The domain knowledge. The workshop asks; it does not know how the process works for you.
 - The brand facts: name, logo, colours, typefaces, tone.
 - The confirmations. One per phase, on its review page.
-- The usability test with real operators. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
-- Going live and the rollout itself. The workshop leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and bring back what they teach through `/atelier:build`.
+- The usability test with real users. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
+- Releasing the product and the rollout itself. The workshop leaves the product ready to release and prepares the release checklist, the first limited release, the close watch and the release to everyone. You carry them out, and bring back what they teach through `/atelier:build`.
+- What a takeover decided for you. Each phase it confirmed is yours to keep or reopen, in your own words.
 
 ## Good to know
 
@@ -360,15 +393,16 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - Claude Code can start a turn on its own, for example when a background task ends. The workshop leaves out the ones it can recognize, and never accepts a confirmation in the turn in which the audits passed. This has been tested with the scripts, not yet in a live run.
 - If one solution's state file is damaged, that solution is closed and the others carry on. The state from before the last change is kept beside it as `state.json.bak`.
 - Several commands can run at the same moment: the orchestrator makes them take turns, so no audit is lost.
-- After go-live, the solution's own settings file (`.env`), its logs and a local database file are outside the build lock, so installing and using the product does not count as a change. Source files stay locked.
+- After release, the solution's own settings file (`.env`), its logs and a local database file are outside the build lock, so installing and using the product does not count as a change. Source files stay locked.
 - When a confirmed build is reopened, the release you confirmed is kept, and the QA Engineer must prove that data made with it survives the upgrade.
-- The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the Project Manager, and the quoted words stay in the record for anyone to read.
-- An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A Project Manager that rewrote an auditor's report would not be caught by the script.
-- If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and refuses a confirmation, because it cannot verify that you wrote it. Enable the hooks, or tell the Project Manager to go on without the check (`unchecked on`): every confirmation is then marked "not checked against their messages".
+- The orchestrator proves that the words of a confirmation are yours and recent. It cannot judge what they mean. Reading your reply as a yes stays with the Product Manager, and the quoted words stay in the record for anyone to read.
+- An audit report is a file. The orchestrator checks its form, its author line and its numbers, but it cannot prove who wrote the file. A Product Manager that rewrote an auditor's report would not be caught by the script.
+- If the hooks are not running, the orchestrator still enforces order, audits and locks through its digests, and refuses a confirmation, because it cannot verify that you wrote it. Enable the hooks, or tell the Product Manager to go on without the check (`unchecked on`): every confirmation is then marked "not checked against their messages".
 - The state file is signed with a key that stays on the machine, outside the project. On a new machine (a new cloud thread) the state that comes from the product's branch is taken as it is and signed there. The signature stops an agent from editing the state in passing; it does not stop someone who sets out to forge it with access to your home folder.
 - The QA Engineer keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite, and are locked with the build once you confirm it.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test folder; anything else is listed under `ignore_paths` in the build plan.
 - Two solutions in one project never share a code or test folder. The orchestrator refuses an architecture whose folders overlap another solution's.
 - The orchestrator can be run by hand: `node scripts/workshop.mjs` prints its commands, and `node scripts/workshop.mjs status` shows every solution in the current project.
 - `node scripts/workshop.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
+- **A takeover rests on your messages.** It starts only when one of your last messages asks for it, and your next message ends it; both are read from the signed record of what you wrote. Where the hooks do not run it cannot start. In Claude's own question popup your pick is not a message, so the choice is recorded as the Product Manager gives it and marked as not checked; in a claude.ai project thread the pick arrives as a message and is checked. If a cloud thread's machine is replaced during a takeover, the takeover gives no authority on the new machine until you write again. The orchestrator refuses an export during a takeover unless you allowed it by name; that old data is not deleted and nothing is put online rests on the Product Manager's instructions, which a script cannot see.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.

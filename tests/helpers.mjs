@@ -137,7 +137,28 @@ function writeLook(ws, slug, version = 2, { tokens, components } = {}) {
 const ALL_COVERS = [['R-01'], ['R-02'], ['R-03'], ['R-04'], ['R-05'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']];
 const msgId = (i) => `MSG-${String(i + 1).padStart(2, '0')}`;
 
-function writeDirection(ws, slug, { messages } = {}) {
+// The interface of a product with screens, and the form of its three design phases.
+const SCREENS = {
+  interface: 'Employees and their managers use it in a browser, on a laptop or a phone: they fill in forms and read lists.',
+  answers: {
+    wireframes: { form: 'grey-box screens as HTML pages', why: 'People meet this product as pages in a browser, so the pages are drawn.', open: 'design/wireframes/index.html' },
+    'visual-system': { form: 'a component preview as an HTML page', why: 'The look of pages is judged by looking at their components.', open: 'design/visual/system/preview/index.html' },
+    prototype: { form: 'a clickable HTML prototype', why: 'Clicking through the pages is the closest thing to using the product.', open: 'design/prototype/index.html' },
+  },
+};
+const RELEASE = {
+  what: 'A web application the company hosts for its own employees.',
+  answers: {
+    reaches_users: 'Employees open its address in their browser; a release is put on the host by the person who runs it.',
+    first_use: 'An administrator account and the list of employees, entered by the person who runs it.',
+    data_safety: 'In a database on the host, backed up every night and kept through every update.',
+    update_and_rollback: 'A new release replaces the files and migrates the data; the last release and its backup are kept to go back.',
+    when_it_fails: 'The person who runs it reads the log on the host, and users see a message that says what to do.',
+  },
+};
+
+function writeDirection(ws, slug, { messages, iface = SCREENS } = {}) {
+  if (iface) ws.write(`${slug}/design/direction/interface.json`, iface);
   for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
   ws.write(`${slug}/design/direction/messages.json`, {
     languages: ['en'],
@@ -210,7 +231,7 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
+  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], release: RELEASE, ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
   ws.must('submit', slug, 'architecture');
   passAndConfirm(ws, slug, 'architecture');
   ws.must('begin', slug, 'build');
@@ -276,7 +297,7 @@ function passSprints(ws, slug = 'demo') {
 
 export {
   SPRINT_REPORT, BUILDER_REPORT, mustProve, sprintHandIn, sprintCheck, passSprints,
-  PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
+  SCREENS, RELEASE, PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
 };

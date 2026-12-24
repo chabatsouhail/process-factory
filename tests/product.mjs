@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  EXAMPLE_SPEC, ALL_COVERS, msgId, record, handIn, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
+  EXAMPLE_SPEC, SCREENS, RELEASE, ALL_COVERS, msgId, record, handIn, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
 } from './helpers.mjs';
 
 const EXTENSIONS = [
@@ -74,6 +74,7 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   ws.must('begin', slug, 'design-direction');
   writeRules(ws, slug, 1);
   for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
+  ws.write(`${slug}/design/direction/interface.json`, SCREENS);
   ws.write(`${slug}/design/direction/messages.json`, { languages: ['en'], messages: COVERS.map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })) });
   ws.must('submit', slug, 'design-direction');
   passAndConfirm(ws, slug, 'design-direction');
@@ -102,7 +103,7 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
     tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json',
     extensions: EXTENSIONS.map((x) => ({ id: x.id, code: `app/extensions/${FOLDER[x.id]}`, tests: `tests/extensions/${FOLDER[x.id]}` })),
     slices: [{ id: 'SL-01', name: 'core', covers: ids, depends_on: [], done_when: 'done' }, ...EXTENSIONS.map((x, i) => ({ id: `SL-0${i + 2}`, name: x.name, covers: [EXT_RULE[x.id]], depends_on: ['SL-01'], done_when: 'done' }))],
-    not_in_code: [],
+    not_in_code: [], release: RELEASE,
   });
   ws.must('submit', slug, 'architecture');
   passAndConfirm(ws, slug, 'architecture');

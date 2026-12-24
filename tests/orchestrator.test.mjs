@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
-  workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
+  RELEASE, workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, passSprints,
 } from './helpers.mjs';
 
@@ -18,7 +18,7 @@ test('the pipeline has nine stages, with the visual design system between wirefr
   const ids = [...out.matchAll(/\(stage "([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout', 'survey', 'process-found', 'design-found', 'architecture-found', 'rollout-found']);
   const titles = [...out.matchAll(/^(\d)\. (.+?) \(stage/gm)].map((m) => m[2]);
-  assert.deepEqual(titles, ['Business Analysis', 'UX and Content Guidelines', 'Task Analysis and Information Architecture', 'Wireframing', 'Visual Design', 'UI Design and Prototyping', 'Solution Architecture', 'Development and Testing', 'Rollout and Adoption', 'Survey', 'Process as found', 'Design as found', 'Architecture as found and safety net', 'Rollout as found']);
+  assert.deepEqual(titles, ['Discovery and Requirements', 'UX and Content Guidelines', 'Task Analysis and Information Architecture', 'Wireframing', 'Visual Design', 'UI Design and Prototyping', 'Solution Architecture', 'Development and Testing', 'Rollout and Adoption', 'Survey', 'Process as found', 'Design as found', 'Architecture as found and safety net', 'Rollout as found']);
   const block = (n) => out.split(/^(?=\d\. )/m)[n - 1];
   // Every role is shown with its title and the agent that plays it.
   assert.match(block(2), /Maker: Head of Design \(agent "design-lead"\)\.\n\s+Auditors: Design QA Analyst \(agent "design-auditor"\), UX Researcher \(agent "usability-auditor"\), Domain Expert \(agent "domain-guardian"\)\./);
@@ -455,6 +455,12 @@ test('message wording is written with the wireframes, and tokens and wording are
   assert.match(ws.run('submit', 'demo', 'architecture').out, /"messages_path" must name/);
   assert.match(ws.run('submit', 'demo', 'architecture').out, /"settings_path" must name/, 'the spec has settings, so the plan names the file that holds them');
   ws.write('demo/architecture/build-plan.json', { ...plan, messages_path: 'app/messages.json', settings_path: 'app/settings.json' });
+  // What "ready to release" means is decided for this product, in the plan.
+  assert.match(ws.run('submit', 'demo', 'architecture').out, /The build plan has no "release"[\s\S]*reaches_users: Where do the people who use it get it/);
+  const full = { ...plan, messages_path: 'app/messages.json', settings_path: 'app/settings.json' };
+  ws.write('demo/architecture/build-plan.json', { ...full, release: { ...RELEASE, answers: { ...RELEASE.answers, when_it_fails: { applies: false } } } });
+  assert.match(ws.run('submit', 'demo', 'architecture').out, /"release\.answers\.when_it_fails" is not answered for this product/, 'a question that does not apply says why');
+  ws.write('demo/architecture/build-plan.json', { ...full, release: { ...RELEASE, answers: { ...RELEASE.answers, when_it_fails: { applies: false, why: 'It runs only while its one user looks at it, and they see it stop.' } } } });
   ws.must('submit', 'demo', 'architecture');
   passAndConfirm(ws, 'demo', 'architecture');
 

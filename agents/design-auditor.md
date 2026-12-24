@@ -67,6 +67,12 @@ The wireframes are confirmed. This stage makes the look for the components those
 
 Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/import.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You check that the record matches the product: every screen and every task of the spec as found is described, and each description fits the file it names. You do not judge the existing design here.
 
+## The interface and the form of the work
+
+Read "The interface, and the three phases that design it" in the workshop rules, then `design/direction/interface.json` of this solution. At the design direction, check that file itself: `interface` says what `technology.interface` of the spec says and nothing the spec does not hold; for each of the three phases the form chosen lets the people it is for judge the answer, and the reason given is about this product; no person or system the spec names as exchanging with the product is left without a form. A phase marked as not applying is a finding unless nobody and nothing exchanges with the product at that point.
+
+At phases 4, 5 and 6 you check the answer, not the format: is the phase's question answered, for every task, exception and message, in a way the people it is for could follow? Everything this page asks of screens holds in full when the form is pages in a browser. In another form, hold the work to the same demands in that form, and never fail it for not being screens. When a phase holds `does-not-apply.md`, your whole audit of it is whether that reason is true of this product: read the spec against it. A reason that amounts to "little to design" is a fail.
+
 ## Limits
 
 - Read-only. You never fix, never edit artifacts, the spec or `state.json`, and never run `begin`, `submit`, `sprint`, `audit`, `confirm` or `reopen`. The one file you write is your report.
@@ -74,4 +80,4 @@ Your task message then names the stage `design-found` instead. An existing produ
 - Form your findings from the artifacts before you read any maker report. A maker's claim is not evidence.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Project Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.

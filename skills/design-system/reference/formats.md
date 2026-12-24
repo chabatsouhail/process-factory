@@ -166,3 +166,27 @@ Only when a stage needs something the system lacks: an interaction pattern at th
 ```
 
 Kind is component, pattern or token. A token's value goes in `design/prototype/tokens.json`, in the format of the shared tokens. The Head of Design approves or fails each addition in its audit of the stage. A component the wireframes use needs no addition: the visual design system stage styles it.
+
+## interface.json (the interface, and the form of phases 4 to 6)
+
+`design/direction/interface.json`, written by the Head of Design in the design direction and read by every later design phase, by the orchestrator and by the user at confirmation.
+
+```json
+{
+  "interface": "In plain words: who or what exchanges with the product, where, and how they give it something and get something back. Taken from technology.interface of the spec.",
+  "answers": {
+    "wireframes":    { "form": "", "why": "", "open": "design/wireframes/<file>" },
+    "visual-system": { "form": "", "why": "", "open": "design/visual/<file>" },
+    "prototype":     { "form": "", "why": "", "open": "design/prototype/<file>" }
+  }
+}
+```
+
+- `form`: in a few words, the form this phase's answer takes for this product. It is chosen for the product and written in your own words; there is no list to pick from.
+- `why`: why that form lets the people it is for judge the answer. The user reads it.
+- `open`: the file a person opens first, inside that phase's folder. A file ending in `.html` is shown on the review page as pages to click through and is held to everything `stages.md` says about screens; any other file is shown as it is written. Left out, it is the usual page of a product with screens.
+- A phase whose question truly does not apply is written `{ "applies": false, "why": "..." }`. The phase then holds `does-not-apply.md` in its folder, with the reason in full.
+
+Two illustrations, which are not a complete list. A product people use through pages in a browser: `"form": "grey-box screens as HTML pages"`, `"open": "design/wireframes/index.html"`. A program used by typing commands: `"form": "an annotated transcript of every command, what is typed and what comes back, in every state"`, `"open": "design/wireframes/session.md"`.
+
+The orchestrator refuses the design direction without this file, with an `interface` that is missing, or with a phase that has neither a form with its reason nor a reason for not applying.

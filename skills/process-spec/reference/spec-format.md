@@ -24,7 +24,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 
 ```json
 {
-  "workshop_spec": 1,
+  "workshop_spec": 2,
   "version": 1,
   "solution": {},
   "goal": {},
@@ -35,7 +35,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 }
 ```
 
-`version` is raised by the orchestrator when a confirmed spec is reopened. Do not change it by hand.
+`version` is raised by the orchestrator when a confirmed spec is reopened. Do not change it by hand. `workshop_spec` is the number of this format: 2 since `technology.interface` is required. A spec written as 1 is still read.
 
 ## solution
 
@@ -43,8 +43,8 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | --- | --- |
 | name, slug | Display name and folder name |
 | summary | One or two sentences on what the solution is for |
-| current_process | The as-is process, as the user described it |
-| target_process | The to-be process: which actions stay human, which the system takes over |
+| current_process | How people manage today, as the user described it. Always asked: "in my head" and "nothing, it gets forgotten" are answers. |
+| target_process | How it will be done with the product: which actions stay human, which the system takes over |
 | out_of_scope | List of things the user mentioned or might expect that this solution does not do |
 
 ## goal
@@ -54,14 +54,16 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | problem | The problem as it is today |
 | statement | What the product must achieve |
 | success_measures | List: how anyone will know it is achieved |
-| confirmed_words | The user's own words confirming the goal. Empty until they confirm. Only the Project Manager (the lead conversation) fills it. |
+| confirmed_words | The user's own words confirming the goal. Empty until they confirm. Only the Product Manager (the lead conversation) fills it. |
+| takeover | Only when the Product Manager chose the goal for the user during a takeover (see "Decided in a takeover" below). |
 
 ## technology
 
 | Field | Meaning |
 | --- | --- |
-| platform | web, desktop, mobile or a stated mix. Required. Follows from where and on what device actors work. |
+| platform | Where the product runs, in plain words. Required. Follows from where and on what each actor uses it. Not picked from a list. |
 | platform_reason | Why, in terms of the actors' work context |
+| interface | Required. In plain words: does anyone or anything interact with the product, who or what, and how do they give it something and get something back. An interface is any point where someone, or something, exchanges with the product; it does not have to be a screen. The design phases follow this answer. |
 | devices | The devices the actors really have |
 | stack | Language, framework, database, or "open" for the Solution Architect to propose |
 | hosting | Where it runs, or "open" |
@@ -137,11 +139,11 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 ## config
 
-`{ "id", "name", "description", "default", "used_by": [] }`. The configurable variation: settings that differ between clients without changing the core. `default` is the standard value; an edition's own value is kept in that edition's record, not here. A setting that only an extension uses names it (`"extension": "X-01"`).
+`{ "id", "name", "description", "default", "used_by": [] }`. The configurable variation: everyone who gets the product gets the same behaviour, with a value that may differ from one to the next. `default` is the standard value; an edition's own value is kept in that edition's record, not here. A setting that only an extension uses names it (`"extension": "X-01"`).
 
 ## extensions
 
-`{ "id": "X-01", "name", "description", "requires": [], "excludes": [] }`. An extension is an optional part of the product that some clients use and others do without. Name it after what it does ("Carrier labels"), never after a client: one client may use it, several, or none yet. `description` says in plain words what it adds. `requires` lists the extensions this one needs in order to work (it is then never used without them, and it may build on them); `excludes` lists the ones it cannot be used together with. Leave both out when there is nothing to say. `requires` may not go in a circle, and an extension may not exclude one it needs.
+`{ "id": "X-01", "name", "description", "requires": [], "excludes": [] }`. An extension is an optional part of the product: some of those who get the product get it, and the others do without. Name it after what it does ("Carrier labels"), never after who asked for it: one may use it, several, or nobody yet. `description` says in plain words what it adds. `requires` lists the extensions this one needs in order to work (it is then never used without them, and it may build on them); `excludes` lists the ones it cannot be used together with. Leave both out when there is nothing to say. `requires` may not go in a circle, and an extension may not exclude one it needs.
 
 Everything that belongs to an extension says so with `"extension": "X-01"`: an actor, an entity, an event, a workflow, a rule, a record, an exception, a setting, and also a single step of a core workflow or a single transition of a core entity. The steps of an extension's workflow and the transitions of an extension's entity belong to it without saying so.
 
@@ -152,13 +154,21 @@ Two rules, which the gap checker enforces:
 
 The checker also takes the extensions out and checks what is left: the spec must be whole with no extension, and with each extension alone.
 
-**Moving a core feature out**, because some client must not have it: add the extension, mark the feature's items with it, and run `check`. Every core item that still depends on it is listed. That list is what would break: it goes to the user before anything else changes.
+**Moving a core feature out**, because someone who gets the product must not have it: add the extension, mark the feature's items with it, and run `check`. Every core item that still depends on it is listed. That list is what would break: it goes to the user before anything else changes.
 
 ## assumptions
 
 `{ "id", "statement", "about": [], "confirmed": false, "confirmed_words": "" }`
 
-Only the Project Manager (the lead conversation) sets `confirmed` to true, and only after the user answered, with their answer in `confirmed_words`. If the user corrects an assumption, change the model to what they said and remove the assumption.
+Only the Product Manager (the lead conversation) sets `confirmed` to true, and only after the user answered, with their answer in `confirmed_words`. If the user corrects an assumption, change the model to what they said and remove the assumption.
+
+## Decided in a takeover
+
+While the user is away and has asked the Product Manager to stand in for them, the Product Manager may settle the goal or an assumption for them. It never writes words the user did not write. It adds a mark instead, on the goal or on the assumption:
+
+`"takeover": { "n": 1, "kind": "choice", "why": "", "touches": ["money"] }`
+
+`n` is the number of the takeover. `kind` is `choice` (a preference the user never stated) or `assumption` (a fact they never stated, taken with the most cautious answer, and built as a setting wherever it can be). `why` says why the user would agree, from their goal and their own words. `touches` names what it bears on, when it bears on any of `money`, `law`, `safety` or `personal-data`. The orchestrator accepts a mark only while that takeover runs or for the takeover that made it, and shows every one to the user first when they are back. Only the Product Manager writes it; no agent does.
 
 ## open_questions
 

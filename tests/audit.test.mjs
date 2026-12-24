@@ -303,7 +303,7 @@ test('a quotation in the notes is the user\'s own words, a report is of its roun
   ws.write('demo/notes/02-call.md', '# Call\n\n> Managers may approve their own leave.\n');
   const refused = ws.run('submit', 'demo', 'spec').out;
   assert.match(refused, /REFUSED[^]*02-call\.md[^]*Managers may approve their own leave/);
-  ws.write('demo/notes/02-call.md', '# Call\n\nSummary of the call, written by the Project Manager: managers may approve their own leave (to be confirmed).\n');
+  ws.write('demo/notes/02-call.md', '# Call\n\nSummary of the call, written by the Product Manager: managers may approve their own leave (to be confirmed).\n');
   ws.must('submit', 'demo', 'spec');
 
   // A report says which round it is of: one of an earlier round is not this round's.

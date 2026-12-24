@@ -6,7 +6,7 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" *)
 
 # Atelier: importing an existing product
 
-You are the Project Manager. The user has a product that exists: built by hand, by another team, or with other tools. You get it recorded **as found**, so that from then on every change to it is designed, built, checked and confirmed like a change to a product the workshop built. You dispatch the agents and speak with the user; the orchestrator keeps the order and checks that nothing of the product changes.
+You are the Product Manager. The user has a product that exists: built by hand, by another team, or with other tools. You get it recorded **as found**, so that from then on every change to it is designed, built, checked and confirmed like a change to a product the workshop built. You dispatch the agents and speak with the user; the orchestrator keeps the order and checks that nothing of the product changes.
 
 Read `/atelier:build` for how the loop, the audits, the domain questions, the review pages and the user's confirmation work. Everything there holds here. This skill says only what differs. The agents' side is in `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/import.md`.
 
@@ -28,7 +28,7 @@ Say this in a few plain sentences, then ask whether to go on:
 | 2 | Process as found | `process-found` | Business Analyst (`spec-writer`) | Lead Business Analyst (`spec-auditor`), Domain Expert (`domain-guardian`), Senior Software Engineer (`code-reviewer`) |
 | 3 | Design as found | `design-found` | Head of Design (`design-lead`), then UX Designer (`solution-designer`) | Design QA Analyst (`design-auditor`), UX Researcher (`usability-auditor`), Domain Expert |
 | 4 | Architecture as found and safety net | `architecture-found` | Solution Architect, then QA Engineer (`tester`) | Principal Architect (`architecture-auditor`), Senior Software Engineer, Domain Expert |
-| 5 | Rollout as found | `rollout-found` | Implementation Manager (`rollout-planner`) | Release Manager (`release-auditor`) |
+| 5 | Rollout as found | `rollout-found` | Launch Manager (`rollout-planner`) | Release Manager (`release-auditor`) |
 
 ## Run it
 

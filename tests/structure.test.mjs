@@ -227,7 +227,7 @@ test('every phase gets a review page made from its files, and nobody edits it', 
 
   // Phase 1: the process can be walked step by step, and what waits for a yes is on top.
   let html = page(ws, 'spec');
-  assert.match(html, /<title>Demo: Business Analysis<\/title>/);
+  assert.match(html, /<title>Demo: Discovery and Requirements<\/title>/);
   assert.match(html, /Confirmed by Tester on \d{4}-\d\d-\d\d: “Yes, confirmed\.”/, 'the page is written again at the confirmation');
   for (const label of ['The goal', 'Walk the process', 'Roles', 'Record lifecycle', 'Rules', 'Exceptions', 'Waiting for your yes', 'How it was checked']) assert.ok(html.includes(`data-label="${label}"`), `no tab "${label}"`);
   const step = spec.workflows[0].steps[0];
@@ -378,7 +378,7 @@ test('one branch per product: every session saves there, unconfirmed work includ
   const synced = b.must('sync');
   assert.match(synced, /up to date with origin, branch main/);
   assert.match(synced, /This copy has branch "claude\/thread-b" checked out\. The workshop saves to "main" all the same/);
-  assert.match(synced, /demo: Phase 1 of 9, Business Analysis, in progress \(work the user has not confirmed yet; it carries on from here\)\. Run: next demo/);
+  assert.match(synced, /demo: Phase 1 of 9, Discovery and Requirements, in progress \(work the user has not confirmed yet; it carries on from here\)\. Run: next demo/);
   assert.ok(fs.existsSync(path.join(b.root, 'demo/notes/01.md')));
   assert.match(fs.readFileSync(path.join(b.root, 'user-words', fs.readdirSync(path.join(b.root, 'user-words'))[0]), 'utf8'), /The clinic loses a referral a week\. That is what it must fix\./);
   b.write('demo/notes/02.md', 'Said in the second session.\n');
@@ -450,7 +450,7 @@ test('the names the user sees are the professional ones, everywhere the workshop
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
   const next = nextOf(ws, 'demo');
-  assert.deepEqual([next.phase, next.title], [1, 'Business Analysis']);
+  assert.deepEqual([next.phase, next.title], [1, 'Discovery and Requirements']);
   assert.equal(next.maker_title, 'Business Analyst');
   assert.equal(next.stage, 'spec', 'the stage ids that files and commands use did not change');
   const status = ws.must('status', 'demo');

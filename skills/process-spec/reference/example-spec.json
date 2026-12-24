@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 1,
+  "workshop_spec": 2,
   "version": 1,
   "solution": {
     "name": "Leave requests",
@@ -25,6 +25,7 @@
   "technology": {
     "platform": "web",
     "platform_reason": "Operators have only their own phones on the floor and supervisors share an office PC, so a responsive web app reaches both without installs.",
+    "interface": "Employees, supervisors and the HR officer use it in a browser, on a phone or the office PC: they fill in short forms and tap to decide, and they get back lists, the state of each request and the leave balance. Nothing else exchanges with it.",
     "devices": [
       "operator's own phone",
       "shared office PC"

@@ -82,7 +82,7 @@ export const PROTOTYPE_TOKENS = 'design/prototype/tokens.css';
 export const STAGES = [
   {
     id: 'spec',
-    title: 'Business Analysis',
+    title: 'Discovery and Requirements',
     steps: '1 Process research, 2 User research',
     maker: 'spec-writer',
     auditors: ['spec-auditor', 'domain-guardian'],
@@ -113,16 +113,18 @@ export const STAGES = [
   {
     id: 'wireframes',
     title: 'Wireframing',
-    steps: '5 Wireframes',
+    steps: '5 Wireframes: what the user meets at each step, what they can do there, how the product responds',
     maker: 'solution-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/wireframes'],
+    // What it must hold follows the form the Head of Design chose for this
+    // product (requiredFiles). These are the files of a product drawn as screens.
     required: ['design/wireframes/index.html', 'design/wireframes/messages.json'],
   },
   {
     id: 'visual-system',
     title: 'Visual Design',
-    steps: 'the look for steps 6 to 8, for the components the wireframes use',
+    steps: 'how the product presents itself, clearly and consistently, for steps 6 to 8',
     maker: 'design-lead',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/visual'],
@@ -131,7 +133,7 @@ export const STAGES = [
   {
     id: 'prototype',
     title: 'UI Design and Prototyping',
-    steps: '6 User interface, 7 Prototype, 8 Usability test',
+    steps: '6 User interface, 7 Prototype, 8 Usability test: something a person can try before it is built',
     maker: 'ui-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/prototype', 'design/usability-test.md'],
@@ -159,7 +161,7 @@ export const STAGES = [
   {
     id: 'rollout',
     title: 'Rollout and Adoption',
-    steps: '11 Selective deployment, 12 Hypercare, 13 Full deployment',
+    steps: '11 First limited release, 12 Close watch, 13 Release to everyone',
     maker: 'rollout-planner',
     auditors: ['release-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['rollout'],
@@ -173,7 +175,9 @@ export const STAGES = [
 export const SPRINT_CHECKERS = ['tester', 'code-reviewer'];
 
 // The team. Nobody manages anybody: the orchestrator keeps the order, and
-// every role answers to the Product Owner through the Project Manager.
+// every role answers to the Product Owner through the Product Manager, which
+// is the lead conversation itself. During a takeover the Product Manager also
+// stands in for the Product Owner (see "takeover" below).
 export const ROLES = {
   'spec-writer': 'Business Analyst',
   'design-lead': 'Head of Design',
@@ -181,7 +185,7 @@ export const ROLES = {
   'ui-designer': 'UI Designer',
   architect: 'Solution Architect',
   builder: 'Software Engineer',
-  'rollout-planner': 'Implementation Manager',
+  'rollout-planner': 'Launch Manager',
   'domain-guardian': 'Domain Expert',
   'spec-auditor': 'Lead Business Analyst',
   'design-auditor': 'Design QA Analyst',
@@ -192,9 +196,9 @@ export const ROLES = {
   'release-auditor': 'Release Manager',
 };
 export const USER_ROLE = 'Product Owner';
-export const LEAD_ROLE = 'Project Manager';
+export const LEAD_ROLE = 'Product Manager';
 export const roleTitle = (id) => ROLES[id] || id;
-// A role as the Project Manager needs it: the name people read, and the agent to dispatch.
+// A role as the Product Manager needs it: the name people read, and the agent to dispatch.
 export const who = (id) => (ROLES[id] ? `${ROLES[id]} (agent "${id}")` : `"${id}"`);
 export const whoAll = (ids) => ids.map(who).join(', ');
 
@@ -274,6 +278,135 @@ export const makersOf = (stage) => (Array.isArray(stage.makers) && stage.makers.
 // "Phase 3 of 9, Task Analysis and Information Architecture"
 export const phaseName = (id) => `${IMPORT_IDS.includes(id) ? 'Import step' : 'Phase'} ${stageIndex(id) + 1} of ${pipelineHolding(id).length}, ${stageDef(id).title}`;
 export const phaseWord = (id) => (IMPORT_IDS.includes(id) ? 'import step' : 'phase');
+
+// ---------- any interface, not only screens ----------
+// An interface is any point where someone, or something, exchanges with the
+// product. Phases 4, 5 and 6 each answer one question about it. The form the
+// answer takes is not fixed: the Head of Design chooses it for the product in
+// the design direction and writes down why, in INTERFACE_FILE. A phase whose
+// question truly does not apply says so there, with the reason, and holds
+// one short file that repeats it. A product that has no such file (it was
+// designed before this existed) is drawn as screens, as every product was.
+export const INTERFACE_FILE = 'design/direction/interface.json';
+export const DESIGN_PHASES = {
+  wireframes: {
+    dir: 'design/wireframes',
+    open: 'design/wireframes/index.html',
+    question: 'What does the user meet at each step, what can they do there, and how does the product respond?',
+  },
+  'visual-system': {
+    dir: 'design/visual',
+    open: 'design/visual/system/preview/index.html',
+    question: 'How does the product present itself, so that it is clear and consistent?',
+  },
+  prototype: {
+    dir: 'design/prototype',
+    open: 'design/prototype/index.html',
+    question: 'Can someone try it before it is built?',
+  },
+};
+export const DESIGN_PHASE_IDS = Object.keys(DESIGN_PHASES);
+export const notApplicableFile = (stageId) => `${DESIGN_PHASES[stageId].dir}/does-not-apply.md`;
+const MIN_REASON_CHARS = 20;
+const isHtml = (rel) => /\.html?$/i.test(String(rel || ''));
+
+// The answers of one solution, read from its interface file. `declared` is
+// false when the file does not exist. Every phase comes back whole:
+// { applies, form, why, open, html }. `html` says that the answer opens in a
+// browser, which is when the checks made for screens apply to it.
+export function interfaceAnswers(solutionDir) {
+  const screens = (id) => ({ applies: true, form: 'screens, as HTML pages', why: '', open: DESIGN_PHASES[id].open, html: true });
+  const out = { declared: false, interface: '', phases: Object.fromEntries(DESIGN_PHASE_IDS.map((id) => [id, screens(id)])), problems: [] };
+  const file = path.join(solutionDir, INTERFACE_FILE);
+  if (!exists(file)) return out;
+  out.declared = true;
+  let data;
+  try { data = readJson(file); } catch (e) { out.problems.push(`${INTERFACE_FILE} is not valid JSON: ${e.message}`); return out; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) { out.problems.push(`${INTERFACE_FILE} must be a JSON object.`); return out; }
+  out.interface = typeof data.interface === 'string' ? data.interface.trim() : '';
+  if (out.interface.length < MIN_REASON_CHARS) out.problems.push(`${INTERFACE_FILE} needs "interface": in plain words, who or what exchanges with the product, where, and how they give and receive information. It is taken from the spec, not picked from a list of kinds.`);
+  const given = data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers) ? data.answers : {};
+  for (const id of DESIGN_PHASE_IDS) {
+    const a = given[id];
+    const q = DESIGN_PHASES[id].question;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) { out.problems.push(`${INTERFACE_FILE} has no answer for "${id}". Its question: ${q} Say which form the answer takes for this product and why, or that the question does not apply and why.`); continue; }
+    const why = typeof a.why === 'string' ? a.why.trim() : '';
+    if (a.applies === false) {
+      if (why.length < MIN_REASON_CHARS) out.problems.push(`${INTERFACE_FILE} says the question of "${id}" does not apply, without a reason. The user reads the reason when they confirm: write "why".`);
+      out.phases[id] = { applies: false, form: '', why, open: notApplicableFile(id), html: false };
+      continue;
+    }
+    const form = typeof a.form === 'string' ? a.form.trim() : '';
+    if (!form) out.problems.push(`${INTERFACE_FILE}: "${id}" names no "form". In a few words, the form its answer takes for this product.`);
+    if (why.length < MIN_REASON_CHARS) out.problems.push(`${INTERFACE_FILE}: "${id}" does not say why this form fits this product ("why"). The user reads it when they confirm.`);
+    const open = typeof a.open === 'string' && a.open.trim() ? a.open.trim().replace(/\\/g, '/') : DESIGN_PHASES[id].open;
+    const abs = path.resolve(solutionDir, open);
+    const dir = path.resolve(solutionDir, DESIGN_PHASES[id].dir);
+    if (abs === dir || !isInside(dir, abs)) out.problems.push(`${INTERFACE_FILE}: "${id}" opens "${open}", which is not a file inside ${DESIGN_PHASES[id].dir}/. "open" names the file a person opens first to see the answer.`);
+    out.phases[id] = { applies: true, form, why, open, html: isHtml(open) };
+  }
+  return out;
+}
+
+// The files a stage must hold before it is handed in.
+export function requiredFiles(solutionDir, stage) {
+  if (stage.id === DIRECTION_STAGE) return [...stage.required, INTERFACE_FILE];
+  if (!DESIGN_PHASES[stage.id]) return stage.required;
+  const a = interfaceAnswers(solutionDir).phases[stage.id];
+  if (stage.id === 'wireframes') return [a.applies ? a.open : notApplicableFile(stage.id), MESSAGE_TEXTS];
+  if (!a.applies) return [notApplicableFile(stage.id)];
+  if (stage.id === VISUAL_STAGE) return ['design/visual/visual.md', `${SYSTEM_PARTS.look.dir}/${SYSTEM_PARTS.look.manifest}`, a.open];
+  return [a.open, ...(a.html ? [PROTOTYPE_TOKENS] : []), 'design/usability-test.md'];
+}
+
+// ---------- takeover ----------
+// While the user is away, the Product Manager can stand in for them: it
+// decides what they would decide and confirms phases for them, so that the
+// work does not stop. A takeover starts on the user's own message and ends
+// with their next one. Its record is one file of the workspace; whether it
+// still runs is read from the signed record of the user's messages, never
+// from the file alone.
+export const TAKEOVER_FILE = 'takeover.json';
+export const AWAY_PAGE = 'while-you-were-away.html';
+// The three things that wait for the user in every takeover, unless they
+// named one in the message that started it.
+export const TAKEOVER_WAITS = {
+  export: 'exporting the product',
+  'delete-old-data': 'deleting data that existed before the takeover',
+  online: 'going online, opening accounts or spending money',
+};
+// What an assumption made for the user may touch, shown first on their return.
+export const TAKEOVER_TOUCHES = ['money', 'law', 'safety', 'personal-data'];
+
+export function readTakeover(rootDir) {
+  let data = null;
+  try { data = readJson(path.join(rootDir, TAKEOVER_FILE)); } catch { /* none yet */ }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+  return { n: Number.isInteger(data.n) ? data.n : 0, active: data.active && typeof data.active === 'object' ? data.active : null, log: Array.isArray(data.log) ? data.log : [] };
+}
+
+// Where a takeover stands. It runs while the user has written nothing since
+// the message it started on. `ended_by` is the number of the message that
+// ended it, when one did.
+export function takeoverStanding(rootDir) {
+  const record = readTakeover(rootDir);
+  const active = record.active;
+  if (!active) return { record, active: null, ended_by: null };
+  const turn = readTurn(rootDir);
+  const trusted = trustedMessages(rootDir);
+  const later = trusted && !trusted.problem ? trusted.messages.filter((m) => m.turn > active.turn).map((m) => m.turn) : [];
+  const endedBy = later.length ? Math.min(...later) : turn !== null && turn > active.turn ? turn : null;
+  // A record of messages that cannot be checked here vouches for nothing:
+  // the Product Manager then has no more authority than on any other day.
+  const unverifiable = trusted === null || Boolean(trusted.problem) || turn === null;
+  return { record, active: endedBy === null && !unverifiable ? active : null, ended_by: endedBy, unverifiable: endedBy === null && unverifiable };
+}
+
+// The phases of a solution that were confirmed for the user in a takeover
+// and that the user has not endorsed since.
+export function unendorsedStages(state) {
+  return idsOf(state).filter((id) => { const c = state.stages[id] && state.stages[id].confirmed; return Boolean(c && c.takeover && !c.takeover.endorsed); });
+}
 
 // Folders the workshop does not read. The first list is never read, wherever
 // it sits. The second holds names that are also ordinary words (a module for

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { workspace, nextOf } from './helpers.mjs';
+import { workspace, nextOf, PLUGIN } from './helpers.mjs';
 import { product, gitInit } from './product.mjs';
 import { checkSpec, emptySpec } from '../scripts/spec.mjs';
 
@@ -14,7 +14,7 @@ test('a to-do list for one person is a complete process, with no company in it',
     ...emptySpec('To-do list', 'todo'),
     solution: { name: 'Todo', slug: 'todo', summary: 'Keeps the things one person wants to do.', current_process: 'Paper notes that get lost.', target_process: 'The person writes and ticks off; the list keeps everything.', out_of_scope: [] },
     goal: { problem: 'Notes get lost.', statement: 'Nothing I note is forgotten.', success_measures: ['No task missed in a week'], confirmed_words: 'Yes, that is it.' },
-    technology: { platform: 'mobile', platform_reason: 'The phone is always at hand', devices: ['phone'], stack: 'open', hosting: 'open', ui_language: 'en', constraints: [], source: 'the user' },
+    technology: { platform: 'mobile', platform_reason: 'The phone is always at hand', interface: 'One person, on a phone screen, by touch: they type a task and tick it off, and get the list back.', devices: ['phone'], stack: 'open', hosting: 'open', ui_language: 'en', constraints: [], source: 'the user' },
     outcomes: [{ id: 'O-01', statement: 'Every noted task is done or dropped on purpose', measures: ['Open tasks past their day'] }],
     actors: [{ id: 'A-01', name: 'Me', kind: 'human', goals: ['Forget nothing'], work_context: 'On the phone, between other things' }],
     entities: [{
@@ -34,6 +34,18 @@ test('a to-do list for one person is a complete process, with no company in it',
   const { errors, blockers } = checkSpec(spec);
   assert.deepEqual(errors, []);
   assert.deepEqual(blockers, []);
+  // Phase 1 decides whether the product has an interface, in plain words.
+  const none = checkSpec({ ...spec, technology: { ...spec.technology, interface: '' } }).errors;
+  assert.ok(none.some((e) => e.where === 'technology.interface' && /does anyone or anything interact with this product, who or what, and how do they give it something and get something back/.test(e.message)));
+  // A spec written before that question existed is still read.
+  assert.deepEqual(checkSpec({ ...spec, workshop_spec: 1, technology: { ...spec.technology, interface: '' } }).errors, []);
+  // The two worked examples, one person and a company, are both whole.
+  for (const name of ['example-todo.json', 'example-spec.json']) {
+    const example = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'skills/process-spec/reference', name), 'utf8'));
+    const checked = checkSpec(example);
+    assert.deepEqual([name, checked.errors, checked.blockers], [name, [], []]);
+    assert.ok(example.technology.interface.length > 40);
+  }
   // The name may be Todo; a fact may not.
   assert.ok(checkSpec({ ...spec, goal: { ...spec.goal, problem: 'todo' } }).errors.some((e) => /Placeholder/.test(e.message)));
 });

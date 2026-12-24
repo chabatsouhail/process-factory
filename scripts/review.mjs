@@ -9,7 +9,9 @@ import path from 'node:path';
 import {
   STAGES, stageIndex, stageDef, makersOf, pipelineOf, IMPORT_IDS, IMPORT_DIRNAME, roleTitle, readJson, exists, listFiles, readAuditReport, loadBuildPlan,
   SYSTEM_PARTS, USER_ROLE, MESSAGE_TEXTS, SPRINT_CHECKERS, REVIEW_DIRNAME,
+  DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, notApplicableFile, INTERFACE_FILE, LEAD_ROLE, TAKEOVER_WAITS,
 } from './lib.mjs';
+import { takeoverMark } from './spec.mjs';
 
 const MAX_SCREEN_FILES = 150;
 const MAX_SCREEN_BYTES = 8 * 1024 * 1024;
@@ -136,10 +138,10 @@ const facts = (pairs) => `<dl class="facts">${pairs.filter(([, v]) => v !== unde
 const block = (label, html) => `<section class="block" data-c="${esc(label)}">${html}</section>`;
 
 const tabPlain = (label, html) => ({ label, html });
-const tabDoc = (label, text, missing) => {
-  if (!String(text || '').trim()) return { label, html: `<p class="muted">${esc(missing || 'This file is empty or missing.')}</p>` };
+const tabDoc = (label, text, missing, intro = '') => {
+  if (!String(text || '').trim()) return { label, html: `${intro}<p class="muted">${esc(missing || 'This file is empty or missing.')}</p>` };
   const parts = sectionsOf(text);
-  return { label, html: parts.map((p) => block(p.title || label, `${p.title ? `<h3>${inline(p.title)}</h3>` : ''}${md(p.body)}`)).join('\n') };
+  return { label, html: intro + parts.map((p) => block(p.title || label, `${p.title ? `<h3>${inline(p.title)}</h3>` : ''}${md(p.body)}`)).join('\n') };
 };
 // Cards to flip through: [{ title, html, tags }].
 const tabCards = (label, cards, intro = '') => ({ label, html: cards.length
@@ -178,8 +180,8 @@ function inlineAssets(html, fileDir, rootDir) {
   return /<\/body>/i.test(out) ? out.replace(/<\/body>/i, `${NAV_SCRIPT}</body>`) : out + NAV_SCRIPT;
 }
 
-function tabScreens(label, dir, relShown, intro) {
-  if (!exists(path.join(dir, 'index.html'))) return { label, html: `<p class="muted">${esc(relShown)}/index.html is missing.</p>` };
+function tabScreens(label, dir, relShown, intro, entry = 'index.html') {
+  if (!exists(path.join(dir, entry))) return { label, html: `<p class="muted">${esc(relShown)}/${esc(entry)} is missing.</p>` };
   const files = {};
   const names = [];
   let bytes = 0;
@@ -195,9 +197,47 @@ function tabScreens(label, dir, relShown, intro) {
     const task = [...new Set([...html.matchAll(/data-task\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]))].join(', ');
     names.push({ name, title: (title || '').trim() || name, task });
   }
-  names.sort((a, b) => (a.name === 'index.html' ? -1 : b.name === 'index.html' ? 1 : a.name.localeCompare(b.name)));
-  const data = JSON.stringify({ entry: 'index.html', files, names }).replace(/</g, '\\u003c');
-  return { label, wide: true, html: `${intro || ''}${cut ? '<p class="muted">Only the first screens are shown here: the folder is too large for one page. Open the files themselves for the rest.</p>' : ''}<div class="screens" data-c="${esc(label)}"><script type="application/json">${data}</script></div><p class="muted">The files themselves are in <code>${esc(relShown)}/</code>; <code>index.html</code> opens by double click.</p>` };
+  names.sort((a, b) => (a.name === entry ? -1 : b.name === entry ? 1 : a.name.localeCompare(b.name)));
+  const data = JSON.stringify({ entry, files, names }).replace(/</g, '\\u003c');
+  return { label, wide: true, html: `${intro || ''}${cut ? '<p class="muted">Only the first screens are shown here: the folder is too large for one page. Open the files themselves for the rest.</p>' : ''}<div class="screens" data-c="${esc(label)}"><script type="application/json">${data}</script></div><p class="muted">The files themselves are in <code>${esc(relShown)}/</code>; <code>${esc(entry)}</code> opens by double click.</p>` };
+}
+
+// ---------- a design phase in the form chosen for the product ----------
+// Phases 4, 5 and 6 answer a question. When the answer is pages that open in
+// a browser, the page shows them in a viewer to click through. Any other
+// form is shown as it is written: the file to open first, then the others.
+const TEXT_FILE = /\.(md|markdown|txt|json|ya?ml|csv|tsv|log|sh|ps1|bat|toml|ini|xml|svg|cast)$/i;
+const MAX_FORM_BYTES = 400 * 1024;
+function formIntro(stageId, a, declared) {
+  const q = DESIGN_PHASES[stageId].question;
+  if (!a.applies) return `<p class="lead">This phase's question: ${esc(q)}</p><p class="warn">It was judged not to apply to this product. The reason: ${esc(a.why)}</p>`;
+  return `<p class="lead">This phase answers: ${esc(q)}</p>${declared ? `<p class="muted">The form chosen for this product: <strong>${esc(a.form)}</strong>. Why: ${esc(a.why)}</p>` : ''}`;
+}
+function tabForm(label, solutionDir, stageId, viewerIntro) {
+  const all = interfaceAnswers(solutionDir);
+  const a = all.phases[stageId];
+  const intro = formIntro(stageId, a, all.declared);
+  if (!a.applies) return tabDoc(label, readText(path.join(solutionDir, notApplicableFile(stageId))), `${notApplicableFile(stageId)} is missing.`, intro);
+  const open = path.join(solutionDir, a.open);
+  if (a.html) {
+    const dir = path.dirname(open);
+    return tabScreens(label, dir, path.relative(solutionDir, dir).split(path.sep).join('/'), `${intro}${viewerIntro || ''}`, path.basename(open));
+  }
+  const dir = path.join(solutionDir, stageId === 'visual-system' ? path.dirname(a.open) : DESIGN_PHASES[stageId].dir);
+  const files = [open, ...listFiles(dir).filter((x) => x !== open).sort()].filter((x, i, l) => l.indexOf(x) === i && exists(x));
+  let bytes = 0;
+  const shown = [];
+  for (const file of files) {
+    const rel = path.relative(solutionDir, file).split(path.sep).join('/');
+    if (rel === MESSAGE_TEXTS || /(^|\/)system\//.test(rel.replace(/^design\/visual\//, '')) || /tokens\.json$/.test(rel)) continue;
+    let size = 0;
+    try { size = fs.statSync(file).size; } catch { continue; }
+    if (!TEXT_FILE.test(file) || bytes + size > MAX_FORM_BYTES) { shown.push(block(rel, `<h3><code>${esc(rel)}</code></h3><p class="muted">Not shown here (${TEXT_FILE.test(file) ? 'the page would grow too large' : 'not a text file'}). Open the file itself.</p>`)); continue; }
+    bytes += size;
+    const text = readText(file);
+    shown.push(block(rel, `<h3><code>${esc(rel)}</code>${file === open ? ' <span class="pill passed">open this first</span>' : ''}</h3>${/\.(md|markdown)$/i.test(file) ? md(text) : `<pre>${esc(text)}</pre>`}`));
+  }
+  return { label, html: `${intro}${shown.join('\n') || '<p class="muted">Nothing is written yet.</p>'}` };
 }
 
 // ---------- the spec, made walkable ----------
@@ -293,9 +333,9 @@ function specTabs(spec, names) {
   const tech = spec.technology || {};
   const story = block('The goal', `<h3>The problem</h3><p>${esc(goal.problem || 'Not stated yet.')}</p><h3>What the product must achieve</h3><p class="lead">${esc(goal.statement || 'Not stated yet.')}</p>
     <h3>How success is measured</h3>${list(goal.success_measures).length ? `<ul>${list(goal.success_measures).map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : '<p class="muted">No measure yet.</p>'}
-    ${goal.confirmed_words ? `<p class="said">You confirmed this goal in your words: “${esc(goal.confirmed_words)}”</p>` : '<p class="warn">You have not confirmed this goal in your own words yet.</p>'}`)
+    ${goal.confirmed_words ? `<p class="said">You confirmed this goal in your words: “${esc(goal.confirmed_words)}”</p>` : takeoverMark(goal.takeover) ? `<p class="warn">This goal was chosen for you by the ${esc(LEAD_ROLE)} while you were away (takeover ${esc(goal.takeover.n)}). Why: ${esc(goal.takeover.why)}</p>` : '<p class="warn">You have not confirmed this goal in your own words yet.</p>'}`)
     + block('The process today and tomorrow', facts([['In one sentence', esc(sol.summary)], ['Today', esc(sol.current_process)], ['With the product', esc(sol.target_process)], ['Left out on purpose', list(sol.out_of_scope).length ? `<ul class="tight">${list(sol.out_of_scope).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '']]))
-    + block('Where it runs', facts([['Platform', esc(tech.platform)], ['Why', esc(tech.platform_reason)], ['Devices', esc(list(tech.devices).join(', '))], ['Interface language', esc(tech.ui_language)], ['Stack', esc(tech.stack)], ['Hosting', esc(tech.hosting)], ['Constraints', esc(list(tech.constraints).join('; '))]]));
+    + block('Where it runs', facts([['Where it runs', esc(tech.platform)], ['Why', esc(tech.platform_reason)], ['Who or what uses it, and how', esc(tech.interface)], ['Devices', esc(list(tech.devices).join(', '))], ['Interface language', esc(tech.ui_language)], ['Stack', esc(tech.stack)], ['Hosting', esc(tech.hosting)], ['Constraints', esc(list(tech.constraints).join('; '))]]));
 
   const exceptionsAt = new Map();
   for (const x of list(spec.exceptions)) for (const at of list(x.arises_at)) (exceptionsAt.get(at) || exceptionsAt.set(at, []).get(at)).push(x);
@@ -312,10 +352,12 @@ function specTabs(spec, names) {
         ${ex.length ? `<h4>What can go wrong here</h4>${ex.map((x) => `<div class="edge-case"><strong>${idTag(x.id)} ${esc(x.name)}</strong><p>When: ${esc(x.condition)}</p><p>Handled by ${x.handled_by ? named(names, x.handled_by) : 'nobody named'}: ${esc(x.handling)}</p><p>Ends as: ${esc(x.result)}</p></div>`).join('')}` : ''}` });
     });
   }
-  const open = list(spec.assumptions).filter((a) => !a.confirmed);
+  const open = list(spec.assumptions).filter((a) => !a.confirmed && !takeoverMark(a.takeover));
+  const decided = list(spec.assumptions).filter((a) => !a.confirmed && takeoverMark(a.takeover));
   const asked = list(spec.open_questions).filter((q) => !String(q.answer || '').trim());
   const waiting = `${block('Waiting for your yes', `<h3>Assumptions that still need your yes</h3>${open.length ? `<ul>${open.map((a) => `<li>${idTag(a.id)} ${esc(a.statement)}</li>`).join('')}</ul>` : '<p>None. Every assumption below carries your own words.</p>'}
     <h3>Questions without an answer</h3>${asked.length ? `<ul>${asked.map((q) => `<li>${idTag(q.id)} ${esc(q.question)}</li>`).join('')}</ul>` : '<p>None.</p>'}`)}
+    ${decided.length ? block('Decided for you while you were away', `<h3>Decided for you while you were away</h3><p class="muted">A choice is a preference you never stated. An assumption is a fact you never stated, taken with the most cautious answer.</p>${table(['', 'What', 'Sort', 'Why'], decided.map((a) => [idTag(a.id), esc(a.statement), esc(a.takeover.kind), esc(a.takeover.why)]))}`) : ''}
     ${block('What you already settled', `<h3>What you already settled</h3>${table(['', 'Assumption', 'Your words'], list(spec.assumptions).filter((a) => a.confirmed).map((a) => [idTag(a.id), esc(a.statement), `“${esc(a.confirmed_words || '')}”`]), 'Nothing yet.')}
     ${table(['', 'Question', 'Your answer'], list(spec.open_questions).filter((q) => String(q.answer || '').trim()).map((q) => [idTag(q.id), esc(q.question), esc(q.answer)]), 'No question has been answered yet.')}`)}`;
   return [
@@ -416,6 +458,7 @@ function stageTabs(ctx, spec, names) {
         tabDoc('How it speaks', `${file('design/direction/content-guide.md')}\n\n${file('design/direction/system/content-guide.md')}`),
         tabDoc('Patterns', file('design/direction/system/patterns.md')),
         tabPlain('Name and tone', block('Name and tone', brandHtml(solutionDir, 'rules'))),
+        tabPlain('The interface and its three phases', interfaceHtml(solutionDir)),
       ];
     }
     case 'tasks': return [
@@ -423,25 +466,26 @@ function stageTabs(ctx, spec, names) {
       tabDoc('App map', file('design/information-architecture.md')),
     ];
     case 'wireframes': return [
-      tabScreens('Screens', path.join(solutionDir, 'design/wireframes'), 'design/wireframes', '<p class="muted">Grey boxes on purpose: placement, controls and real wording, no look yet. Click through them as you would use them.</p>'),
+      tabForm(interfaceAnswers(solutionDir).declared ? 'What the user meets' : 'Screens', solutionDir, 'wireframes', '<p class="muted">Grey boxes on purpose: placement, controls and real wording, no look yet. Click through them as you would use them.</p>'),
       tabPlain('Wording', block('Wording of the messages', messageTabs(solutionDir, names).html)),
       ...(file('design/wireframes/additions.md').trim() ? [tabDoc('Additions', file('design/wireframes/additions.md'))] : []),
     ];
-    case 'visual-system': return [
-      tabScreens('Components', path.join(solutionDir, 'design/visual/system/preview'), 'design/visual/system/preview', '<p class="muted">Every colour, type size and component, each in every state the screens use it in.</p>'),
+    case 'visual-system': return interfaceAnswers(solutionDir).phases['visual-system'].applies ? [
+      tabForm(interfaceAnswers(solutionDir).declared ? 'How it presents itself' : 'Components', solutionDir, 'visual-system', '<p class="muted">Every colour, type size and component, each in every state the interface uses it in.</p>'),
       tabDoc('Where each is used', file('design/visual/visual.md')),
       tabCards('Component by component', cardsFromDoc(file('design/visual/system/components.md'))),
       tabPlain('Logo, colours, typefaces', block('Logo, colours, typefaces', brandHtml(solutionDir, 'look'))),
-    ];
+    ] : [tabForm('How it presents itself', solutionDir, 'visual-system')];
     case 'prototype': return [
-      tabScreens('Prototype', path.join(solutionDir, 'design/prototype'), 'design/prototype', '<p class="muted">The real look, clickable from start to done for every task, exceptions included. Nothing is saved: state changes are simulated in the page.</p>'),
-      tabDoc('Test with real users', file('design/usability-test.md')),
+      tabForm(interfaceAnswers(solutionDir).declared ? 'Something to try' : 'Prototype', solutionDir, 'prototype', '<p class="muted">The real look, clickable from start to done for every task, exceptions included. Nothing is saved: state changes are simulated in the page.</p>'),
+      ...(interfaceAnswers(solutionDir).phases.prototype.applies ? [tabDoc('Test with real users', file('design/usability-test.md'))] : []),
       ...(file('design/prototype/additions.md').trim() ? [tabDoc('Additions', file('design/prototype/additions.md'))] : []),
     ];
     case 'architecture': return [
-      tabPlain('Technology in plain words', block('Technology', facts([['Stack', esc(plan.stack)], ['Set up with', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run with', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Tested with', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Deployment guide', esc(plan.deploy_guide)], ['Code in', esc(list(plan.code_paths).join(', '))], ['Tests in', esc(list(plan.test_paths).join(', '))]]))),
+      tabPlain('Technology in plain words', block('Technology', facts([['Stack', esc(plan.stack)], ['Set up with', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run with', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Tested with', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Release guide', esc(plan.deploy_guide)], ['Code in', esc(list(plan.code_paths).join(', '))], ['Tests in', esc(list(plan.test_paths).join(', '))]]))),
       tabCards('Architecture', cardsFromDoc(file('architecture/architecture.md'))),
       tabDoc('Data model', file('architecture/data-model.md')),
+      tabPlain('Ready to release', releaseHtml(plan)),
       tabPlain('State diagrams', lifecycleHtml(spec, names)),
       tabPlain('Sprint plan', block('Sprint plan', `<p>Phase 8 builds the product in this order, one sprint per row. After each sprint you get a note on what works and how to try it.</p>${table(['Sprint', 'Slice', 'Delivers', 'Done when', 'Needs first', 'Covers'], list(plan.slices).map((x, i) => [String(i + 1), idTag(x.id), esc(x.name), esc(x.done_when), esc(list(x.depends_on).join(', ')), `<details><summary>${list(x.covers).length} items</summary>${namedList(names, x.covers)}</details>`]))}`)
         + block('Not in code, on purpose', `<h3>Not in code, on purpose</h3>${table(['', 'What', 'Why'], list(plan.not_in_code).map((w) => [idTag(w.id), esc(names.get(w.id) || ''), esc(w.reason)]), 'Everything in the process is realized in code.')}`)),
@@ -450,15 +494,15 @@ function stageTabs(ctx, spec, names) {
       tabPlain('Sprints', sprintsHtml(solutionDir, names, sprints)),
       tabPlain('Each rule and its test', block('Proof', proofHtml(solutionDir, spec, names, trace))),
       tabPlain('Screenshots', screenshotsHtml(solutionDir)),
-      tabPlain('Try it', block('Try it', facts([['Set up', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Run the tests', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Code', esc(list(plan.code_paths).join(', '))]])) + (plan.deploy_guide ? tabDoc('', readText(path.resolve(path.dirname(ctx.rootDir), String(plan.deploy_guide))), 'The deployment guide is not written yet.').html : '')),
+      tabPlain('Try it', block('Try it', facts([['Set up', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Run the tests', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Code', esc(list(plan.code_paths).join(', '))]])) + (plan.deploy_guide ? tabDoc('', readText(path.resolve(path.dirname(ctx.rootDir), String(plan.deploy_guide))), 'The release guide is not written yet.').html : '')),
     ];
     case 'rollout': {
       const guides = exists(path.join(solutionDir, 'rollout/guides')) ? listFiles(path.join(solutionDir, 'rollout/guides')).filter((f) => /\.md$/i.test(f)) : [];
       return [
-        tabCards('Go-live and pilot', cardsFromDoc(file('rollout/rollout-plan.md')), '<p class="muted">The checklist comes first. Steps marked as yours are yours alone: an account, a domain, a credential, a payment, the decision to go live.</p>'),
-        tabCards('Operator guides', guides.flatMap((g) => { const name = path.basename(g, '.md'); return cardsFromDoc(readText(g)).map((c) => ({ ...c, title: `${name}: ${c.title}`, tags: [name] })); }), '<p class="muted">One guide per role. Pick a role to read only its guide.</p>'),
-        tabDoc('Hypercare', file('rollout/hypercare.md')),
-        tabDoc('Full deployment', file('rollout/full-deployment.md')),
+        tabCards('First limited release', cardsFromDoc(file('rollout/rollout-plan.md')), '<p class="muted">The checklist comes first. Steps marked as yours are yours alone: whatever opens an account, spends money, puts the product where people reach it, and the decision to release.</p>'),
+        tabCards('Help for the people who use it', guides.flatMap((g) => { const name = path.basename(g, '.md'); return cardsFromDoc(readText(g)).map((c) => ({ ...c, title: `${name}: ${c.title}`, tags: [name] })); }), '<p class="muted">How each kind of user finds out what to do. Pick one to read only theirs.</p>'),
+        tabDoc('Close watch', file('rollout/hypercare.md')),
+        tabDoc('Release to everyone', file('rollout/full-deployment.md')),
       ];
     }
     // ---- importing a product that exists: everything below is "as found" ----
@@ -497,6 +541,23 @@ function stageTabs(ctx, spec, names) {
     case 'rollout-found': return [tabDoc('How it runs today', file('rollout/as-found.md'))];
     default: return [];
   }
+}
+
+// What the design direction decided about the interface: what it is, and
+// the form each of the three phases takes for this product, with the reason.
+function interfaceHtml(solutionDir) {
+  const all = interfaceAnswers(solutionDir);
+  if (!all.declared) return `<p class="muted">This product was designed before the form of its interface was chosen per product: it is drawn as screens (no <code>${esc(INTERFACE_FILE)}</code>).</p>`;
+  return block('The interface', `<h3>The interface of this product</h3><p class="lead">${esc(all.interface)}</p><p class="muted">An interface is any point where someone, or something, exchanges with the product. The three phases after the tasks each answer one question about it, in the form chosen here for this product.</p>${table(['Phase', 'Its question', 'The form for this product', 'Why'], DESIGN_PHASE_IDS.map((id) => { const a = all.phases[id]; return [esc(stageDef(id).title), esc(DESIGN_PHASES[id].question), a.applies ? esc(a.form) : '<span class="warn">does not apply to this product</span>', esc(a.why)]; }))}`);
+}
+
+// What "ready to release" means for this product, from the build plan.
+const RELEASE_LABELS = { reaches_users: 'How it reaches the people who use it', first_use: 'What must exist before first use', data_safety: 'Where their data lives, and how it survives', update_and_rollback: 'How a release is replaced and taken back', when_it_fails: 'How a failure is noticed' };
+function releaseHtml(plan) {
+  const rel = plan.release && typeof plan.release === 'object' ? plan.release : null;
+  if (!rel) return '<p class="muted">This build plan was written before "ready to release" was answered per product.</p>';
+  const answers = rel.answers && typeof rel.answers === 'object' ? rel.answers : {};
+  return block('Ready to release', `<h3>What ready to release means for this product</h3><p class="lead">${esc(rel.what || '')}</p>${table(['Question', 'For this product'], Object.entries(RELEASE_LABELS).map(([k, label]) => { const a = answers[k]; return [esc(label), a && typeof a === 'object' && a.applies === false ? `<span class="warn">Does not apply.</span> ${esc(a.why || '')}` : esc(typeof a === 'string' ? a : '')]; }))}<p class="muted">The build is finished when each of these is true of the product, and the release guide says how.</p>`);
 }
 
 function originsHtml(spec) {
@@ -546,7 +607,7 @@ function checksTab(ctx) {
     ? 'From this phase on, edge cases are tested for real: every rule, state change and exception the system must enforce names the test that proves it, and those tests are run.'
     : before
       ? 'In this phase the edge cases were checked on paper: the auditors read every rule and exception and walked every path by hand. Nothing has been run yet, because there is no product yet. From phase 8 on, each one is proven by a test that runs.'
-      : 'The product behind this plan was tested by running it in phase 8. The plan itself was checked on paper, and the deployment guide was followed in a clean copy.';
+      : 'The product behind this plan was tested by running it in phase 8. The plan itself was checked on paper, and the release guide was followed in a clean copy.';
   const cards = stage.auditors.map((agent) => {
     const mine = reports.filter((r) => r.agent === agent && r.read.verdict);
     const audit = current.find((a) => a.agent === agent);
@@ -706,6 +767,10 @@ count();
 
 function statusLine(state, stageId, sprints) {
   const st = state.stages[stageId];
+  const tko = st.confirmed && st.confirmed.takeover;
+  if (st.status === 'confirmed' && tko) return tko.endorsed
+    ? { cls: 'confirmed', text: `Confirmed for you by the ${LEAD_ROLE} while you were away (takeover ${tko.n}), and kept by ${tko.endorsed.by} on ${String(tko.endorsed.at).slice(0, 10)}: “${tko.endorsed.words}”` }
+    : { cls: 'ready', text: `Confirmed for you by the ${LEAD_ROLE} on ${String(st.confirmed.at).slice(0, 10)}, while you were away (takeover ${tko.n}). Not endorsed yet: it is yours to keep or reopen. Why it judged you would say yes: ${tko.why}` };
   if (st.status === 'confirmed' && st.confirmed) return { cls: 'confirmed', text: `Confirmed by ${st.confirmed.by} on ${String(st.confirmed.at).slice(0, 10)}: “${st.confirmed.words}”${st.confirmed.as_found ? ' (as found, when the product was imported)' : ''}${st.confirmed.carried ? ` (kept through change ${st.confirmed.carried.change}: nothing in it was touched)` : ''}` };
   if (st.status === 'ready') return { cls: 'ready', text: 'Every auditor has passed this phase. It waits for your confirmation.' };
   if (st.status === 'submitted') return { cls: '', text: 'The auditors are checking this phase. Nothing here is final yet.' };
@@ -765,11 +830,48 @@ export function renderReviewIndex({ solutionDir, slug, state }) {
     const id = stage.id;
     const st = state.stages[id];
     const has = exists(path.join(solutionDir, REVIEW_DIRNAME, id, 'index.html'));
-    return `<li><strong>${i + 1}.</strong> ${has ? `<a href="${id}/index.html">${esc(stage.title)}</a>` : esc(stage.title)} <span class="pill ${st.status === 'confirmed' ? 'passed' : st.status === 'ready' ? 'checking' : ''}">${esc(label[st.status] || st.status)}</span>${st.confirmed ? `<span class="muted">by ${esc(st.confirmed.by)}, ${esc(String(st.confirmed.at).slice(0, 10))}</span>` : ''}</li>`;
+    return `<li><strong>${i + 1}.</strong> ${has ? `<a href="${id}/index.html">${esc(stage.title)}</a>` : esc(stage.title)} <span class="pill ${st.status === 'confirmed' ? 'passed' : st.status === 'ready' ? 'checking' : ''}">${esc(label[st.status] || st.status)}</span>${st.confirmed ? `<span class="muted">by ${esc(st.confirmed.by)}, ${esc(String(st.confirmed.at).slice(0, 10))}${st.confirmed.takeover && !st.confirmed.takeover.endorsed ? ': confirmed for you while you were away, yours to keep or reopen' : ''}</span>` : ''}</li>`;
   }).join('\n');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(name)}: review pages</title><style>${STYLE}</style></head>
 <body><header class="top"><div class="eyebrow">Review pages</div><h1>${esc(name)}</h1><p class="muted">One page per phase, made by the workshop from the files of that phase when its audits pass, and again when you confirm it.</p></header>
 <main><ul class="phases">${rows}</ul></main></body></html>
+`;
+}
+
+// ---------- "While you were away" ----------
+// What the Product Manager decided for the user during a takeover, riskiest
+// first, on one page that opens anywhere. Made from the takeover's record
+// and the state of every solution, never written by an agent.
+export function renderAway(data) {
+  const tk = data.takeover;
+  const who = esc(tk.by);
+  const when = (iso) => esc(String(iso || '').slice(0, 16).replace('T', ' '));
+  const item = (e) => `<li>${e.slug ? `<span class="id">${esc(e.slug)}</span> ` : ''}${esc(e.text)}${(e.touches || []).length ? ` <span class="pill building">bears on ${esc(e.touches.join(', '))}</span>` : ''}${e.why ? `<p class="muted">Why: ${esc(e.why)}</p>` : ''}</li>`;
+  const part = (n, title, lead, list, empty) => `<section class="block"><h2>${n ? `${n}. ` : ''}${esc(title)}</h2>${lead ? `<p class="muted">${esc(lead)}</p>` : ''}${list.length ? `<ul>${list.map(item).join('')}</ul>` : `<p class="muted">${esc(empty)}</p>`}</section>`;
+  const allowed = (tk.allow || []).map((a) => `${TAKEOVER_WAITS[a.what] || a.what} (your words: “${a.words}”)`);
+  const waits = Object.keys(TAKEOVER_WAITS).filter((k) => !(tk.allow || []).some((a) => a.what === k)).map((k) => TAKEOVER_WAITS[k]);
+  const phases = data.phases.map((p) => `<li><span class="id">${esc(p.slug)}</span> <strong>${esc(p.title)}</strong> ${p.endorsed ? `<span class="pill passed">kept by ${esc(p.endorsed.by)}</span>` : '<span class="pill checking">yours to keep or reopen</span>'}<p class="muted">Why it judged you would say yes: ${esc(p.why)}</p><p class="muted">Its review page: <code>${esc(p.slug)}/${REVIEW_DIRNAME}/${esc(p.stage)}/index.html</code></p></li>`).join('');
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>While you were away</title><style>${STYLE}</style></head>
+<body><header class="top"><div class="eyebrow">Takeover ${esc(tk.n)} · ${tk.ended_at ? `ended ${when(tk.ended_at)} UTC, when you wrote again` : 'still running'}</div><h1>While you were away</h1>
+<p class="muted">From ${when(tk.started_at)} UTC the ${esc(LEAD_ROLE)} stood in for ${who}, with ${tk.choice === 'custom' ? 'Custom Instructions' : 'Default Permissions'}. Every auditor still passed each phase before it was confirmed. Everything below was decided for you. The riskiest comes first.</p></header>
+<main>
+<section class="block"><h2>What you allowed and what you kept</h2>
+${tk.instructions ? `<p>Your instructions, as they were understood: ${esc(tk.instructions)}</p>` : '<p>No instructions of your own: the takeover ran with its default permissions.</p>'}
+<p>Waited for you whatever happened: ${esc(waits.join('; ') || 'nothing')}.</p>
+${allowed.length ? `<p>Allowed by name, for this takeover only: ${esc(allowed.join('; '))}.</p>` : ''}
+${(tk.leave || []).length ? `<p>Subjects you kept for yourself: ${esc(tk.leave.join('; '))}.</p>` : ''}</section>
+${part(1, 'The goal chosen for you', 'Everything else is built towards it. If it is wrong, reopen phase 1.', data.goals.map((g) => ({ slug: g.slug, text: g.text, why: g.why })), 'No goal was chosen for you: every goal carries your own words.')}
+${part(2, 'Assumptions about money, law, safety or personal data', 'Facts you never stated, taken with the most cautious answer and built as a setting where that was possible.', data.sensitive, 'None.')}
+${part(3, 'Other assumptions', 'Facts you never stated, taken with the most cautious answer.', data.assumptions, 'None.')}
+${part(4, 'Choices', 'Preferences you never stated, decided for you.', data.choices, 'None.')}
+<section class="block"><h2>5. Phases confirmed for you</h2><p class="muted">Each is yours to keep or reopen. Say it in your own words in the chat, phase by phase or for all of them. A phase you keep becomes a confirmation like any you gave yourself. Nothing is exported until you have kept every one.</p>${phases ? `<ul>${phases}</ul>` : '<p class="muted">No phase was confirmed for you.</p>'}</section>
+${part(6, 'What you asked to have noted', '', data.notes, 'Nothing was noted.')}
+${part(0, 'Waiting for you', 'Not done, because these are yours alone.', data.waiting, 'Nothing waits for you.')}
+${data.done.length ? part(0, 'Done because you allowed it by name', '', data.done, '') : ''}
+${part(0, 'Phases the auditors keep sending back', 'Not confirmed: nobody overrules an auditor.', data.failing.map((x) => ({ slug: x.slug, text: `${x.title}, round ${x.round}: ${x.summary}` })), 'None.')}
+${part(0, 'Questions left open for you', '', data.open.map((q) => ({ slug: q.slug, text: `${q.id}: ${String(q.text).replace(/\s+/g, ' ').slice(0, 400)}` })), 'None.')}
+</main></body></html>
 `;
 }

@@ -16,10 +16,12 @@ import {
   SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
   IMPORT_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
+  INTERFACE_FILE, DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, requiredFiles, notApplicableFile,
+  TAKEOVER_FILE, AWAY_PAGE, TAKEOVER_WAITS, TAKEOVER_TOUCHES, takeoverStanding, unendorsedStages, LEAD_ROLE,
 } from './lib.mjs';
-import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired, reachOf } from './spec.mjs';
+import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired, reachOf, takeoverMark, takeoverMarks, TAKEOVER_KINDS } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
-import { renderReview, renderReviewIndex } from './review.mjs';
+import { renderReview, renderReviewIndex, renderAway } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
 import os from 'node:os';
@@ -29,11 +31,14 @@ import {
 
 const MAX_ROUNDS_BEFORE_ESCALATION = 3;
 const MIN_DEPLOY_GUIDE_CHARS = 300;
+// A reason someone will read and rely on is more than a word or two.
+const MIN_REASON_CHARS = 20;
+const MIN_WHY_CHARS = 60;
 const MIN_REPORT_BYTES = 200;
 // Tokens only this solution needs, written at the visual design system stage.
 const SOLUTION_TOKENS = 'design/visual/tokens.json';
 
-// What sort of change a reopening is, as the Project Manager sorted it.
+// What sort of change a reopening is, as the Product Manager sorted it.
 const CHANGE_KINDS = ['core', 'setting', 'extension', 'usability', 'defect'];
 
 class Refusal extends Error {}
@@ -72,6 +77,7 @@ function context(opt, slug, { mustExist = true } = {}) {
     return { rootDir: rootDir || path.join(process.cwd(), ROOT_DIRNAME) };
   }
   migrateWorkspace(rootDir);
+  settleTakeover(rootDir);
   wordsByNumber(rootDir, opt);
   if (!slug) return { rootDir };
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) refuse(`"${slug}" is not a valid solution name. Use lowercase letters, digits and hyphens.`);
@@ -253,7 +259,7 @@ function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
   if (!repo) return quiet ? null : 'Not committed: this project is not a git repository. After "git init", the work is saved by itself: every step, and every confirmed phase.';
   productBranch(ctx.rootDir, repo); // kept in the workspace file, so that it is part of this save
   const { git, rel, project } = repo;
-  const whole = [ctx.solutionDir, path.join(ctx.rootDir, DESIGN_SYSTEM_DIRNAME), path.join(ctx.rootDir, WORDS_DIRNAME), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, markerOf(ctx.rootDir) || ROOT_MARKER), path.join(ctx.rootDir, WORKSPACE_FILE)].filter((p) => p && exists(p)).map(rel);
+  const whole = [ctx.solutionDir, path.join(ctx.rootDir, DESIGN_SYSTEM_DIRNAME), path.join(ctx.rootDir, WORDS_DIRNAME), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, markerOf(ctx.rootDir) || ROOT_MARKER), path.join(ctx.rootDir, WORKSPACE_FILE), path.join(ctx.rootDir, TAKEOVER_FILE), path.join(ctx.rootDir, AWAY_PAGE)].filter((p) => p && exists(p)).map(rel);
   const fail = (r) => `Not committed: git refused (${String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n')[0].slice(0, 200)}).${quiet ? '' : ' The confirmation stands.'} Commit the project yourself.`;
   let r = git(['add', '-A', '--', ...whole]);
   if (r.status !== 0) return fail(r);
@@ -325,7 +331,7 @@ function buildSecrets(ctx) {
   }
   return out;
 }
-const SECRET_HELP = 'A secret never lies in the code: the product reads it from its local settings (a .env file, which is never saved, copied or exported) and the deployment guide names it. Take the file out of the code and test folders. Only if it holds no secret (a public test fixture), the Solution Architect lists it under "not_secrets" in the build plan with the reason, which the user sees before every export.';
+const SECRET_HELP = 'A secret never lies in the code: the product reads it from its local settings (a .env file, which is never saved, copied or exported) and the release guide names it. Take the file out of the code and test folders. Only if it holds no secret (a public test fixture), the Solution Architect lists it under "not_secrets" in the build plan with the reason, which the user sees before every export.';
 
 const lockDir = (solutionDir, stageId) => path.join(solutionDir, LOCKS_DIRNAME, stageId);
 
@@ -942,6 +948,7 @@ function traceReport(ctx) {
   const catalog = loadMessages(solutionDir);
   const messages = catalog.ok ? catalog.messages : [];
   const messageIds = messages.map((m) => m.id);
+  const answers = interfaceAnswers(solutionDir).phases;
   const coveredByMessage = new Set(messages.flatMap((m) => m.covers));
   // A message is needed in code unless everything it covers is deliberately not in code.
   const codeMessages = messages.filter((m) => !m.covers.length || !m.covers.every((id) => waived.has(id))).map((m) => m.id);
@@ -957,8 +964,10 @@ function traceReport(ctx) {
       exceptions_without_message: fresh(ids.EX.filter((id) => !coveredByMessage.has(id))),
     },
     tasks: { steps_done_by_people: missing(humanSteps, 'tasks'), exceptions: missing(ids.EX, 'tasks') },
-    wireframes: { tasks: missing(taskIds, 'wireframes'), messages: missing(messageIds, 'wireframes') },
-    prototype: { tasks: missing(taskIds, 'prototype'), messages: missing(messageIds, 'prototype') },
+    // Every task and every message has its place in the answer of phases 4
+    // and 6, whatever form the answer takes: the id stands in its files.
+    wireframes: answers.wireframes.applies ? { tasks: missing(taskIds, 'wireframes'), messages: missing(messageIds, 'wireframes') } : {},
+    prototype: answers.prototype.applies ? { tasks: missing(taskIds, 'prototype'), messages: missing(messageIds, 'prototype') } : {},
     architecture: { entities: missing(ids.E, 'architecture'), rules: missing(ids.R, 'architecture'), transitions: missing(ids.T, 'architecture'), records: missing(ids.RC, 'architecture'), exceptions: missing(ids.EX, 'architecture') },
     build: {
       rules_not_in_code: fresh(missing(systemRules, 'code').filter((id) => !waived.has(id))),
@@ -1154,7 +1163,13 @@ function tokensFile(solutionDir, file) {
 // What the orchestrator generates for a stage: [{ file, label, content }].
 function generatedFiles(ctx, stageId) {
   const { rootDir, solutionDir } = ctx;
-  if (stageId === 'prototype') return [{ file: path.join(solutionDir, PROTOTYPE_TOKENS), label: PROTOTYPE_TOKENS, content: tokensFile(solutionDir, PROTOTYPE_TOKENS) }];
+  if (stageId === 'prototype') {
+    // The prototype takes its look from a generated style sheet when it is
+    // made of pages that open in a browser. Another form reads the tokens
+    // of the design system itself.
+    const a = interfaceAnswers(solutionDir).phases.prototype;
+    return a.applies && a.html ? [{ file: path.join(solutionDir, PROTOTYPE_TOKENS), label: PROTOTYPE_TOKENS, content: tokensFile(solutionDir, PROTOTYPE_TOKENS) }] : [];
+  }
   if (stageId !== 'build') return [];
   const plan = loadBuildPlan(solutionDir) || {};
   const projectDir = path.dirname(rootDir);
@@ -1257,7 +1272,11 @@ function validatePart(ctx, part, problems) {
   const { rootDir, solutionDir } = ctx;
   const P = SYSTEM_PARTS[part];
   const copy = partDir(solutionDir, part);
-  for (const f of P.files) if (!exists(path.join(copy, f))) problems.push(`${P.dir}/${f} is missing.`);
+  // The preview page of the look is asked of a product whose look opens in
+  // a browser. Another form names its own file to open (requiredFiles).
+  const visual = part === 'look' ? interfaceAnswers(solutionDir).phases[VISUAL_STAGE] : null;
+  const asked = P.files.filter((f) => !(visual && !visual.html && f === 'preview/index.html'));
+  for (const f of asked) if (!exists(path.join(copy, f))) problems.push(`${P.dir}/${f} is missing.`);
   for (const f of P.files.filter((x) => x.endsWith('.json'))) {
     if (exists(path.join(copy, f))) { try { readJson(path.join(copy, f)); } catch (e) { problems.push(`${P.dir}/${f} is not valid JSON: ${e.message}`); } }
   }
@@ -1269,6 +1288,10 @@ function validatePart(ctx, part, problems) {
     const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
     for (const key of P.brand) {
       const fact = brand[key];
+      // A brand fact this product's interface has no place for says so, with
+      // the reason. Only a product that is not drawn as screens may: screens
+      // show all of them.
+      if (visual && !visual.html && fact && typeof fact === 'object' && !String(fact.value ?? '').trim() && String(fact.not_used || '').trim().length >= MIN_REASON_CHARS) continue;
       if (!fact || typeof fact !== 'object' || !String(fact.value ?? '').trim()) { problems.push(`Brand fact "${key}" has no value in ${P.manifest}. Brand facts come from the user; if they have none, propose one as an assumption and get their yes.`); continue; }
       const source = String(fact.source || '').trim();
       const abs = path.resolve(rootDir, source || '.');
@@ -1316,6 +1339,7 @@ function validateDirection(ctx) {
   const result = validatePart(ctx, 'rules', problems);
   const catalog = loadMessages(solutionDir);
   problems.push(...catalog.problems);
+  problems.push(...interfaceAnswers(solutionDir).problems);
   const spec = loadSpec(solutionDir);
   if (!String((spec.technology || {}).ui_language || '').trim()) problems.push('ASK USER interface language: the spec names no interface language, so the languages of the message catalog have no source.');
   const known = new Set(Object.values(specIds(spec)).flat());
@@ -1331,6 +1355,9 @@ function validateDirection(ctx) {
 function validateVisual(ctx) {
   const { solutionDir } = ctx;
   const problems = [];
+  // A product whose presentation question does not apply has no look of its
+  // own: nothing is pinned and nothing is published for it.
+  if (!interfaceAnswers(solutionDir).phases[VISUAL_STAGE].applies) return null;
   const result = validatePart(ctx, 'look', problems);
   const tokens = path.join(solutionDir, SOLUTION_TOKENS);
   if (exists(tokens)) { try { readJson(tokens); } catch (e) { problems.push(`${SOLUTION_TOKENS} is not valid JSON: ${e.message}`); } }
@@ -1483,7 +1510,10 @@ function planStandards(ctx, plan) {
   return {
     settings: named('settings_path') || (!found && settings > 0),
     guide: !found || named('deploy_guide'),
-    tokens: found ? named('tokens_path') || has(`${SYSTEM_PARTS.look.dir}/look.json`) : true,
+    // The code takes its look from a generated tokens file when the product
+    // is drawn as pages that open in a browser. Another form may name one.
+    tokens: named('tokens_path') || (interfaceAnswers(ctx.solutionDir).phases.prototype.html && (found ? has(`${SYSTEM_PARTS.look.dir}/look.json`) : true)),
+    release: !found,
     messages: found ? named('messages_path') || has('design/direction/messages.json') : true,
   };
 }
@@ -1553,16 +1583,17 @@ function buildPlanProblems(ctx) {
   }
   if (!String(plan.stack || '').trim() || /^open$/i.test(String(plan.stack).trim())) problems.push('"stack" must name the chosen stack.');
   if (!String(plan.test_command || '').trim()) problems.push('"test_command" must say how the tests are run.');
-  if (!String(plan.setup_command || '').trim()) problems.push('"setup_command" must say how a clean copy of the code becomes a running instance. The run ends with a product that is ready to deploy.');
+  if (!String(plan.setup_command || '').trim()) problems.push('"setup_command" must say how a clean copy of the code becomes something that runs and can be tested. The run ends with a product that is ready to release.');
   const needs = planStandards(ctx, plan);
+  if (needs.release || plan.release !== undefined) problems.push(...releaseProblems(plan));
   const codeDirs = Array.isArray(plan.code_paths) ? plan.code_paths.filter((x) => typeof x === 'string' && x.trim()).map((x) => path.resolve(projectDir, x)) : [];
   const testDirs = Array.isArray(plan.test_paths) ? plan.test_paths.filter((x) => typeof x === 'string' && x.trim()).map((x) => path.resolve(projectDir, x)) : [];
   const insideCode = (rel) => codeDirs.some((dir) => isInside(dir, path.resolve(projectDir, rel)) && path.resolve(projectDir, rel) !== dir);
   const guide = typeof plan.deploy_guide === 'string' ? plan.deploy_guide.trim() : '';
-  if (!guide) { if (needs.guide) problems.push('"deploy_guide" must name the deployment guide the build will write, for example "app/DEPLOY.md".'); }
+  if (!guide) { if (needs.guide) problems.push('"deploy_guide" must name the release guide the build will write, for example "app/RELEASE.md": every step from a clean copy to the product in the hands of the people who use it.'); }
   else if (!insideCode(guide)) problems.push(`"deploy_guide" ("${guide}") must be a file inside one of the code_paths, so that it is locked and audited with the build.`);
   const tokensPath = typeof plan.tokens_path === 'string' ? plan.tokens_path.trim() : '';
-  if (!tokensPath) { if (needs.tokens) problems.push('"tokens_path" must name the file in the code that holds the design tokens of the pinned design system, for example "app/styles/tokens.css". Screens take colours, type and spacing from it, never as literals.'); }
+  if (!tokensPath) { if (needs.tokens) problems.push('"tokens_path" must name the file in the code that holds the design tokens of the pinned design system, for example "app/styles/tokens.css". The interface takes colours, type and spacing from it, never as literals.'); }
   else if (!insideCode(tokensPath)) problems.push(`"tokens_path" ("${tokensPath}") must be a file inside one of the code_paths.`);
   else if (!/\.(css|json)$/.test(tokensPath)) problems.push(`"tokens_path" ("${tokensPath}") must end in .css or .json: the orchestrator generates this file from the design system, as CSS custom properties or as JSON.`);
   const messagesPath = typeof plan.messages_path === 'string' ? plan.messages_path.trim() : '';
@@ -1630,6 +1661,34 @@ function buildPlanProblems(ctx) {
     if (net && !testDirs.some((dir) => isInside(dir, path.resolve(projectDir, net)))) problems.push(`"test_paths" must hold the safety net: "${net}" (from the survey) is inside none of them.`);
   }
   return { plan, problems };
+}
+
+// "Ready to release" is not one list for every product. It is the same
+// questions for every product, answered by the Solution Architect for this
+// one, in the build plan. An answer is a few plain sentences, or
+// { "applies": false, "why": "..." } when the question has no object here.
+// The build is finished when every answer is true of the product and the
+// release guide says how.
+const RELEASE_QUESTIONS = {
+  reaches_users: 'Where do the people who use it get it or reach it, and how does a release get there?',
+  first_use: 'What must exist before the first person can use it, and who puts it there?',
+  data_safety: 'Where does what people put into it live, and how does it survive an update, a mistake, and the loss of the device or the host it is on?',
+  update_and_rollback: 'How does a new release replace the one in use, and how is a bad one taken back?',
+  when_it_fails: 'How does someone find out that it failed, and where do they look?',
+};
+function releaseProblems(plan) {
+  const rel = plan.release;
+  const ask = `"release" says what ready to release means for this product: { "what": "<in one sentence, what is released and to whom>", "answers": { ${Object.keys(RELEASE_QUESTIONS).map((k) => `"${k}": "..."`).join(', ')} } }. Each answer is plain sentences, or { "applies": false, "why": "..." }.`;
+  if (!rel || typeof rel !== 'object' || Array.isArray(rel)) return [`The build plan has no "release". ${ask} The questions:\n${Object.entries(RELEASE_QUESTIONS).map(([k, q]) => `    ${k}: ${q}`).join('\n')}`];
+  const problems = [];
+  if (String(rel.what || '').trim().length < MIN_REASON_CHARS) problems.push('"release.what" must say, in one plain sentence, what is released and to whom. Everything else about being ready follows from it.');
+  const answers = rel.answers && typeof rel.answers === 'object' && !Array.isArray(rel.answers) ? rel.answers : {};
+  for (const [key, question] of Object.entries(RELEASE_QUESTIONS)) {
+    const a = answers[key];
+    const none = a && typeof a === 'object' && a.applies === false;
+    if (none ? String(a.why || '').trim().length < MIN_REASON_CHARS : String(typeof a === 'string' ? a : '').trim().length < MIN_REASON_CHARS) problems.push(`"release.answers.${key}" is not answered for this product. The question: ${question} Answer in plain sentences, or { "applies": false, "why": "..." } with the reason the user will read.`);
+  }
+  return problems;
 }
 
 function validateBuildPlan(ctx) {
@@ -1941,7 +2000,7 @@ function importGates(ctx, stage, notes) {
 
 // The last step of an import was confirmed: the product now stands like one
 // the workshop built, with its nine phases confirmed as found.
-function completeImport(ctx, by, words) {
+function completeImport(ctx, by, words, takeover = null) {
   const { rootDir, solutionDir, state } = ctx;
   let baseline = {};
   try { baseline = readJson(baselineFile(solutionDir)); } catch { /* told at the steps */ }
@@ -1955,7 +2014,7 @@ function completeImport(ctx, by, words) {
     st.round = 1;
     st.base = chainOf(state, i - 1);
     st.digest = currentDigest(rootDir, solutionDir, id);
-    st.confirmed = { by, words, at: now(), digest: st.digest, base: st.base, round: 1, as_found: true };
+    st.confirmed = { by, words, at: now(), digest: st.digest, base: st.base, round: 1, as_found: true, ...(takeover ? { takeover: { ...takeover } } : {}) };
     if (id === 'build') st.confirmed.spec_tests = specTestsDigest(rootDir, solutionDir);
     sealFiles(rootDir, solutionDir, id);
   });
@@ -2340,6 +2399,165 @@ function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
   return rel;
 }
 
+
+// ---------- takeover ----------
+// While the user is away the Product Manager (the lead conversation) can
+// stand in for them, so that the work does not stop. It starts on the user's
+// own message and ends with their next one. While it runs the Product
+// Manager decides what the user would decide and confirms phases for them.
+// What never changes: every auditor still passes a phase before it is
+// confirmed, and nobody overrules one. Three things wait for the user unless
+// the message that started the takeover names them: an export, deleting data
+// that existed before, and going online, opening accounts or spending money.
+// Everything decided for the user is kept, with the reason, and shown to
+// them first when they are back. A phase confirmed for them is theirs to
+// keep or reopen, and nothing is exported until they have kept every one.
+
+// How many of the user's latest messages may make up the start of a
+// takeover: the request, their choice on the card, their own instructions.
+const TAKEOVER_START_MESSAGES = 3;
+
+function writeTakeover(rootDir, record) {
+  writeJson(path.join(rootDir, TAKEOVER_FILE), record);
+}
+
+// The first message the user writes ends a takeover. Every command looks.
+let takeoverNotice = '';
+function settleTakeover(rootDir) {
+  const s = takeoverStanding(rootDir);
+  if (!s.record.active || s.ended_by === null) return;
+  const done = { ...s.record.active, ended_at: now(), ended_by: s.ended_by };
+  writeTakeover(rootDir, { n: s.record.n, active: null, log: [...s.record.log, done] });
+  takeoverNotice = `TAKEOVER ${done.n} HAS ENDED: ${done.by} wrote again (message ${s.ended_by}). From now on nothing is decided or confirmed for them. Before anything else, show them what was decided while they were away, riskiest first: run "takeover report" and give them the page it writes. Each phase confirmed for them is theirs to keep or reopen, in their own words.`;
+}
+
+function requireTakeover(ctx, verb) {
+  const s = takeoverStanding(ctx.rootDir);
+  if (s.active) return s.active;
+  if (s.unverifiable) refuse(`A takeover is on record, but the record of the user's messages cannot be checked on this machine, so nothing shows that they are still away. Nothing is decided for them here: you cannot ${verb}. Tell them where things stand and end your turn.`);
+  refuse(`No takeover is running, so you cannot ${verb}. Only the user's own words decide: present it to them and end your turn. A takeover starts only when they ask for one (/atelier:takeover), and ends with their next message.`);
+}
+
+// "--for-user --why ..." on a command that records a decision of the user:
+// the Product Manager decides it for them. Only in a takeover, and only with
+// the reason the user would agree, which they read when they are back.
+function forUser(ctx, opt, verb) {
+  if (!opt['for-user']) return null;
+  if (opt.by !== undefined || opt.words !== undefined) refuse('Give a decision once: the user\'s own (--by and --words), or yours for them in a takeover (--for-user --why "...").');
+  const tk = requireTakeover(ctx, verb);
+  const why = typeof opt.why === 'string' ? opt.why.trim() : '';
+  if (why.length < MIN_WHY_CHARS) refuse(`Deciding for the user needs the reason they would say yes: --why "<from their goal, their own words and what the auditors found>". Reread the goal in the spec, what they wrote (${path.basename(ctx.rootDir)}/${WORDS_DIRNAME}/, the notes, the words they confirmed) and the audit reports first, and write the reason in full sentences: they read it when they are back. If you cannot write one honestly, do not ${verb}.`);
+  return { tk, why, by: `${LEAD_ROLE} for ${tk.by}` };
+}
+
+// One line of what happened in the takeover, kept for the user's return.
+function takeoverEntry(rootDir, entry) {
+  const s = takeoverStanding(rootDir);
+  if (!s.active) return;
+  s.active.entries = [...(Array.isArray(s.active.entries) ? s.active.entries : []), { at: now(), ...entry }];
+  writeTakeover(rootDir, { n: s.record.n, active: s.active, log: s.record.log });
+}
+
+// Did the user allow one of the three waiting things, by name, in the
+// message(s) that started this takeover? The words recorded for it must
+// still stand in those messages.
+function allowedIn(rootDir, tk, what) {
+  const entry = (Array.isArray(tk.allow) ? tk.allow : []).find((a) => a && a.what === what);
+  if (!entry) return null;
+  const trusted = trustedMessages(rootDir);
+  if (!trusted || trusted.problem) return null;
+  const start = trusted.messages.filter((m) => m.turn >= tk.asked_turn && m.turn <= tk.turn);
+  return findQuoted(start, entry.words, null) ? entry : null;
+}
+
+function touchesOf(opt) {
+  const list = typeof opt.touches === 'string' ? opt.touches.split(',').map((x) => x.trim()).filter(Boolean) : [];
+  const off = list.filter((x) => !TAKEOVER_TOUCHES.includes(x));
+  if (off.length) refuse(`--touches names what an answer bears on, so that the user sees it first: ${TAKEOVER_TOUCHES.join(', ')} (several with commas). Not: ${off.join(', ')}.`);
+  return list;
+}
+
+// A spec may hold answers the Product Manager gave for the user in a
+// takeover, in place of their own words. Each names its takeover. It counts
+// while that takeover runs, or when the user has since confirmed a spec that
+// held it. Anything else was never decided by anyone.
+function takeoverMarkProblems(ctx, spec) {
+  const marks = takeoverMarks(spec);
+  if (!marks.length) return [];
+  const tk = takeoverStanding(ctx.rootDir).active;
+  let kept = [];
+  try { kept = takeoverMarks(readJson(path.join(lockDir(ctx.solutionDir, importing(ctx.state) ? 'process-found' : 'spec'), 'files', 'spec.json'))); } catch { /* no confirmed copy */ }
+  const same = (a, b) => a.where === b.where && a.n === b.n && a.kind === b.kind && a.why === b.why && a.statement === b.statement;
+  const out = [];
+  for (const m of marks) {
+    if (!takeoverMark(m)) { out.push(`ASK USER ${m.where}: its "takeover" mark is not complete. It reads { "n": <the takeover's number>, "kind": "${TAKEOVER_KINDS.join('" | "')}", "why": "<why this answer>" }, with "touches" (${TAKEOVER_TOUCHES.join(', ')}) when it bears on one of them.`); continue; }
+    if ((tk && m.n === tk.n) || kept.some((k) => same(k, m))) continue;
+    out.push(`ASK USER ${m.where}: it is marked as decided for the user in takeover ${m.n}, and no such takeover is running. Only the user's own words settle it now: put it to them and record their words (confirmed_words).`);
+  }
+  return out;
+}
+
+// What the form chosen for a design phase asks of it, for a refusal.
+function formNote(ctx, stageId) {
+  if (!DESIGN_PHASES[stageId]) return '';
+  const all = interfaceAnswers(ctx.solutionDir);
+  const a = all.phases[stageId];
+  if (!all.declared) return ` No ${INTERFACE_FILE} says which form this phase takes for this product, so it is drawn as screens.`;
+  return a.applies ? ` The design direction chose this form for the phase: ${a.form} (${INTERFACE_FILE}).` : ` The design direction says the question of this phase does not apply to this product (${INTERFACE_FILE}): the phase holds that one file, with the reason.`;
+}
+
+// Everything the user reads first when they are back, riskiest first.
+function awayData(rootDir, tk) {
+  const entries = Array.isArray(tk.entries) ? tk.entries : [];
+  const slugs = solutions(rootDir);
+  const goals = [];
+  const fromSpec = [];
+  const phases = [];
+  const failing = [];
+  const open = [];
+  for (const slug of slugs) {
+    const dir = path.join(rootDir, slug);
+    const state = tryState(dir);
+    if (!state) continue;
+    let spec = null;
+    try { spec = readJson(path.join(dir, 'spec.json')); } catch { /* none */ }
+    for (const m of spec ? takeoverMarks(spec) : []) {
+      if (m.n !== tk.n) continue;
+      if (m.where === 'goal') goals.push({ slug, name: state.name || slug, text: m.statement, why: m.why });
+      else fromSpec.push({ slug, kind: m.kind, text: `${m.where}: ${m.statement}`, why: m.why, touches: Array.isArray(m.touches) ? m.touches : [], stage: 'spec' });
+    }
+    for (const stage of pipelineOf(state)) {
+      const st = state.stages[stage.id];
+      const c = st.confirmed && st.confirmed.takeover;
+      if (c && c.n === tk.n) phases.push({ slug, name: state.name || slug, stage: stage.id, title: phaseName(stage.id), why: c.why, at: st.confirmed.at, endorsed: c.endorsed || null, valid: st.status === 'confirmed' });
+      else if (!st.confirmed && st.last_failure && st.round > MAX_ROUNDS_BEFORE_ESCALATION) failing.push({ slug, name: state.name || slug, title: phaseName(stage.id), round: st.round, summary: st.last_failure.summary, reports: st.last_failure.reports || [] });
+    }
+    for (const q of openQuestions(state)) open.push({ slug, id: q.id, text: q.text, stage: q.stage });
+  }
+  const decided = [...fromSpec, ...entries.filter((e) => e.kind === 'choice' || e.kind === 'assumption')];
+  const sensitive = decided.filter((e) => e.kind === 'assumption' && (e.touches || []).length);
+  return {
+    takeover: tk,
+    goals,
+    sensitive,
+    assumptions: decided.filter((e) => e.kind === 'assumption' && !(e.touches || []).length),
+    choices: decided.filter((e) => e.kind === 'choice'),
+    phases,
+    notes: entries.filter((e) => e.kind === 'note'),
+    waiting: entries.filter((e) => e.kind === 'waiting'),
+    done: entries.filter((e) => e.kind === 'done'),
+    failing,
+    open,
+  };
+}
+
+// The limits of a running takeover, said with every instruction.
+function takeoverNote(ctx, tk) {
+  const allowed = Object.keys(TAKEOVER_WAITS).filter((k) => allowedIn(ctx.rootDir, tk, k));
+  const waits = Object.keys(TAKEOVER_WAITS).filter((k) => !allowed.includes(k));
+  return `\nTAKEOVER ${tk.n} IS RUNNING: you stand in for ${tk.by} until they write again. Do not stop to ask them anything: decide what they would decide, from their goal and their own words, and record every decision with its reason (takeover decide, answer --decided, confirm --for-user). What they never said: a preference you decide and mark as a choice; a fact you assume with the most cautious answer, mark as an assumption, and have built as a setting where it can be. The auditors are never skipped and never overruled.${waits.length ? ` These wait for them and are only noted (takeover waiting): ${waits.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${allowed.length ? ` Allowed by name for this takeover only: ${allowed.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${(tk.leave || []).length ? ` They told you to leave these subjects to them, so a question about one stays open and the work carries on around it: ${tk.leave.join('; ')}.` : ''}${(tk.note_on || []).length ? ` They asked for a note of every change in: ${tk.note_on.join('; ')} (takeover note).` : ''}${tk.instructions ? ` Their instructions for this takeover, as you understood them: ${tk.instructions}` : ''}`;
+}
+
 // ---------- commands ----------
 
 const commands = {
@@ -2402,8 +2620,12 @@ const commands = {
     requireCurrent(ctx, stage.id, 'be submitted');
     const st = ctx.state.stages[stage.id];
     if (st.status !== 'in_progress') refuse(`Stage "${stage.id}" is ${st.status}. Run "begin ${ctx.slug} ${stage.id}" before submitting work.`);
-    const missing = stage.required.filter((rel) => !exists(path.join(ctx.solutionDir, rel)));
-    if (missing.length) refuse(`Stage "${stage.id}" is not complete. Missing: ${missing.join(', ')}.`);
+    const missing = requiredFiles(ctx.solutionDir, stage).filter((rel) => !exists(path.join(ctx.solutionDir, rel)));
+    if (missing.length) refuse(`Stage "${stage.id}" is not complete. Missing: ${missing.join(', ')}.${formNote(ctx, stage.id)}`);
+    if (DESIGN_PHASES[stage.id] && !interfaceAnswers(ctx.solutionDir).phases[stage.id].applies) {
+      const rel = notApplicableFile(stage.id);
+      if (fs.readFileSync(path.join(ctx.solutionDir, rel), 'utf8').trim().length < MIN_WHY_CHARS) refuse(`${rel} is only a stub. It says, for the user who confirms this phase, why its question does not apply to this product ("${DESIGN_PHASES[stage.id].question}") and what the next phases work from instead.`);
+    }
     const notes = [];
     const misquoted = notesProblems(ctx);
     if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${notesHelp(ctx.rootDir)}`);
@@ -2434,6 +2656,8 @@ const commands = {
       if (notTheirs.length) refuse(`The spec cannot go to audit:\n${notTheirs.join('\n')}`);
       fs.writeFileSync(path.join(ctx.solutionDir, 'spec.md'), renderSpec(spec, 'Draft. In audit, not yet confirmed.'));
       if (result.warnings.length) notes.push(`${result.warnings.length} warning(s) for the auditor to judge. Run: check ${ctx.slug}`);
+      const forged = takeoverMarkProblems(ctx, spec);
+      if (forged.length) refuse(`The spec cannot go to audit:\n${forged.join('\n')}`);
     }
     st.system = null;
     const part = partOfStage(stage.id);
@@ -2441,9 +2665,11 @@ const commands = {
       const result = part === 'rules' ? validateDirection(ctx) : validateVisual(ctx);
       // The orchestrator writes the pin: the version and digest of the part
       // of the design system this solution is designed against.
-      writeJson(path.join(ctx.solutionDir, SYSTEM_PARTS[part].lock), result.pin);
-      st.system = { part, publish: result.publish, base: result.latest, version: result.pin.version };
-      notes.push(result.publish ? `The ${part} of the design system of ${ctx.slug} ${part === 'rules' ? 'differ' : 'differs'} from what is published. The design system becomes version ${result.pin.version} for every solution when the user confirms this stage.` : `${ctx.slug} is pinned to published design system version ${result.pin.version} for its ${part}.`);
+      if (result) {
+        writeJson(path.join(ctx.solutionDir, SYSTEM_PARTS[part].lock), result.pin);
+        st.system = { part, publish: result.publish, base: result.latest, version: result.pin.version };
+      }
+      if (result) notes.push(result.publish ? `The ${part} of the design system of ${ctx.slug} ${part === 'rules' ? 'differ' : 'differs'} from what is published. The design system becomes version ${result.pin.version} for every solution when the user confirms this stage.` : `${ctx.slug} is pinned to published design system version ${result.pin.version} for its ${part}.`);
     }
     if (stage.id === 'wireframes') {
       const loaded = loadTexts(ctx.solutionDir);
@@ -2466,7 +2692,7 @@ const commands = {
       if (secrets.length) refuse(`The build cannot be handed in: ${secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret.\n- ${secretLines(secrets).join('\n- ')}\n${SECRET_HELP}`);
       if (planStandards(ctx, plan).guide) {
         const guide = path.resolve(projectDir, String(plan.deploy_guide || ''));
-        if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to deploy: the deployment guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can put it on its hosting from the guide.`);
+        if (!plan.deploy_guide || !exists(guide) || fs.statSync(guide).isDirectory() || fs.readFileSync(guide, 'utf8').trim().length < MIN_DEPLOY_GUIDE_CHARS) refuse(`The build is not ready to release: the release guide "${plan.deploy_guide || ''}" is missing or only a stub. A build is finished when someone who was not there can get it to the people who use it from the guide, by the answers the build plan gives under "release".`);
       }
       requireStandards(ctx);
       const off = generatedProblems(ctx, 'build');
@@ -2477,7 +2703,7 @@ const commands = {
     }
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
-      if (lacking.length) refuse(`Every person who works with the solution gets an operator guide in rollout/guides/, which names their actor id. No guide for: ${lacking.join(', ')}.`);
+      if (lacking.length) refuse(`Everyone who uses the product can find out how to do their tasks and what to do when it refuses them. Nothing in rollout/guides/ names: ${lacking.join(', ')}. Each gets a guide there that names their actor id, or, where a separate guide would never reach them, a note there that names their actor id and says where the help is inside the product and why.`);
     }
     const trace = traceReport(ctx);
     const group = trace.gaps[stage.id];
@@ -2651,7 +2877,11 @@ const commands = {
     const stage = requireStage(ctx, pos[1]);
     requireCurrent(ctx, stage.id, 'be confirmed');
     const st = ctx.state.stages[stage.id];
-    if (st.status !== 'ready') refuse(`Stage "${stage.id}" is ${st.status}. The user confirms only after every audit has passed.`);
+    if (st.status !== 'ready') refuse(`Stage "${stage.id}" is ${st.status}. ${opt['for-user'] ? 'Nobody confirms a phase before every auditor has passed it, in a takeover as on any other day: the auditors are never skipped and never overruled.' : 'The user confirms only after every audit has passed.'}`);
+    // In a takeover the Product Manager confirms for the user, and says why
+    // the user would say yes. On any other day only the user's own words do.
+    const stand = forUser(ctx, opt, `confirm "${stage.id}" for the user`);
+    if (stand) { opt.by = stand.by; opt.words = `(confirmed for ${stand.tk.by} during takeover ${stand.tk.n})`; }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('A confirmation records who gave it and their own words: --by <name> --words "<their reply>".');
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after the audits. Run begin and submit again so the auditors see what the user will confirm.`);
@@ -2669,10 +2899,10 @@ const commands = {
     const waiting = openQuestions(ctx.state);
     if (waiting.length) refuse(`Stage "${stage.id}" cannot be confirmed while a domain question is open: ${waiting.map((q) => q.id).join(', ')}.${questionsNote(ctx)}`);
     // A counter lower than at the audits was lost and started again: time decides then.
-    if (st.ready_turn !== null && turn !== null && turn === st.ready_turn) {
+    if (!stand && st.ready_turn !== null && turn !== null && turn === st.ready_turn) {
       refuse(`The user has not written since the audits of "${stage.id}" passed. Present the stage to them, end your turn, and wait for their reply. Never confirm on their behalf.`);
     }
-    const quoted = requireUserWords(ctx, opt.words, st.ready_turn, `confirm "${stage.id}"`, st.ready_at);
+    const quoted = stand ? { turn: stand.tk.turn } : requireUserWords(ctx, opt.words, st.ready_turn, `confirm "${stage.id}"`, st.ready_at);
     // In a change: what this phase now holds against what was confirmed
     // before, read before the new confirmation is sealed over the old copy.
     const diff = ctx.state.change ? stageChange(ctx, stage.id) : null;
@@ -2684,6 +2914,10 @@ const commands = {
     sealFiles(ctx.rootDir, ctx.solutionDir, stage.id);
     if (quoted) st.confirmed.message_turn = quoted.turn;
     else st.confirmed.unchecked = true;
+    if (stand) {
+      st.confirmed.takeover = { n: stand.tk.n, for: stand.tk.by, why: stand.why, endorsed: null };
+      takeoverEntry(ctx.rootDir, { kind: 'confirmed', slug: ctx.slug, stage: stage.id, text: `${phaseName(stage.id)} confirmed for ${stand.tk.by}`, why: stand.why });
+    }
     let published = null;
     if (partOfStage(stage.id)) {
       if (st.system && st.system.publish) published = publishSystem(ctx, partOfStage(stage.id), opt.by);
@@ -2696,7 +2930,7 @@ const commands = {
     if (published) log(ctx.state, 'published', stage.id, `design system version ${published.version} (${published.kind})`);
     const settled = settleChange(ctx, stage.id, diff);
     const lastStep = importing(ctx.state) && stageIndex(stage.id) === IMPORT_STEPS.length - 1;
-    if (lastStep) completeImport(ctx, opt.by, opt.words.trim());
+    if (lastStep) completeImport(ctx, opt.by, opt.words.trim(), st.confirmed.takeover || null);
     saveState(ctx.solutionDir, ctx.state);
     if (published) {
       console.log(`Design system version ${published.version} is published (${published.kind === 'first' ? 'the first version' : published.kind === 'additive' ? 'it only adds to the version before, so no other solution is interrupted' : 'it changes or removes things of the version before'}).`);
@@ -2709,7 +2943,7 @@ const commands = {
     const page = writeReview(ctx, stage.id);
     if (page.error) console.log(page.error);
     const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by Atelier when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: !importing(ctx.state) && ctx.state.stages.build.status !== 'pending' });
-    console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' NOT CHECKED: no hook runs here and the user switched the check off for this project, so these words were recorded as given. Say so to the user.' : ''}`);
+    console.log(`Stage "${stage.id}" is confirmed${stand ? ` for ${stand.tk.by}, in takeover ${stand.tk.n}, and locked. It is theirs to keep or reopen when they are back: until they keep it in their own words it counts as not endorsed, and the product is not exported.` : ' and locked.'}${turn === null ? ' NOT CHECKED: no hook runs here and the user switched the check off for this project, so these words were recorded as given. Say so to the user.' : ''}`);
     if (committed) console.log(committed);
     if (stage.id === 'build') { const synced = syncRunFolder(ctx); if (synced) console.log(synced); }
     if (settled.length) console.log(`${settled.join('\n')}\nTell the user which phases did not run again and why, in plain words. They can ask for any of them to run all the same: reopen ${ctx.slug} <stage> --reason "..." --full`);
@@ -2718,7 +2952,7 @@ const commands = {
       return;
     }
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
-    console.log(open ? `Next: ${['pending', 'stale', 'confirmed'].includes(ctx.state.stages[open.id].status) ? `begin ${ctx.slug} ${open.id}` : `next ${ctx.slug}`}` : 'Every stage is confirmed. The product is ready to deploy. Going live, from the go-live checklist in the rollout plan, is the user\'s step.');
+    console.log(open ? `Next: ${['pending', 'stale', 'confirmed'].includes(ctx.state.stages[open.id].status) ? `begin ${ctx.slug} ${open.id}` : `next ${ctx.slug}`}` : 'Every stage is confirmed. The product is ready to release. Releasing it, from the checklist in the rollout plan, is the user\'s step.');
   },
 
   reopen({ pos, opt }) {
@@ -2812,13 +3046,15 @@ const commands = {
     const all = slugs.map((slug) => {
       try {
         const c = context(opt, slug);
-        return { slug, name: c.state.name, importing: importing(c.state), imported: Boolean(c.state.imported), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [], agreed: true, standing: null, tested: null }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
+        return { slug, name: c.state.name, importing: importing(c.state), imported: Boolean(c.state.imported), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), unendorsed: unendorsedStages(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [], agreed: true, standing: null, tested: null }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
       } catch (e) {
         if (!(e instanceof Damaged)) throw e;
         return { slug, damaged: damagedMessage(ctx.rootDir, slug, e) };
       }
     });
     if (opt.json) { console.log(JSON.stringify(all, null, 2)); return; }
+    const running = takeoverStanding(ctx.rootDir).active;
+    if (running) console.log(`TAKEOVER ${running.n} IS RUNNING: the ${LEAD_ROLE} stands in for ${running.by} until they write again (see: takeover).`);
     for (const s of all) {
       if (s.damaged) { console.log(`\n${s.slug}\n  ! ${s.damaged}`); continue; }
       console.log(`\n${s.name} (${s.slug})${s.importing ? ', being imported' : s.imported ? ', imported' : ''}`);
@@ -2826,6 +3062,7 @@ const commands = {
       console.log(`  Next: ${s.next.instruction.split('\n')[0]}`);
       if (s.change) console.log(`  Change ${s.change.n} is running${s.change.ids.length ? `: ${short(s.change.ids, 12)}` : ''} (see: changes ${s.slug})`);
       if (s.editions.length > 1 || s.editions.some((e) => e.exported_release !== null)) for (const e of s.editions) console.log(`  Edition ${e.name || e.id}${e.for.length ? ` (for ${e.for.join(', ')})` : ''}: ${e.problems.length ? `needs correcting (${e.problems[0]})` : `${e.id === BASE ? 'the core alone' : e.extensions.length ? `extensions ${e.extensions.join(', ')}` : 'no extension'}${e.settings ? `; ${e.settings} setting(s) differ from the standard` : ''}`}${e.standing ? `; ${e.standing.toUpperCase()} (edition ${s.slug} ${e.id} --by <name> --words "<their reply>")` : ''}${e.tested === false ? `; NOT TESTED SINCE IT OR THE PRODUCT CHANGED (prove ${s.slug})` : ''}; ${e.exported_release === null ? 'never exported' : e.behind ? `EXPORTED AT RELEASE ${e.exported_release}, the product is at release ${s.release}: its export misses what changed since` : `exported at release ${e.exported_release}, up to date`}`);
+      if (s.unendorsed.length) console.log(`  Confirmed for the user in a takeover, waiting for their word (keep or reopen): ${s.unendorsed.join(', ')}. Not exported until then. See: takeover report`);
       if (s.questions.length) console.log(`  Open domain questions: ${s.questions.map((q) => q.id).join(', ')} (see: questions ${s.slug})`);
       if (pos[0]) { console.log('  Recent:'); for (const h of s.recent) console.log(`    ${h.at.slice(0, 16).replace('T', ' ')} ${h.event} ${h.stage} ${h.detail}`); }
     }
@@ -2840,6 +3077,8 @@ const commands = {
 
   'keep-pin'({ pos, opt }) {
     const ctx = context(opt, pos[0]);
+    const stand = forUser(ctx, opt, 'keep the older design system version for the user');
+    if (stand) { opt.by = stand.by; opt.words = `(decided for ${stand.tk.by} during takeover ${stand.tk.n}: ${stand.why})`; }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Keeping the older version is the user\'s decision: --by <name> --words "<their reply>".');
     const locks = PART_NAMES.map((part) => readPartLock(ctx.solutionDir, part)).filter(Boolean);
     if (!locks.length) refuse(`${ctx.slug} has no design direction yet, so there is no version to keep.`);
@@ -2847,7 +3086,8 @@ const commands = {
     const changed = systemChanges(ctx).parts;
     if (PART_NAMES.every((part) => partPinHolds(ctx.rootDir, ctx.solutionDir, ctx.state, part))) refuse(`${ctx.slug} has nothing to decide: no published version changes what it was designed against.`);
     requireHooks(ctx);
-    requireUserWrote(ctx, latest, 'keep the older version', opt.words);
+    if (stand) takeoverEntry(ctx.rootDir, { kind: 'choice', slug: ctx.slug, stage: DIRECTION_STAGE, text: `Kept the older design system version against version ${latest}`, why: stand.why });
+    else requireUserWrote(ctx, latest, 'keep the older version', opt.words);
     const on = Math.min(...(changed.length ? changed.map((p) => p.lock.version) : locks.map((l) => l.version)));
     ctx.state.design_system_kept = { version: latest, lock_version: on, by: opt.by, words: opt.words.trim(), at: now() };
     log(ctx.state, 'kept-pin', SYSTEM_PARTS[changed.length ? changed[0].part : 'rules'].stage, `${opt.by}: "${opt.words.trim()}" (stays on version ${on}, latest is ${latest})`);
@@ -2859,6 +3099,8 @@ const commands = {
   'take-version'({ pos, opt }) {
     const ctx = context(opt, pos[0]);
     if (importing(ctx.state)) refuse(`${ctx.slug} is being imported: it has no design system of its own yet.`);
+    const stand = forUser(ctx, opt, 'take the newer design system version for the user');
+    if (stand) { opt.by = stand.by; opt.words = `(decided for ${stand.tk.by} during takeover ${stand.tk.n}: ${stand.why})`; }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a design system version is the user\'s decision: --by <name> --words "<their reply>".');
     const { rootDir, solutionDir, state } = ctx;
     const latest = latestVersion(rootDir);
@@ -2881,7 +3123,8 @@ const commands = {
       if (b.st.status === 'submitted' || b.st.status === 'ready') refuse(`Stage "${SYSTEM_PARTS[b.part].stage}" of ${ctx.slug} is in audit or waiting for the user. Run begin first, then take-version.`);
     }
     requireHooks(ctx);
-    requireUserWrote(ctx, latest, 'take it', opt.words);
+    if (stand) takeoverEntry(ctx.rootDir, { kind: 'choice', slug: ctx.slug, stage: DIRECTION_STAGE, text: `Took design system version ${latest}`, why: stand.why });
+    else requireUserWrote(ctx, latest, 'take it', opt.words);
     const from = Math.min(...behind.map((b) => b.lock.version));
     const words = `${opt.by}: "${opt.words.trim()}"`;
     const reason = `take design system version ${latest}: ${behind.flatMap((b) => b.cmp.changes.filter((c) => c.breaking).map((c) => c.what)).join('; ')}`;
@@ -3085,6 +3328,15 @@ const commands = {
     const projectDir = path.dirname(ctx.rootDir);
     const repo = openRepo(ctx.rootDir);
     const commit = repo ? String(repo.git(['rev-parse', '--short', 'HEAD']).stdout || '').trim() : '';
+    // What the Product Manager confirmed for the user leaves the project only
+    // once the user has kept it in their own words. In a takeover an export
+    // waits for them, unless the message that started it allowed it by name.
+    const tk = takeoverStanding(ctx.rootDir).active;
+    const allowed = tk ? allowedIn(ctx.rootDir, tk, 'export') : null;
+    const pendingKeep = unendorsedStages(ctx.state);
+    const held = tk
+      ? (allowed ? null : `A takeover is running, and exporting waits for ${tk.by}: the message that started it did not allow an export by name. Note it for their return: takeover waiting ${ctx.slug} --what export --text "<what is ready to export>"`)
+      : pendingKeep.length ? `${pendingKeep.map((id) => phaseName(id)).join('; ')} ${pendingKeep.length > 1 ? 'were' : 'was'} confirmed for the user during a takeover and ${pendingKeep.length > 1 ? 'are' : 'is'} not endorsed yet. Show them what was decided while they were away (takeover report), and record their word on each phase: endorse ${ctx.slug} <stage> --by <name> --words "<their reply>" to keep it, or reopen it.` : null;
     if (!how) {
       // Shown first, every time, so that the user sees exactly what leaves.
       setupLines(ctx, setup).forEach((l) => console.log(l));
@@ -3103,6 +3355,7 @@ const commands = {
       console.log(`  Release ${ctx.state.releases || 0} of the product${last ? `; this edition was last exported at release ${last.release} on ${String(last.at).slice(0, 10)} (to the ${last.how} ${last.target})` : '; this edition has not been exported before'}.`);
       console.log('  What an export never holds: the workshop\'s folder (notes, reports, the other editions, their names), local settings files such as .env, logs, databases, the folders of extensions this edition does not include, and the history of this repository.');
       if (standing) console.log(`  NOT EXPORTABLE YET: this edition is ${standing}. Show them what it holds (above), and record their decision: edition ${ctx.slug} ${setup.edition} --by <name> --words "<their reply>"`);
+      if (held) console.log(`  NOT EXPORTABLE YET: ${held}`);
       console.log(`  From: ${commit ? `commit ${commit}` : 'the files as they are (no git repository)'}${open ? `. NOT EXPORTABLE YET: ${phaseName(open.id)} is not confirmed, and only a product whose phases are all confirmed is exported` : ', every phase confirmed'}.`);
       ctx.state.export_shown = { digest: setup.digest, turn: readTurn(ctx.rootDir), at: now() };
       saveState(ctx.solutionDir, ctx.state);
@@ -3112,11 +3365,13 @@ const commands = {
     if (setup.problems.length) refuse(`This edition cannot be exported as it stands:\n- ${setup.problems.join('\n- ')}`);
     if (open) refuse(`${phaseName(open.id)} (stage "${open.id}") is not confirmed. Only a product whose phases are all confirmed is exported: what leaves the project is what the user confirmed.`);
     if (standing) refuse(`Edition "${setup.edition}" is ${standing}. What a client gets is the user's decision: show them what the edition holds and record it with: edition ${ctx.slug} ${setup.edition} --by <name> --words "<their reply>"`);
+    if (held) refuse(held);
     const shown = ctx.state.export_shown;
     if (!shown || shown.digest !== setup.digest) refuse(`The user has not been shown this edition yet${shown ? ' (another one was shown, or it changed since)' : ''}. Run: export ${ctx.slug} --edition ${setup.edition} , show them what it prints, and ask.`);
+    if (allowed) { opt.by = `${LEAD_ROLE} for ${tk.by}`; opt.words = allowed.words; }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Exporting is the user\'s decision: --by <name> --words "<their reply>".');
     requireHooks(ctx);
-    requireUserWords(ctx, opt.words, shown.turn, 'export it', shown.at);
+    if (!allowed) requireUserWords(ctx, opt.words, shown.turn, 'export it', shown.at);
     if (runsOff()) refuse('An export is tested before it leaves, and runs are switched off here (ATELIER_RUN).');
     const marker = { product: ctx.slug, name: ctx.state.name || ctx.slug, edition: setup.edition, edition_name: setup.edition_name, extensions: setup.extensions, settings: setup.settings, release: ctx.state.releases || 0, source_commit: commit || null, exported_at: now() };
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-export-'));
@@ -3142,6 +3397,7 @@ const commands = {
       writeJson(file, [...(Array.isArray(all) ? all : []), record]);
       delete ctx.state.export_shown;
       log(ctx.state, 'exported', 'build', `${opt.by}: ${setup.label}, to the ${d.kind} ${opt.to.trim()}`);
+      if (allowed) takeoverEntry(ctx.rootDir, { kind: 'done', slug: ctx.slug, stage: 'build', text: `Exported ${setup.label}, release ${marker.release}, to the ${d.kind} ${opt.to.trim()}`, why: `Allowed by name in the message that started the takeover: "${allowed.words}"` });
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, 'export recorded');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -3156,9 +3412,11 @@ const commands = {
     const r = readEdition(ctx.solutionDir, id, loadSpec(ctx.solutionDir));
     if (r.problems.length) refuse(`Edition "${id}" cannot be recorded as it stands:\n- ${r.problems.join('\n- ')}`);
     if (editionAgreed(ctx, id)) { console.log(`Edition "${r.edition.name}" is already recorded as it stands, on ${ctx.state.editions[id].by}'s word.`); return; }
+    const stand = forUser(ctx, opt, `decide what edition "${id}" holds for the user`);
+    if (stand) { opt.by = stand.by; opt.words = `(decided for ${stand.tk.by} during takeover ${stand.tk.n}: ${stand.why})`; takeoverEntry(ctx.rootDir, { kind: 'choice', slug: ctx.slug, stage: 'build', text: `Edition "${r.edition.name}" holds: ${r.edition.extensions.join(', ') || 'no extension'}; ${Object.keys(r.edition.settings).length} setting(s) of its own`, why: stand.why }); }
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('What an edition holds is the user\'s decision: --by <name> --words "<their reply>" (or --message <number>).');
     requireHooks(ctx);
-    const quoted = requireUserWords(ctx, opt.words, null, 'decide what this edition holds');
+    const quoted = stand ? { turn: stand.tk.turn } : requireUserWords(ctx, opt.words, null, 'decide what this edition holds');
     ctx.state.editions = { ...(ctx.state.editions || {}), [id]: { digest: editionDigest(ctx.solutionDir, id), by: opt.by, words: opt.words.trim(), at: now(), ...(quoted ? { message_turn: quoted.turn } : { unchecked: true }) } };
     log(ctx.state, 'edition', 'build', `${opt.by}: "${opt.words.trim().slice(0, 300)}" (${id}: ${r.edition.extensions.join(', ') || 'no extension'}; ${Object.keys(r.edition.settings).length} setting(s) of its own)`);
     saveState(ctx.solutionDir, ctx.state);
@@ -3254,7 +3512,7 @@ const commands = {
     const st = open ? ctx.state.stages[open.id] : null;
     if (!open || !['prototype', 'build'].includes(open.id) || st.status !== 'in_progress') refuse('"generate" writes the design tokens into the prototype, and the tokens and the message wording into the code. It runs while the prototype stage or the build stage is in progress.');
     const files = generatedFiles(ctx, open.id);
-    if (!files.length) refuse('The build plan names no tokens_path or messages_path, so there is nothing to generate.');
+    if (!files.length) refuse(open.id === 'prototype' ? 'Nothing is generated for this prototype: it is not made of pages that open in a browser, so it reads the tokens of the design system itself (design/visual/system/tokens.json).' : 'The build plan names no tokens_path or messages_path, so there is nothing to generate.');
     for (const g of files) {
       fs.mkdirSync(path.dirname(g.file), { recursive: true });
       fs.writeFileSync(g.file, g.content);
@@ -3290,7 +3548,7 @@ const commands = {
     if (opt.json) { console.log(JSON.stringify(list, null, 2)); return; }
     if (!list.length) { console.log('No domain question has been raised.'); return; }
     for (const q of list) {
-      const end = q.status === 'answered' ? `answered by ${q.by}: "${q.words}"` : q.status === 'settled' ? `needed no answer from the user: ${q.reason}` : 'OPEN';
+      const end = q.status === 'answered' ? `answered by ${q.by}: "${q.words}"` : q.status === 'decided' ? `decided for the user in takeover ${q.takeover.n} (${q.takeover.kind}): "${q.words}", because ${q.takeover.why}` : q.status === 'settled' ? `needed no answer from the user: ${q.reason}` : 'OPEN';
       console.log(`${q.id} ${end}\n  from ${q.from} at ${q.stage}, round ${q.round} (${q.report})\n  ${q.text}`);
     }
   },
@@ -3307,6 +3565,21 @@ const commands = {
       q.reason = opt.settled.trim();
       q.closed_at = now();
       log(ctx.state, 'question-settled', q.stage, `${q.id}: ${q.reason}`);
+    } else if (opt.decided !== undefined) {
+      // In a takeover the Product Manager answers what the user never said:
+      // a preference is decided for them, a fact is assumed with the most
+      // cautious answer. Both are shown to them first when they are back.
+      const tk = requireTakeover(ctx, `answer ${q.id} for the user`);
+      const kind = String(opt.kind || '');
+      if (typeof opt.decided !== 'string' || !opt.decided.trim() || !TAKEOVER_KINDS.includes(kind) || String(opt.why || '').trim().length < MIN_REASON_CHARS) refuse(`Deciding a question for the user records the answer, what sort of answer it is, and why: answer ${ctx.slug} ${q.id} --decided "<the answer>" --kind <${TAKEOVER_KINDS.join(' | ')}> --why "<why this answer>" [--touches ${TAKEOVER_TOUCHES.join(',')}]. "choice" is a preference they never stated. "assumption" is a fact they never stated, taken with the most cautious answer and built as a setting where it can be.`);
+      const touches = touchesOf(opt);
+      q.status = 'decided';
+      q.by = `${LEAD_ROLE} for ${tk.by}`;
+      q.words = opt.decided.trim();
+      q.takeover = { n: tk.n, kind, why: opt.why.trim(), touches };
+      q.closed_at = now();
+      takeoverEntry(ctx.rootDir, { kind, slug: ctx.slug, stage: q.stage, text: `${q.id}: ${q.text.replace(/\s+/g, ' ').slice(0, 400)} Answer: ${q.words}`, why: opt.why.trim(), touches });
+      log(ctx.state, 'question-decided', q.stage, `${q.id} decided for the user in takeover ${tk.n} (${kind}): "${q.words}"`);
     } else {
       if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('An answer records who gave it and their own words: answer <slug> <id> --by <name> --words "<their reply>". For a point that needs nothing from the user: --settled "<why>".');
       requireHooks(ctx);
@@ -3400,6 +3673,153 @@ const commands = {
     console.log(branch ? `This workspace saves to branch "${branch}"${repo && currentBranch(repo) && currentBranch(repo) !== branch ? ` (this copy has "${currentBranch(repo)}" checked out)` : ''}. To name another: branch <name>` : 'No branch is set: this project is not a git repository yet.');
   },
 
+  // The Product Manager stands in for the user while they are away.
+  takeover({ pos, opt }) {
+    const ctx = context(opt, null);
+    const { rootDir } = ctx;
+    const sub = pos[0] || 'status';
+    const s = takeoverStanding(rootDir);
+    const usage = `Usage:
+  takeover start --by NAME --choice <default | custom> [--instructions "<their instructions, as you understood them>"]
+        [--allow-export "<their words>"] [--allow-delete-old-data "<their words>"] [--allow-online "<their words>"]
+        [--leave "<a subject they keep for themselves> | <another>"] [--note-on "<a part they want every change noted in> | <another>"]
+  takeover decide <slug> --kind <${TAKEOVER_KINDS.join(' | ')}> --text "<what you decided>" --why "<why>" [--touches ${TAKEOVER_TOUCHES.join(',')}] [--stage <stage>]
+  takeover note <slug> --text "<what changed, in a part they asked to have noted>"
+  takeover waiting <slug> --what <${Object.keys(TAKEOVER_WAITS).join(' | ')}> --text "<what waits for them, and what is ready>"
+  takeover report [--json]     what was decided while they were away, riskiest first, and the page for them
+  takeover [status] [--json]   whether a takeover runs, and its limits`;
+    if (sub === 'status') {
+      if (opt.json) { console.log(JSON.stringify({ running: Boolean(s.active), takeover: s.active, ended: s.record.log.slice(-1)[0] || null, unverifiable: Boolean(s.unverifiable) }, null, 2)); return; }
+      if (s.active) { console.log(`Takeover ${s.active.n} is running since ${String(s.active.started_at).slice(0, 16).replace('T', ' ')} UTC, for ${s.active.by} (${s.active.choice === 'custom' ? 'Custom Instructions' : 'Default Permissions'}). It ends with their next message.${takeoverNote(ctx, s.active)}`); return; }
+      if (s.unverifiable) { console.log('A takeover is on record, but the record of the user\'s messages cannot be checked on this machine, so it gives no authority here. Their next message ends it and starts a record that can be checked.'); return; }
+      const last = s.record.log.slice(-1)[0];
+      console.log(last ? `No takeover is running. Takeover ${last.n} ended on ${String(last.ended_at).slice(0, 16).replace('T', ' ')} UTC, when ${last.by} wrote again. What it decided: takeover report` : 'No takeover is running, and none has run in this workspace.');
+      return;
+    }
+    if (sub === 'start') {
+      if (s.active) refuse(`Takeover ${s.active.n} is already running. It ends with the user's next message.`);
+      if (typeof opt.by !== 'string' || !opt.by.trim()) refuse(usage);
+      const choice = String(opt.choice || '');
+      if (!['default', 'custom'].includes(choice)) refuse(`--choice says which of the two the user picked: "default" for Default Permissions, "custom" for Custom Instructions.\n${usage}`);
+      const turn = readTurn(rootDir);
+      const trusted = trustedMessages(rootDir);
+      if (turn === null || trusted === null) refuse('A takeover starts on the user\'s own message and ends with their next one. No message of theirs is on record in this workspace, because the plugin\'s hooks do not run here, so nothing could tell when they are back. A takeover cannot be started. Tell them plainly.');
+      if (trusted.problem) refuse('The record of the user\'s messages cannot be checked on this machine, so nothing shows that they asked for a takeover. Tell them where things stand and end your turn: their next message is signed with a new key, and they can ask again.');
+      const recent = trusted.messages.filter((m) => m.turn > turn - TAKEOVER_START_MESSAGES && m.text.trim());
+      const asks = (m) => /(^| )take ?over( |$)/.test(plainWords(m.text));
+      // The first of them that asks: what they wrote after it (their pick, their
+      // instructions) belongs to the same request, also when it says "take over" again.
+      const asked = recent.find(asks);
+      if (!asked) refuse(`A takeover starts only when the user asks for one. None of their last ${TAKEOVER_START_MESSAGES} messages does (see: messages). If they asked earlier and wrote about something else since, they are here: ask them.`);
+      const start = trusted.messages.filter((m) => m.turn >= asked.turn);
+      const says = (m, words) => ` ${plainWords(m.text)} `.includes(` ${words} `);
+      const picks = start.filter((m) => m.turn > asked.turn).map((m) => (says(m, 'custom instructions') ? 'custom' : says(m, 'default permissions') ? 'default' : null)).filter(Boolean);
+      const picked = picks.length ? picks[picks.length - 1] : null;
+      if (picked && picked !== choice) refuse(`The user picked "${picked === 'custom' ? 'Custom Instructions' : 'Default Permissions'}" (see: messages), not what this command says. Start with --choice ${picked}.`);
+      const instructions = typeof opt.instructions === 'string' ? opt.instructions.trim() : '';
+      const split = (v) => (typeof v === 'string' ? v.split('|').map((x) => x.trim()).filter(Boolean) : []);
+      const allow = [];
+      for (const key of Object.keys(TAKEOVER_WAITS)) {
+        const words = opt[`allow-${key}`];
+        if (words === undefined) continue;
+        if (typeof words !== 'string' || !words.trim() || !findQuoted(start, words, null)) refuse(`--allow-${key} quotes the user's own words, from the message(s) that started this takeover, that allow ${TAKEOVER_WAITS[key]}. ${typeof words === 'string' && words.trim() ? `"${words.trim().slice(0, 120)}" is not in them.` : 'It names no words.'} Only what they name is allowed: a general "do whatever you need" allows none of the three. If they did not name it, it waits for them.`);
+        allow.push({ what: key, words: words.trim() });
+      }
+      const leave = split(opt.leave);
+      const noteOn = split(opt['note-on']);
+      if (choice === 'default' && (instructions || allow.length || leave.length || noteOn.length)) refuse('Default Permissions is the takeover as it stands, with nothing added. Instructions, a permission, a subject to leave or a part to note belong to Custom Instructions: start with --choice custom if that is what they picked.');
+      if (choice === 'custom' && !instructions) refuse('Custom Instructions needs the instructions. If the user picked it without writing any, ask them for them, end your turn, and when they have written, say back in plain words what you understood and start, without asking again: --instructions "<their instructions, as you understood them>".');
+      const record = { n: s.record.n + 1, by: opt.by.trim(), started_at: now(), turn, asked_turn: asked.turn, choice, choice_checked: Boolean(picked), instructions, allow, leave, note_on: noteOn, entries: [] };
+      writeTakeover(rootDir, { n: record.n, active: record, log: s.record.log });
+      for (const slug of solutions(rootDir)) { const dir = path.join(rootDir, slug); const st = tryState(dir); if (st) { log(st, 'takeover-started', idsOf(st)[0], `takeover ${record.n} for ${record.by} (${choice})`); saveState(dir, st); } }
+      console.log(`Takeover ${record.n} has started, for ${record.by}, on their message ${asked.turn}${picked ? '' : ' (their choice on the popup is recorded as you gave it: no message of theirs holds it)'}. It ends with their next message.${takeoverNote(ctx, record)}`);
+      if (leave.length) console.log('Say to them now, in one or two plain sentences, how far the work can get with those subjects left open: a phase that cannot be finished without one of them waits for them.');
+      console.log('Carry on: run next <slug> and do what it says, phase after phase, to the end.');
+      return;
+    }
+    if (sub === 'report') {
+      const tk = s.active || s.record.log.slice(-1)[0];
+      if (!tk) refuse('No takeover has run in this workspace, so there is nothing to report.');
+      const data = awayData(rootDir, tk);
+      const file = path.join(rootDir, AWAY_PAGE);
+      writeFileAtomic(file, renderAway(data));
+      const rel = path.relative(path.dirname(rootDir), file).split(path.sep).join('/');
+      if (opt.json) { console.log(JSON.stringify({ page: rel, ...data }, null, 2)); return; }
+      const line = (e) => `  - ${e.slug ? `[${e.slug}] ` : ''}${e.text}${(e.touches || []).length ? ` (bears on: ${e.touches.join(', ')})` : ''}${e.why ? `\n    Why: ${e.why}` : ''}`;
+      const part = (title, list) => { if (list.length) { console.log(`${title}:`); list.forEach((e) => console.log(line(e))); } };
+      console.log(`While ${tk.by} was away: takeover ${tk.n}, ${s.active ? 'still running' : `ended ${String(tk.ended_at).slice(0, 16).replace('T', ' ')} UTC`}. In this order, riskiest first:`);
+      part('1. The goal chosen for them', data.goals.map((g) => ({ slug: g.slug, text: g.text, why: g.why })));
+      part('2. Assumptions that bear on money, law, safety or personal data', data.sensitive);
+      part('3. Other assumptions (facts they never stated, taken with the most cautious answer)', data.assumptions);
+      part('4. Choices (preferences they never stated, decided for them)', data.choices);
+      part('5. Phases confirmed for them, and why they would say yes', data.phases.map((p) => ({ slug: p.slug, text: `${p.title}${p.endorsed ? ` (kept by ${p.endorsed.by})` : ''}`, why: p.why })));
+      part('6. What they asked to have noted', data.notes);
+      part('Waiting for them', data.waiting);
+      part('Done because they allowed it by name', data.done);
+      part('Phases the auditors keep sending back, not confirmed', data.failing.map((x) => ({ slug: x.slug, text: `${x.title}, round ${x.round}: ${x.summary}` })));
+      part('Questions left open for them', data.open.map((q) => ({ slug: q.slug, text: `${q.id}: ${q.text.replace(/\s+/g, ' ').slice(0, 300)}` })));
+      console.log(`The page for them: ${rel} (one file that opens anywhere). ${s.active ? 'It is written again each time this command runs.' : 'Give it to them before anything else, with the list above in plain words. For each phase confirmed for them they say, in their own words, keep or reopen: endorse <slug> <stage> --by <name> --words "<their reply>" (or endorse <slug> --all ... when they keep everything), or reopen <slug> <stage> --reason "..." --by <name> --words "<their reply>". Nothing is exported until every phase is kept.'}`);
+      return;
+    }
+    if (!['decide', 'note', 'waiting'].includes(sub)) refuse(usage);
+    const tk = requireTakeover(ctx, `record a takeover ${sub}`);
+    const slug = pos[1];
+    if (!slug || !solutions(rootDir).includes(slug)) refuse(`Name the solution it belongs to. Known: ${solutions(rootDir).join(', ') || 'none'}.\n${usage}`);
+    const text = typeof opt.text === 'string' ? opt.text.trim() : '';
+    if (text.length < MIN_REASON_CHARS) refuse(`--text says it in a full sentence the user will read when they are back.\n${usage}`);
+    if (sub === 'decide') {
+      const kind = String(opt.kind || '');
+      const why = typeof opt.why === 'string' ? opt.why.trim() : '';
+      if (!TAKEOVER_KINDS.includes(kind) || why.length < MIN_REASON_CHARS) refuse(`A decision made for the user says what sort it is and why. "choice": a preference they never stated. "assumption": a fact they never stated, taken with the most cautious answer and built as a setting where it can be.\n${usage}`);
+      takeoverEntry(rootDir, { kind, slug, stage: typeof opt.stage === 'string' ? opt.stage : null, text, why, touches: touchesOf(opt) });
+      console.log(`Kept for ${tk.by}'s return (${kind}${touchesOf(opt).length ? `, bears on ${touchesOf(opt).join(', ')}` : ''}).`);
+    } else if (sub === 'note') {
+      takeoverEntry(rootDir, { kind: 'note', slug, text });
+      console.log(`Noted for ${tk.by}'s return.`);
+    } else {
+      const what = String(opt.what || '');
+      if (!TAKEOVER_WAITS[what]) refuse(`--what names which of the three waits: ${Object.keys(TAKEOVER_WAITS).join(', ')}.\n${usage}`);
+      if (allowedIn(rootDir, tk, what)) refuse(`${tk.by} allowed ${TAKEOVER_WAITS[what]} by name for this takeover, so it does not wait.`);
+      takeoverEntry(rootDir, { kind: 'waiting', slug, what, text });
+      console.log(`Kept for ${tk.by}'s return: ${TAKEOVER_WAITS[what]} waits for them.`);
+    }
+    const st = tryState(path.join(rootDir, slug));
+    if (st) checkpoint({ rootDir, solutionDir: path.join(rootDir, slug), state: st, slug }, `takeover ${tk.n}: ${sub} recorded`);
+  },
+
+  // The user keeps a phase that was confirmed for them in a takeover. Their
+  // own words turn it into a confirmation like any other.
+  endorse({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    const usage = 'Usage: endorse <slug> <stage> --by NAME --words "their reply"   (or: endorse <slug> --all --by NAME --words "their reply", when they keep every phase)';
+    if (!ctx.state) refuse(usage);
+    const waiting = unendorsedStages(ctx.state);
+    const ids = opt.all ? waiting : [pos[1]];
+    if (!opt.all && !pos[1]) refuse(usage);
+    if (!waiting.length) refuse(`No phase of ${ctx.slug} waits for the user's word: none was confirmed for them in a takeover, or they kept them all.`);
+    for (const id of ids) if (!waiting.includes(id)) refuse(`Stage "${id}" of ${ctx.slug} was not confirmed for the user in a takeover, or they already kept it. Waiting for their word: ${waiting.join(', ')}.`);
+    if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse(`Keeping a phase is the user's decision, in their own words. ${usage}`);
+    if (takeoverStanding(ctx.rootDir).active) refuse('The takeover is still running: the user has not written since it started, so they cannot have kept anything yet.');
+    requireHooks(ctx);
+    const record = takeoverStanding(ctx.rootDir).record;
+    const of = (n) => record.log.find((t) => t.n === n) || null;
+    let quoted = null;
+    for (const id of ids) {
+      const tk = of(ctx.state.stages[id].confirmed.takeover.n);
+      quoted = requireUserWords(ctx, opt.words, tk ? tk.turn : null, `keep "${id}"`, tk ? tk.started_at : null);
+    }
+    for (const id of ids) {
+      const c = ctx.state.stages[id].confirmed;
+      c.takeover.endorsed = { by: opt.by, words: opt.words.trim(), at: now(), ...(quoted ? { message_turn: quoted.turn } : { unchecked: true }) };
+      log(ctx.state, 'endorsed', id, `${opt.by} keeps what was confirmed for them in takeover ${c.takeover.n}: "${opt.words.trim().slice(0, 300)}"`);
+    }
+    saveState(ctx.solutionDir, ctx.state);
+    for (const id of ids) writeReview(ctx, id);
+    checkpoint(ctx, `${ids.length > 1 ? `${ids.length} phases` : `phase ${stageIndex(ids[0]) + 1} ${ids[0]}`} kept by the ${USER_ROLE} after a takeover`);
+    const left = unendorsedStages(ctx.state);
+    console.log(`Kept by ${opt.by}, in their own words: ${ids.map((id) => phaseName(id)).join('; ')}. ${ids.length > 1 ? 'These are' : 'This is'} now confirmed like any phase they confirmed themselves.${left.length ? ` Still waiting for their word: ${left.join(', ')}.` : ' Every phase confirmed for them is kept: the product can be exported again.'}`);
+  },
+
   stages() {
     const show = (list) => list.forEach((x, i) => console.log(`${i + 1}. ${x.title} (stage "${x.id}"; model steps: ${x.steps}).\n   Maker${makersOf(x).length > 1 ? 's' : ''}: ${whoAll(makersOf(x))}.\n   ${x.auditors.length ? `Auditors: ${whoAll(x.auditors)}.` : 'Checked by the orchestrator itself, which runs the product\'s own commands.'}${x.id === 'build' ? `\n   In sprints, one per slice: each is checked by ${whoAll(SPRINT_CHECKERS)}; all auditors check the whole product after the last sprint.` : ''}`));
     show(STAGES);
@@ -3415,7 +3835,8 @@ function stageRows(ctx) {
     const v = stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, i);
     let mark = ' ';
     let label = st.status.replace('_', ' ');
-    if (v.valid) { mark = 'x'; label = `${st.confirmed.as_found ? 'recorded as found, ' : ''}confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}${st.confirmed.unchecked ? ' (not checked against their messages)' : ''}${st.confirmed.carried ? `, kept through change ${st.confirmed.carried.change}` : ''}`; }
+    const tko = st.confirmed && st.confirmed.takeover;
+    if (v.valid) { mark = tko && !tko.endorsed ? '+' : 'x'; label = `${st.confirmed.as_found ? 'recorded as found, ' : ''}${tko ? (tko.endorsed ? `confirmed for ${tko.for} in takeover ${tko.n}, kept by ${tko.endorsed.by} on ${String(tko.endorsed.at).slice(0, 10)}` : `confirmed for ${tko.for} by the ${LEAD_ROLE} in takeover ${tko.n} on ${st.confirmed.at.slice(0, 10)}, NOT ENDORSED YET: theirs to keep or reopen`) : `confirmed by ${st.confirmed.by} on ${st.confirmed.at.slice(0, 10)}`}${st.confirmed.unchecked ? ' (not checked against their messages)' : ''}${st.confirmed.carried ? `, kept through change ${st.confirmed.carried.change}` : ''}`; }
     else if (st.status === 'confirmed') { mark = '!'; label = v.reason === 'drift' ? 'changed after confirmation' : v.reason === 'system-changed' ? 'a newer design system changes what this was designed against: take it or keep this version' : 'must run again: upstream changed'; }
     else if (st.status === 'stale') { mark = '~'; label = st.previous && ctx.state.change && !ctx.state.change.wide.length ? 'waits for the change before it: runs again only if the change touches it' : 'must run again: upstream changed'; }
     else if (st.status === 'ready') { mark = '?'; label = stage.auditors.length ? 'audits passed, waiting for the user' : 'checked by the orchestrator, waiting for the user'; }
@@ -3431,15 +3852,26 @@ function stageRows(ctx) {
 
 function nextAction(ctx) {
   const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
-  if (!open) return { stage: null, action: 'done', instruction: ctx.state.imported && ctx.state.releases === 1
-    ? 'The product is imported: its nine phases stand confirmed as found, and no file of it was changed. A change starts with reopen on the earliest phase it touches; only what the change touches runs again, and the safety-net tests must pass after it.'
-    : 'Every stage is confirmed and unchanged, and the product is ready to deploy. Tell the user where the deployment guide and the go-live checklist are, and which steps are theirs. Changes start with reopen on the earliest stage they touch; only what a change touches runs again.' };
+  const tk = takeoverStanding(ctx.rootDir).active;
+  const toKeep = unendorsedStages(ctx.state);
+  // What was confirmed for the user while they were away is theirs to keep
+  // or reopen, and they are shown it before anything else goes on.
+  const keepNote = !tk && toKeep.length ? `\n${toKeep.length} phase(s) of ${ctx.slug} were confirmed for the user during a takeover and wait for their word: ${toKeep.join(', ')}. Show them what was decided while they were away first (takeover report writes the page), riskiest first. For each phase they say keep or reopen, in their own words: endorse ${ctx.slug} <stage> --by <name> --words "<their reply>" (endorse ${ctx.slug} --all ... when they keep everything), or reopen ${ctx.slug} <stage> --reason "..." --by <name> --words "<their reply>". Nothing is exported until every one is kept.` : '';
+  if (!open) {
+    const done = ctx.state.imported && ctx.state.releases === 1
+      ? 'The product is imported: its nine phases stand confirmed as found, and no file of it was changed. A change starts with reopen on the earliest phase it touches; only what the change touches runs again, and the safety-net tests must pass after it.'
+      : 'Every stage is confirmed and unchanged, and the product is ready to release. Tell the user where the release guide and the release checklist are, and which steps are theirs. Changes start with reopen on the earliest stage they touch; only what a change touches runs again.';
+    if (tk) return { stage: null, action: 'done', takeover: tk.n, instruction: `Every stage is confirmed and unchanged: the product is ready to release. The takeover has nothing left to build. Write the page for the user's return now (takeover report), note what waits for them (takeover waiting), and end your turn: their next message ends the takeover.${takeoverNote(ctx, tk)}` };
+    return toKeep.length ? { stage: null, action: 'endorse', unendorsed: toKeep, instruction: `${done}${keepNote}` } : { stage: null, action: 'done', instruction: done };
+  }
   const stage = pipelineOf(ctx.state)[open.index];
   const st = ctx.state.stages[stage.id];
   const base = { stage: stage.id, phase: open.index + 1, of: pipelineOf(ctx.state).length, word: phaseWord(stage.id), title: stage.title, framework_steps: stage.steps, maker: stage.maker, makers: makersOf(stage), maker_title: roleTitle(stage.maker), auditors: stage.auditors, round: st.round };
-  const result = nextStep(ctx, open, stage, st, base);
+  const result = nextStep(ctx, open, stage, st, base, tk);
   // Open questions travel with every instruction until the user has answered.
   if (result.action !== 'questions') result.instruction += questionsNote(ctx);
+  if (tk) { result.takeover = tk.n; result.instruction += takeoverNote(ctx, tk); }
+  else if (keepNote) { result.unendorsed = toKeep; result.instruction += keepNote; }
   return result;
 }
 
@@ -3447,7 +3879,7 @@ function releaseNote(ctx) {
   return ` This build replaces a release the user confirmed before, kept in ${path.basename(ctx.rootDir)}/${ctx.slug}/${LOCKS_DIRNAME}/build/files/. People may be working with that release: data it created must survive. Tell the Software Engineer and the QA Engineer: the new release is reached from the old one by migrations, and the QA Engineer proves the upgrade on a database the old release made.`;
 }
 
-function nextStep(ctx, open, stage, st, base) {
+function nextStep(ctx, open, stage, st, base, tk = null) {
   if (open.reason === 'drift') return { ...base, action: 'drift', instruction: driftMessage(ctx, stage.id) };
   if (open.reason === 'system-changed') return { ...base, action: 'design-system-changed', instruction: `${systemChangedMessage(ctx)}\nTell the user in plain words what changed and what each choice costs, ask which they want, and end your turn.` };
   const build = stage.id === 'build';
@@ -3462,7 +3894,7 @@ function nextStep(ctx, open, stage, st, base) {
     if (board && board.current) return sprintStep(ctx, board, base, release);
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
-    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself in a clean copy; the QA Engineer's pass is recorded only with that run). If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
+    if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself in a clean copy; the QA Engineer's pass is recorded only with that run). If submit refuses (the release guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
     return { ...base, action: 'work', instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${failure}${reopened}${runsBecause(ctx, stage.id)}${importNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
   }
   if (st.status === 'submitted') {
@@ -3473,12 +3905,13 @@ function nextStep(ctx, open, stage, st, base) {
     return { ...base, action: 'audit', waiting, carried, hand_in: handInMark(st.digest), brief, instruction: `${proof}Dispatch a fresh auditor for each of: ${whoAll(waiting)}. Give each the round (${st.round}), the fingerprint of this hand-in (${handInMark(st.digest)}) and the orchestrator's brief, ${brief}.${build ? ' Each checks the whole product, not one slice.' : ''}${carried.length ? ` (${carried.join(', ')} passed the round before and ${carried.length > 1 ? 'are' : 'is'} not dispatched again.)` : ''} Record every verdict, whatever the others said, with: audit ${ctx.slug} ${stage.id} --agent <name> --report reports/<file> (the verdict and the counts are read from the report; the first verdict an auditor gives in a round stands)` };
   }
   const waitingOn = openQuestions(ctx.state);
-  if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) wait for the user.${questionsNote(ctx)}` };
+  if (waitingOn.length) return { ...base, action: 'questions', questions: waitingOn, instruction: `The audits of "${stage.id}" passed, but it cannot be confirmed yet: ${waitingOn.length} domain question(s) ${tk ? `are open. Decide each for ${tk.by}, unless it is about a subject they kept for themselves: answer ${ctx.slug} <id> --decided "<the answer>" --kind <choice | assumption> --why "<why>". A question about a subject they kept stays open, and this phase waits for them` : 'wait for the user'}.${questionsNote(ctx)}` };
   const minors = st.audits.reduce((n, a) => n + (Number(a.minor) || 0), 0);
   const settled = (ctx.state.questions || []).filter((q) => q.status === 'settled' && q.stage === stage.id && q.round === st.round);
   const travel = `${minors ? ` Tell them that ${minors} minor finding(s) travel with this phase (${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}).` : ''}${settled.length ? ` Tell them which questions were closed without asking them, and why: ${settled.map((q) => `${q.id} (${q.reason})`).join('; ')}.` : ''}`;
   const page = reviewPath(ctx, stage.id);
   const show = page ? ` Give them its review page, ${page}: one file they can open, explore and comment on. If it is missing or stale, run: review ${ctx.slug} ${stage.id}.` : ` Write its review page first: review ${ctx.slug} ${stage.id}.`;
+  if (tk) return { ...base, action: 'confirm-for-user', audits: st.audits, minor_findings: minors, review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'} for ${phaseName(stage.id)} (stage "${stage.id}"). ${tk.by} is away and you stand in for them, so do not wait. Before you confirm for them, reread three things: the goal in the spec; what they wrote (${path.basename(ctx.rootDir)}/${WORDS_DIRNAME}/, ${ctx.slug}/notes/, the words they confirmed in the spec); and every audit report of this round (${[...new Set(st.audits.map((a) => a.report))].join(', ') || 'none'}), the minor findings included. Then write why they would say yes to this phase as it stands, and run: confirm ${ctx.slug} ${stage.id} --for-user --why "<the reason, in full sentences they will read>". If what you reread shows they would not say yes, do not confirm: save what you found in notes/, run begin again and have the maker rework it. If you cannot tell, leave the phase unconfirmed and say so in the report.${travel}` };
   return { ...base, action: 'confirm', audits: st.audits, minor_findings: minors, review_page: page, instruction: `${stage.auditors.length ? 'Audits passed' : 'The orchestrator\'s own checks passed'}. Present ${phaseName(stage.id)} (stage "${stage.id}") to the user in plain words and end your turn.${show}${travel} After they reply with a clear yes, run: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply, word for word>". Words they did not write are refused. If they comment or ask for a change instead, save their words in notes/, run begin again and have the maker rework from their words.` };
 }
 
@@ -3561,9 +3994,9 @@ const PROFILE_TEMPLATE = `# Workshop profile
 Standing technology defaults. Every solution in this workspace starts from them, and every agent reads this file.
 Write what is fixed. Leave a line as "open" to let the workshop recommend from the research.
 
-- Platform (web, desktop, mobile): open
+- Where products run (say it in plain words; a website, a phone app and a program in a terminal are three of many answers): open
 - Stack (language, framework, database): open
-- Hosting and deployment: open
+- Hosting and release (where products live and how a release reaches the people who use them): open
 - Interface language(s): open
 - Code conventions: open
 - Constraints that always apply (client hosting, offline use, the devices people use): none stated
@@ -3646,6 +4079,18 @@ const HELP = `atelier orchestrator
   restore <slug> <stage>             put a confirmed stage's files back as the user confirmed them
   questions <slug> [--json]          the domain questions raised in reports, open and closed
   answer <slug> <id> --by NAME --words "their reply"   (or --settled "why it needs nothing from the user")
+  takeover start --by NAME --choice default|custom [--instructions "..."] [--allow-export "their words"] [--allow-delete-old-data "their words"]
+        [--allow-online "their words"] [--leave "subject | subject"] [--note-on "part | part"]
+                                     the user asked the Product Manager to stand in for them while they are away; it ends with their next message
+  takeover [status] [--json]         whether a takeover runs, and its limits
+  takeover decide <slug> --kind choice|assumption --text "..." --why "..." [--touches money,law,safety,personal-data]
+  takeover note <slug> --text "..."  |  takeover waiting <slug> --what export|delete-old-data|online --text "..."
+                                     what was decided for the user, what they asked to have noted, what waits for them
+  takeover report [--json]           what was decided while the user was away, riskiest first, and the page for them
+  confirm <slug> <stage> --for-user --why "why the user would say yes"
+                                     only in a takeover, after every audit passed (also: answer --decided, edition, take-version, keep-pin with --for-user --why)
+  endorse <slug> <stage>|--all --by NAME --words "their reply"
+                                     the user keeps a phase that was confirmed for them in a takeover; nothing is exported until every one is kept
   review <slug> [stage]              write the review page of a phase (or of every phase that has started)
   save <slug> [--note "what"]        commit and push the solution now
   sync                               bring this copy up to the product's branch (first thing in a new session)
@@ -3673,6 +4118,7 @@ try {
     }
     commands[cmd](args);
     runPendingSave();
+    if (takeoverNotice && !args.opt.json) console.log(takeoverNotice);
   }
 } catch (e) {
   if (e instanceof Refusal) {

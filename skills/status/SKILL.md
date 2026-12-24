@@ -25,6 +25,7 @@ Speak in the titles the user knows: the phase by its number and title (phase 3, 
 
 Then tell the user, in this order and in plain words:
 
+0. **A takeover**, when `status` shows one: that it is running, since when and with which limits; or that one ended and phases it confirmed for them are still theirs to keep or reopen. Name those phases, say that `workshop/while-you-were-away.html` lists everything that was decided, riskiest first, and that nothing is exported until they have kept each one.
 1. **What waits on them**, if anything: a phase to confirm, with its review page (`next` names it as `review_page`; say where it is or attach it if the session can), questions to answer. Lead with this.
 2. **Where the solution is**: the current phase, its round, and whether a maker is working or auditors are checking. In phase 8, the sprints from `sprint <slug>`: how many of how many are done, which one is being built or checked, and what the last one that passed delivers.
 3. **What is confirmed**, one line per phase, with the date. For a product that was imported, say which phases still stand "as found". While a product is being imported, the five steps take the place of the nine phases.

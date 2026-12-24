@@ -116,6 +116,25 @@ export function specWith(spec, keep = []) {
   return out;
 }
 
+// What the Product Manager decided for the user during a takeover, in place
+// of the user's own words: { "n": <the takeover>, "kind": "choice" | "assumption",
+// "why": "..." }. A choice is a preference the user never stated. An
+// assumption is a fact they never stated, taken with the most cautious
+// answer. The orchestrator checks that the takeover it names is real; the
+// user sees every one of them first when they come back.
+export const TAKEOVER_KINDS = ['choice', 'assumption'];
+export function takeoverMark(mark) {
+  return Boolean(mark && typeof mark === 'object' && Number.isInteger(mark.n) && mark.n >= 1 && TAKEOVER_KINDS.includes(mark.kind) && text(mark.why).length >= 20);
+}
+// Every such mark in a spec: [{ where, n, kind, why, statement, touches }].
+export function takeoverMarks(spec) {
+  const out = [];
+  const goal = (spec && spec.goal) || {};
+  if (goal.takeover && typeof goal.takeover === 'object') out.push({ where: 'goal', ...goal.takeover, statement: text(goal.statement) });
+  for (const a of arr(spec && spec.assumptions)) if (a && a.takeover && typeof a.takeover === 'object') out.push({ where: a.id, ...a.takeover, statement: text(a.statement) });
+  return out;
+}
+
 const WORKSHOP_ID = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
 
 function checkExtensions(spec, err, warn) {
@@ -182,19 +201,25 @@ export function checkSpec(spec, { whole = true } = {}) {
   const sol = spec.solution || {};
   if (!text(sol.name)) err('solution.name', 'The solution has no name.');
   if (!text(sol.summary)) err('solution.summary', 'No summary of what the solution is for.');
-  if (!text(sol.current_process)) warn('solution.current_process', 'The current (as-is) process is not described.');
-  if (!text(sol.target_process)) warn('solution.target_process', 'The target (to-be) process is not described: which actions stay human and which the system takes over.');
+  if (!text(sol.current_process)) warn('solution.current_process', 'How people manage today is not described: what they do now to get this done, with or without a tool, and where it goes wrong.');
+  if (!text(sol.target_process)) warn('solution.target_process', 'How it will be done with the product is not described: which actions people keep and which the product takes over.');
   // The product goal: what the solution must achieve. With the domain
   // knowledge, it makes or breaks everything downstream.
   const goal = spec.goal || {};
   if (!text(goal.problem)) err('goal.problem', 'The problem the product solves is not stated.');
   if (!text(goal.statement)) err('goal.statement', 'The product goal (what it must achieve) is not stated.');
   if (!arr(goal.success_measures).length) err('goal.success_measures', 'Nothing says how anyone will know the goal is reached.');
-  if (text(goal.statement) && !text(goal.confirmed_words)) blockers.push({ where: 'goal', message: `Product goal not yet confirmed in the user's own words: ${text(goal.statement)}` });
+  if (text(goal.statement) && !text(goal.confirmed_words) && !takeoverMark(goal.takeover)) blockers.push({ where: 'goal', message: `Product goal not yet confirmed in the user's own words: ${text(goal.statement)}` });
   const tech = spec.technology || {};
   const platform = text(tech.platform);
-  if (!platform || /^open$/i.test(platform)) err('technology.platform', 'Platform is not decided (web, desktop or mobile). It follows from where and on what device each actor works, and every screen depends on it.');
-  else if (!text(tech.platform_reason)) warn('technology.platform_reason', 'No reason given for the platform choice.');
+  if (!platform || /^open$/i.test(platform)) err('technology.platform', 'Where the product runs is not decided. Say it in plain words (a website, a phone app, a program in a terminal and a service other programs call are four of many possible answers). It follows from where and on what each actor works, and the whole design depends on it.');
+  else if (!text(tech.platform_reason)) warn('technology.platform_reason', 'No reason given for where the product runs.');
+  // The interface in plain words: who or what exchanges with the product,
+  // where, and how they give and receive information. Not picked from a list.
+  if (!text(tech.interface)) {
+    const message = 'Whether the product has an interface is not decided. Answer in plain words: does anyone or anything interact with this product, who or what, and how do they give it something and get something back? An interface is any point where someone, or something, exchanges with the product. It does not have to be a screen. The design phases follow this answer.';
+    if (Number(spec.workshop_spec) >= 2) err('technology.interface', message); else warn('technology.interface', message);
+  }
   if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The Solution Architect will propose one at the architecture stage unless the user or the workshop profile names it.');
 
   // IDs: format and uniqueness.
@@ -378,6 +403,7 @@ export function checkSpec(spec, { whole = true } = {}) {
   for (const a of arr(spec.assumptions)) {
     if (!text(a.statement)) err(a.id, 'Assumption has no statement.');
     for (const about of arr(a.about)) if (!anyId(about)) warn(a.id, `Assumption is about unknown id "${about}".`);
+    if (takeoverMark(a.takeover)) continue;
     if (!a.confirmed) blockers.push({ where: a.id, message: `Unconfirmed assumption: ${text(a.statement)}` });
     else if (!text(a.confirmed_words)) blockers.push({ where: a.id, message: `Assumption marked confirmed without the user's own words (confirmed_words): ${text(a.statement)}` });
   }
@@ -434,18 +460,19 @@ export function renderSpec(spec, lockLine) {
   out.push(`> ${lockLine}`, '');
   out.push('This file is generated from `spec.json`. Change the JSON, never this file.', '');
   out.push('## Summary', '', sol.summary || '_Missing._', '');
-  out.push('**Current process (as-is):** ' + (sol.current_process || '_missing_'), '');
-  out.push('**Target process (to-be):** ' + (sol.target_process || '_missing_'), '');
+  out.push('**How it is done today:** ' + (sol.current_process || '_missing_'), '');
+  out.push('**How it will be done with the product:** ' + (sol.target_process || '_missing_'), '');
   if (arr(sol.out_of_scope).length) out.push('**Out of scope:**', '', list(sol.out_of_scope));
   const goal = spec.goal || {};
   out.push('## Product goal', '');
   out.push('**Problem:** ' + (goal.problem || '_missing_'), '');
   out.push('**Goal:** ' + (goal.statement || '_missing_'), '');
   out.push('**Reached when:**', '', list(goal.success_measures));
-  out.push(goal.confirmed_words ? `Confirmed by the user: "${goal.confirmed_words}"` : '_Not yet confirmed by the user._', '');
+  out.push(goal.confirmed_words ? `Confirmed by the user: "${goal.confirmed_words}"` : takeoverMark(goal.takeover) ? `Chosen for the user by the Product Manager during takeover ${goal.takeover.n}, because: ${goal.takeover.why}` : '_Not yet confirmed by the user._', '');
   out.push('## Technology', '');
   out.push(table(['Item', 'Decision'], [
-    ['Platform', `${tech.platform || 'open'}${tech.platform_reason ? ' (' + tech.platform_reason + ')' : ''}`],
+    ['Where it runs', `${tech.platform || 'open'}${tech.platform_reason ? ' (' + tech.platform_reason + ')' : ''}`],
+    ['Interface', tech.interface || ''],
     ['Devices', arr(tech.devices).join(', ')],
     ['Stack', tech.stack || 'open'],
     ['Hosting', tech.hosting || 'open'],
@@ -492,7 +519,7 @@ export function renderSpec(spec, lockLine) {
   const owners = extensionOwners(spec);
   out.push(table(['Id', 'Extension', 'What it adds', 'What belongs to it'], arr(spec.extensions).map((x) => [x.id, x.name, x.description || '', [...owners].filter(([, o]) => o === x.id).map(([id]) => id).join(', ')])));
   out.push('## Assumptions', '');
-  out.push(table(['Id', 'Assumption', 'About', 'Confirmed'], arr(spec.assumptions).map((a) => [a.id, a.statement, arr(a.about).join(', '), a.confirmed ? 'yes' : 'no'])));
+  out.push(table(['Id', 'Assumption', 'About', 'Confirmed'], arr(spec.assumptions).map((a) => [a.id, a.statement, arr(a.about).join(', '), a.confirmed ? 'yes' : takeoverMark(a.takeover) ? `decided for the user in takeover ${a.takeover.n} (${a.takeover.kind}): ${a.takeover.why}` : 'no'])));
   out.push('## Open questions', '');
   out.push(table(['Id', 'Question', 'About', 'Blocking', 'Answer'], arr(spec.open_questions).map((q) => [q.id, q.question, arr(q.about).join(', '), q.blocking === false ? 'no' : 'yes', q.answer || ''])));
   if (arr(spec.glossary).length) { out.push('## Glossary', ''); out.push(table(['Term', 'Meaning'], arr(spec.glossary).map((g) => [g.term, g.definition]))); }
@@ -501,11 +528,11 @@ export function renderSpec(spec, lockLine) {
 
 export function emptySpec(name, slug) {
   return {
-    workshop_spec: 1,
+    workshop_spec: 2,
     version: 1,
     solution: { name, slug, summary: '', current_process: '', target_process: '', out_of_scope: [] },
     goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },
-    technology: { platform: 'open', platform_reason: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], source: '' },
+    technology: { platform: 'open', platform_reason: '', interface: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], source: '' },
     outcomes: [], actors: [], entities: [], events: [], workflows: [], rules: [], records: [], exceptions: [],
     config: [], extensions: [], assumptions: [], open_questions: [], glossary: [],
   };

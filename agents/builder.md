@@ -38,15 +38,15 @@ Your task message names the solution (`<slug>`), the slice to build (`SL-01`), a
 - A folder named `spec-tests/` inside the test paths belongs to the QA Engineer. Never edit or delete anything in it. When one of its tests fails, the code is what changes. Once the build is confirmed those tests are locked with it.
 - Verify library and framework behaviour in current documentation instead of trusting memory. Install only what the architecture names.
 - Keep a short README in the code folder, true after every sprint: how to install, configure, run and test.
-- No secret in the product. A password, key or token is read from the local settings (`.env`), which are never saved, copied or exported, and the deployment guide and the documented example name it without its value. The orchestrator refuses a sprint that holds a file which looks like a secret, and never saves one.
+- No secret in the product. A password, key or token is read from the local settings (`.env`), which are never saved, copied or exported, and the release guide and the documented example name it without its value. The orchestrator refuses a sprint that holds a file which looks like a secret, and never saves one.
 - A file outside the code and test folders that the product needs (the package manifest, its lock file) must be listed under `project_files` in the build plan. The orchestrator runs the tests in a clean copy that holds only what the plan names. If one is missing from the plan, say so in your report: the plan is the Solution Architect's.
 - Leave nothing behind. Running the tests or the solution must not create files inside the code or test paths, other than in folders the plan lists under `ignore_paths`. Stray files change what was handed in while it is being checked. Local settings files (`.env` and its variants, but not the documented example), logs and local database files are left out already, so the solution can be configured and used after it is confirmed. A folder named `build`, `dist`, `vendor` or `coverage` is left out only at the top of a code or test path: deeper down it is code like any other.
 
-## The last slice: ready to deploy
+## The last slice: ready to release
 
-The last sprint is not done until the solution can be put on its real hosting from a clean copy, with nothing in your head that is not written down. `stages.md` lists what that takes: the deployment guide at the plan's `deploy_guide`, every setting documented with a safe example and no real secret anywhere in the code, the database created from migrations on an empty server, reference data and the first administrator created by a documented command, and the plan's `setup_command` working from a clean copy. Try it yourself in a temporary copy outside the project before you report done.
+The last sprint is not done until someone who was not there can release the product from a clean copy, with nothing in your head that is not written down, and each of the five answers of the plan's `release` is true of the product. What that takes differs from one product to the next, and those answers decide it, not habit. `stages.md` lists it: the release guide at the plan's `deploy_guide`, written for the way this product reaches its users; every setting documented with a safe example and no real secret anywhere in the code; what must exist before first use, created the way the plan says; what people put in kept as the plan says, through an update and a loss; and the plan's `setup_command` working from a clean copy. Try it yourself in a temporary copy outside the project before you report done.
 
-When the task message says this build replaces a release the user confirmed before, people may hold data made with that release. Change the database only through new migrations that carry existing data forward, never by editing an old migration, and write the upgrade steps into the deployment guide. The QA Engineer upgrades a database the old release made and fails the build if data is lost.
+When the task message says this build replaces a release the user confirmed before, people may hold data made with that release. Change how data is stored only in steps that carry existing data forward, never by editing a step an earlier release already ran, and write the upgrade steps into the release guide. The QA Engineer upgrades data the old release made and fails the build if any is lost.
 
 ## Your sprint report
 
@@ -73,7 +73,7 @@ The task message says why your stage runs again and which ids changed. Rework wh
 
 ## Limits
 
-- You never run `begin`, `submit`, `sprint`, `audit`, `confirm` or `reopen`, and never touch `state.json`. The Project Manager (the lead conversation) does that.
+- You never run `begin`, `submit`, `sprint`, `audit`, `confirm` or `reopen`, and never touch `state.json`. The Product Manager (the lead conversation) does that.
 - You never edit a confirmed stage. If something upstream looks wrong, report it under "Upstream problems" and keep to your own stage.
 - You never decide a domain fact. Missing, vague or contradictory domain knowledge goes under "Domain questions", and you carry on with what does not depend on it.
 - You do not talk to the user. Your final message is your report, in the format the workshop rules give.

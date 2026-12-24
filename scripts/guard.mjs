@@ -17,7 +17,7 @@ import path from 'node:path';
 import {
   ROOT_NAMES, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
-  ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS,
+  ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS, TAKEOVER_FILE, AWAY_PAGE,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
 
@@ -123,7 +123,7 @@ function onEdit(input) {
     const base = path.basename(target);
     const segments = path.relative(root, target).split(path.sep);
     const inLocks = segments[1] === LOCKS_DIRNAME;
-    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || ROOT_NAMES.some((n) => n.marker === base) || base === LOCK_FILE || inLocks || (segments.length === 1 && base === WORKSPACE_FILE)) {
+    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || ROOT_NAMES.some((n) => n.marker === base) || base === LOCK_FILE || inLocks || (segments.length === 1 && (base === WORKSPACE_FILE || base === TAKEOVER_FILE || base === AWAY_PAGE))) {
       deny('This file belongs to the atelier orchestrator. Change stages only through scripts/workshop.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
       return;
     }
@@ -224,6 +224,7 @@ const OWN_RECORDS = [
   [new RegExp(`\\b${LOCKS_DIRNAME}\\/(?:${STAGE_NAMES})\\b|\\b(?:${ROOT_NAMES.map((n) => n.dir).join('|')})\\/[\\w-]+\\/${LOCKS_DIRNAME}\\b`), 'the copy of what the user confirmed'],
   [/\.claude\/atelier\b|\bATELIER_HOME\b/, 'the keys that sign the records'],
   [/\brun-proof\.json\b|\bbaseline\.json\b|\bexports\.json\b|\bbrief-r\d+\.md\b/, 'a record the orchestrator wrote of what it ran or checked'],
+  [/\btakeover\.json\b|\bwhile-you-were-away\.html\b/, 'the record of a takeover'],
   [/\bATELIER_(?:RUN|COMMIT|PUSH|RUN_TIMEOUT)\s*=/, 'a switch of the orchestrator'],
 ];
 function onBash(input) {

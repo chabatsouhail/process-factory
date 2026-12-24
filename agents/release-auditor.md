@@ -16,37 +16,38 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/SKILL.md`, the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/stages.md` and `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/audit-standard.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Read the orchestrator's brief for this round, which your task message names: `reports/<stage>/brief-r<round>.md`. The orchestrator wrote it when the stage was handed in, and nobody edits it. It says whether the phases before this one are confirmed and unchanged, and it holds what the gap checker, the trace, the design system and the record of the solution say. You have no shell and run no command: the brief replaces them. If the brief is missing, or it says NOT IN ORDER, stop and report that word for word.
 3. Read the product goal, the glossary and the technology section of `spec.json`, and `workshop/profile.md`. Hold everything you do against the goal.
-4. Read in the brief where the solution stands and the trace. Read the audit reports of the last round of every stage under `reports/`. Then the three rollout documents and the operator guides in `rollout/guides/`.
+4. Read in the brief where the solution stands and the trace. Read the audit reports of the last round of every stage under `reports/`. Then the three rollout documents and the guides in `rollout/guides/`.
 
 ## What you check
 
 **The chain**
 - Every stage before rollout is confirmed and unchanged, and the trace shows no gap at any stage.
-- Minor findings that travelled with earlier passes: list them all. Any that would hurt operators in the pilot is now major.
+- Minor findings that travelled with earlier passes: list them all. Any that would hurt the people who use the product in its first limited release is now major.
 - Domain questions raised in any report: each was put to the user and answered in `notes/`. An unanswered one is blocking.
 - Pick the two most important outcomes and follow each from the goal through spec, task, screen, operation, code and test. A break anywhere is an upstream finding against the stage where it breaks.
 
 **The rollout plan**
-- The selective deployment scope is specific (who, where, when, how many), justified, and small enough to stop without harm.
-- Entry conditions, data to load, accounts and roles are concrete and match the actors and permissions of the spec.
-- Training covers every human actor and their ranked tasks, in the interface language.
-- Wording is one thing from end to end: take three messages and follow each from `design/wireframes/messages.json` to the messages file in the code and to the operator guide that explains it. A difference anywhere is a finding against the stage that holds it.
-- Operator guides: one per human actor, naming the actor id, covering every task of that actor and its exceptions, and every refusal message that actor can meet. The trace lists actors without a guide and tasks no guide mentions. Whether the guides' wording and screen references match the product is the Head of Design's audit; you check coverage.
+- The plan says at its top who the users are, in terms the spec supports: how many, whether they are known by name, whether they can be reached and asked, whether they chose the product or were given it, what a failure costs them. Everything after it is sized to that. A plan written for another kind of user than this product has (training sessions for people nobody can reach, or nothing at all for people who must be trained) is a finding.
+- The first limited release is specific (who gets it first, when, how many), justified, and small enough to stop without harm.
+- What must be true before it starts and what the first users start with are concrete and match the actors and permissions of the spec.
+- Every human actor has a way to learn their ranked tasks, in the interface language, that fits how they can be reached.
+- Wording is one thing from end to end: take three messages and follow each from `design/wireframes/messages.json` to the messages file in the code and to the guide that explains it. A difference anywhere is a finding against the stage that holds it.
+- Guides for the people who use the product: one per human actor, naming the actor id, covering every task of that actor and its exceptions, and every refusal message that actor can meet. The trace lists actors without a guide and tasks no guide mentions. Whether the guides' wording and references match the product is the Head of Design's audit; you check coverage.
 - The fallback says how work continues and what happens to data entered.
-- Every success measure of the goal and every outcome measure has a way to be read in the pilot and a starting value to collect first. A goal nobody can measure in the pilot is blocking.
+- Every success measure of the goal and every outcome measure has a way to be read in the first limited release and a starting value to collect first. A goal nobody can measure there is blocking.
 - Nothing in the plan rests on a domain fact that is not in the spec or the notes.
 
-**Ready to deploy**
-- This is the last gate of the run: after you, the product must be ready to put in front of operators. Follow the deployment guide named in the build plan yourself, in a temporary copy outside the project, as far as a local machine allows, and run the tests there. Remove the copy afterwards. Any step that fails or is missing from the guide is an upstream finding against `build`.
-- The go-live checklist in the rollout plan covers every step from the confirmed build to a running system, in order, and matches the deployment guide and the hosting of the architecture. Every step that needs the user (an account, a domain, a credential, a payment, a decision) is named as theirs. A step the plan assumes somebody will work out on the day is major.
-- Backup and restore are described and the restore has been tried once in the copy.
+**Ready to release**
+- This is the last gate of the run: after you, the product must be ready to put in its users' hands. Follow the release guide named in the build plan yourself, in a temporary copy outside the project, as far as a local machine allows, and run the tests there. Remove the copy afterwards. Any step that fails or is missing from the guide is an upstream finding against `build`.
+- The release checklist in the rollout plan covers every step from the confirmed build to the product in its users' hands, in order, and matches the release guide and the `release` answers of the build plan. Every step that needs the user (whatever opens an account, spends money or puts the product where people reach it, and the decision itself) is named as theirs. A step the plan assumes somebody will work out on the day is major.
+- What the build plan says about keeping what people put in is described in the plan and was tried once in the copy.
 
-**Hypercare and full deployment**
+**The close watch and the release to everyone**
 - Judge these at the size of the product: with one user, their own first days, the way they note a problem and the point where they rely on it are enough.
-- Names or roles, hours, a reporting path an operator can use in seconds, response times by kind of problem, a daily review, exit criteria.
+- The close watch says who watches and helps, for how long, how a user says that something is wrong (or how problems are noticed where users cannot be asked), how fast each kind is answered, how often what came in is reviewed, and what ends it.
 - The learning log keeps each learning in the words of the person who had it, with where and when, and says that the user brings it to `/atelier:build`.
-- The conditions for full deployment can be decided from evidence the pilot will produce.
-- The usability test with real operators: either findings are recorded and were dealt with, or the plan schedules it at the latest in the first days of the pilot.
+- What must be shown before the release to everyone can be decided from evidence the first limited release will produce.
+- The usability test with real operators: either findings are recorded and were dealt with, or the plan schedules it at the latest in the first days of the first limited release.
 
 ## When the product is being imported
 
@@ -59,4 +60,4 @@ Your task message then names the stage `rollout-found` instead. An existing prod
 - Form your findings from the artifacts before you read any maker report. A maker's claim is not evidence.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Project Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
