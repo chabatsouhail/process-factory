@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, workspace, record, confirmSpec, writeRules, writeDirection, nextOf, denied,
   RISK, NOTHING_ELSE,
@@ -28,63 +29,77 @@ const passAll = (ws, stage) => { for (const agent of nextOf(ws, 'demo').waiting)
 test('a takeover starts only on the user\'s own request, with the choice they made and the permissions they named', () => {
   const ws = workspace();
   atDirection(ws);
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'default').out, /starts only when the user asks for one/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'restricted').out, /starts only when the user asks for one/);
   assert.match(ws.run('confirm', 'demo', 'design-direction', '--for-user', '--why', WHY).out, /Nobody confirms a phase before every auditor has passed it, in a takeover as on any other day/);
   assert.match(ws.run('takeover', 'decide', 'demo', '--kind', 'choice', '--text', 'Something decided for them.', '--why', 'Nobody asked for a takeover at all.').out, /No takeover is running/);
-  ws.say('/atelier:takeover you can export the Basic edition to the folder I added, and do whatever you need otherwise');
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'maybe').out, /--choice says which of the two the user picked/);
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom').out, /Custom Instructions needs the instructions/);
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'default', '--instructions', 'May export the Basic edition.').out, /Default Permissions is the takeover as it stands, with nothing added/);
+  ws.say('/atelier:takeover you can buy the domain for it, and do whatever you need otherwise');
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'maybe').out, /--choice says what the user picked/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'default').out, /--choice says what the user picked/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'restricted', '--instructions', 'May buy the domain.').out, /Restricted Permissions is the takeover as it stands/);
+  // A choice that lifts something rests on a message of theirs that holds it.
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'full').out, /Full Permissions lets you export[^\n]*starts only on a message of the user that holds those two words/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May buy the domain.').out, /Custom Instructions lets you export/);
   // A permission is the user's own words, from the message that started it.
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May export.', '--allow-export', 'export everything you like').out, /is not in them/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'restricted', '--allow-accounts-money', 'spend what you like').out, /is not in them/);
   // The pick on the card arrives as a message of theirs, and the command must agree with it.
-  ws.say(PICK('Default Permissions'));
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May export the Basic edition.', '--allow-export', 'you can export the Basic edition').out, /The user picked "Default Permissions"/);
-  const out = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'default');
+  ws.say(PICK('Restricted Permissions'));
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'full').out, /The user picked "Restricted Permissions"/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom').out, /The user picked "Restricted Permissions"/);
+  const out = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
   assert.match(out, /Takeover 1 has started, for Tester/);
   assert.match(out, /It ends with their next message/);
-  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'default').out, /already running/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'restricted').out, /already running/);
   const status = ws.must('takeover', 'status');
   assert.match(status, /Takeover 1 is running/);
-  assert.match(status, /Default Permissions/);
+  assert.match(status, /Restricted Permissions/);
+  assert.match(status, /Data means the information the product stores when people use it/);
+  assert.match(status, /Source files, specs and designs are never data/);
   // The record is the orchestrator's alone.
   assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'takeover.json') } })));
   assert.ok(denied(ws.guard('bash', { tool_input: { command: 'echo {} > workshop/takeover.json' } })));
-  assert.equal(ws.read('takeover.json').active.allow.length, 0, 'a general "do whatever you need" allows none of the three things that wait');
+  assert.equal(ws.read('takeover.json').active.allow.length, 0, 'a general "do whatever you need" allows nothing');
 });
 
 test('custom instructions hold for one takeover: what was allowed by name, kept for the user, and asked to be noted', () => {
   const ws = workspace();
   atDirection(ws);
-  ws.say('/atelier:takeover you can export the Basic edition to the folder I added. Don\'t confirm questions about pricing until I come back, and keep note of any changes to the login.');
+  ws.say('/atelier:takeover you can buy the domain for it, but don\'t put it online before I am back. Don\'t confirm questions about pricing until I come back, and keep note of any changes to the login.');
+  // Custom Instructions is offered only when they wrote some, and needs them.
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom').out, /starts only on a message of the user/);
   ws.say(PICK('Custom Instructions'));
-  const out = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May export the Basic edition. Leaves pricing open. Notes changes to the login.',
-    '--allow-export', 'you can export the Basic edition', '--leave', 'pricing', '--note-on', 'the login');
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom').out, /Custom Instructions is offered only when the user wrote instructions/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May export.', '--allow-export', 'you can buy the domain').out, /Custom Instructions already lifts[^\n]*--allow-export adds nothing/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'Holds things.', '--hold', 'accounts-money').out, /"accounts-money" is not one of them/);
+  const out = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May buy the domain. Nothing goes online. Leaves pricing open. Notes changes to the login.',
+    '--allow-accounts-money', 'you can buy the domain', '--hold', 'online', '--leave', 'pricing', '--note-on', 'the login');
   assert.match(out, /Takeover 1 has started/);
   assert.match(out, /how far the work can get with those subjects left open/);
   const tk = ws.read('takeover.json').active;
-  assert.deepEqual([tk.choice, tk.choice_checked, tk.allow.map((a) => a.what), tk.leave, tk.note_on], ['custom', true, ['export'], ['pricing'], ['the login']]);
-  assert.match(ws.run('takeover', 'waiting', 'demo', '--what', 'export', '--text', 'The Basic edition is ready to export.').out, /allowed .* by name for this takeover, so it does not wait/);
-  ws.must('takeover', 'waiting', 'demo', '--what', 'online', '--text', 'The hosting account is not opened: that step is theirs.');
+  assert.deepEqual([tk.choice, tk.choice_checked, tk.allow.map((a) => a.what), tk.hold, tk.leave, tk.note_on], ['custom', true, ['accounts-money'], ['online'], ['pricing'], ['the login']]);
+  // Custom is Full with their words: an export and their data do not wait, what they held back does.
+  assert.match(ws.run('takeover', 'waiting', 'demo', '--what', 'export', '--text', 'The Basic edition is ready to export.').out, /allowed .* for this takeover, so it does not wait/);
+  assert.match(ws.run('takeover', 'waiting', 'demo', '--what', 'accounts-money', '--text', 'The domain is not bought yet.').out, /so it does not wait/);
+  assert.match(ws.must('takeover', 'status'), /These wait for them[^\n]*putting the product online[^\n]*erasing git history/);
+  ws.must('takeover', 'waiting', 'demo', '--what', 'online', '--text', 'The product is ready to go online: that step is theirs.');
   ws.must('takeover', 'note', 'demo', '--text', 'The login now asks for the employee number first.');
   ws.say('I am back.');
   const report = ws.must('takeover', 'report');
   assert.match(report, /What they asked to have noted:\n\s+- \[demo\] The login now asks for the employee number first\./);
-  assert.match(report, /Waiting for them:\n\s+- \[demo\] The hosting account is not opened/);
+  assert.match(report, /Waiting for them:\n\s+- \[demo\] The product is ready to go online/);
   // The next takeover starts with nothing of this one.
   ws.say('/atelier:takeover');
-  ws.say(PICK('Default Permissions'));
-  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'default');
+  ws.say(PICK('Restricted Permissions'));
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
   const next = ws.read('takeover.json').active;
-  assert.deepEqual([next.n, next.allow, next.leave, next.note_on, next.instructions], [2, [], [], [], '']);
+  assert.deepEqual([next.n, next.allow, next.hold, next.leave, next.note_on, next.instructions], [2, [], [], [], [], '']);
 });
 
 test('in a takeover every auditor still passes first, decisions are recorded as made for the user, and their next message ends it', () => {
   const ws = workspace();
   atDirection(ws);
   ws.say('/atelier:takeover');
-  ws.say(PICK('Default Permissions'));
-  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'default');
+  ws.say(PICK('Restricted Permissions'));
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
 
   // No audit is skipped: with one auditor still out, nothing is confirmed.
   const waiting = nextOf(ws, 'demo').waiting;
@@ -176,8 +191,8 @@ test('a mark of a takeover in the spec counts only while that takeover runs', ()
   ws.must('begin', 'demo', 'spec');
   assert.match(ws.run('submit', 'demo', 'spec').out, /marked as decided for the user in takeover 1, and no such takeover is running/);
   ws.say('/atelier:takeover');
-  ws.say(PICK('Default Permissions'));
-  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'default');
+  ws.say(PICK('Restricted Permissions'));
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
   ws.must('submit', 'demo', 'spec');
   for (const agent of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', agent);
   ws.must('confirm', 'demo', 'spec', '--for-user', '--why', WHY);
@@ -185,12 +200,12 @@ test('a mark of a takeover in the spec counts only while that takeover runs', ()
   assert.match(ws.must('takeover', 'report'), /1\. The goal chosen for them:\n\s+- \[demo\]/);
 });
 
-test('nothing confirmed for the user is exported until they have kept it, unless they allowed that export by name', () => {
+test('with Restricted Permissions an export waits; once they are back nothing leaves until they have kept each phase; with Full Permissions it goes out', () => {
   const ws = workspace();
   product(ws, { until: 'build' });
   ws.say('/atelier:takeover');
-  ws.say(PICK('Default Permissions'));
-  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'default');
+  ws.say(PICK('Restricted Permissions'));
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
   ws.must('begin', 'demo', 'rollout');
   const spec = ws.read('demo/spec.json');
   for (const f of ['rollout-plan.md', 'hypercare.md', 'full-deployment.md']) ws.write(`demo/rollout/${f}`, `# ${f}\n`);
@@ -218,15 +233,144 @@ test('nothing confirmed for the user is exported until they have kept it, unless
   ws.say('Yes, export it there now.');
   assert.match(ws.must('export', 'demo', '--edition', 'base', '--to', to, '--by', 'Tester', '--words', 'Yes, export it there now.'), /this is its first export/);
 
-  // Allowed by name for one takeover: that export goes out while they are away.
+  // Full Permissions, for one takeover: that export goes out while they are away.
   const second = path.join(path.dirname(to), 'second');
   ws.must('export', 'demo', '--edition', 'base');
-  ws.say('/atelier:takeover you can export the base edition again while I am out');
-  ws.say(PICK('Custom Instructions'));
-  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'custom', '--instructions', 'May export the base edition.', '--allow-export', 'you can export the base edition again');
+  ws.say('/atelier:takeover');
+  ws.say(PICK('Full Permissions'));
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'full');
   ws.must('export', 'demo', '--edition', 'base');
   ws.must('export', 'demo', '--edition', 'base', '--to', second);
   assert.ok(fs.existsSync(path.join(second, 'app/main.js')));
   ws.say('Thanks.');
-  assert.match(ws.must('takeover', 'report'), /Done because they allowed it by name/);
+  assert.match(ws.must('takeover', 'report'), /Done because they allowed it:\n[^\n]*Exported/);
+});
+
+// What the hooks refuse while the user is away, and what each choice lifts.
+const bash = (ws, command) => denied(ws.guard('bash', { tool_input: { command } }));
+const tool = (ws, name, input = {}) => denied(ws.guard('tool', { tool_name: name, tool_input: input }));
+const HISTORY = ['git push --force origin main', 'git push -f', 'git push origin +main', 'git push origin :old-branch', 'git push origin --delete old-branch', 'git branch -D main', 'git rebase -i HEAD~3', 'git commit --amend -m "again"', 'git reset --hard HEAD~2', 'git reflog expire --expire=now --all', 'rm -rf .git', 'rm -rf ./.git/', 'gh repo delete demo --yes', 'gh api -X DELETE repos/someone/demo/git/refs/heads/main'];
+const MONEY = ['vercel domains buy example.com', 'gcloud projects create demo-123', 'fly launch --now', 'heroku create demo', 'aws route53domains register-domain --domain-name example.com', 'stripe products create --name Pro'];
+const ONLINE = ['npm publish', 'npm run deploy', 'pnpm run release:prod', 'vercel --prod', 'vercel deploy', 'netlify deploy --prod', 'wrangler deploy', 'firebase deploy --only hosting', 'docker push someone/demo:1', 'cargo publish', 'twine upload dist/*', 'gh release create v1.0.0', 'git push heroku main', 'scp -r build host:/var/www', 'rsync -a build/ deploy@example.com:/srv/app', 'terraform apply -auto-approve', 'kubectl apply -f k8s/'];
+const SERVER_DATA = ['psql "$DATABASE_URL" -c "DELETE FROM requests"', 'mysql -h db.example.com -e "DROP TABLE users"', 'wrangler d1 execute demo --remote --command "DELETE FROM requests"', 'redis-cli -u $REDIS_URL flushall', 'dropdb demo'];
+const HARMLESS = ['git push origin main', 'git push -u origin HEAD:refs/heads/main', 'git pull --rebase=false origin main', 'git commit -m "explain the rebase step in the guide"', 'git branch -d merged-topic', 'git status', 'npm install', 'npm test', 'npm run build', 'wrangler dev', 'cat .gitignore', 'rm -rf node_modules', 'ls .git', 'wrangler d1 execute demo --local --command "DELETE FROM requests"', 'vercel --version', 'terraform plan', 'kubectl get pods'];
+
+function withData(ws) {
+  const project = path.dirname(ws.root);
+  fs.mkdirSync(path.join(project, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'data', 'app.sqlite'), 'the requests people filed');
+  fs.writeFileSync(path.join(project, '.env'), 'SECRET=1\n');
+  // Git holds the source; the database and the settings file are not tracked.
+  fs.writeFileSync(path.join(project, '.gitignore'), 'data/\n.env\n');
+  const git = (...args) => assert.equal(spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd: project, encoding: 'utf8' }).status, 0, args.join(' '));
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'the project as it stands');
+  return project;
+}
+
+test('outside a takeover the hooks refuse none of this: the user is there to decide', () => {
+  const ws = workspace();
+  atDirection(ws);
+  for (const c of [...HISTORY, ...MONEY, ...ONLINE, ...SERVER_DATA, ...HARMLESS]) assert.ok(!bash(ws, c), c);
+  assert.ok(!tool(ws, 'mcp__hosting__deploy_site'));
+  assert.ok(!tool(ws, 'mcp__github__delete_branch'));
+});
+
+test('with Restricted Permissions the hooks refuse everything that waits: history, accounts and money, going online, and data git holds no copy of', () => {
+  const ws = workspace();
+  atDirection(ws);
+  const project = withData(ws);
+  ws.say('/atelier:takeover');
+  ws.say(PICK('Restricted Permissions'));
+  const started = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
+  assert.match(started, /are left exactly as they are/);
+  assert.ok(ws.read('takeover.json').active.unsaved.count >= 2);
+  for (const c of [...HISTORY, ...MONEY, ...ONLINE, ...SERVER_DATA]) assert.ok(bash(ws, c), c);
+  for (const c of HARMLESS) assert.ok(!bash(ws, c), c);
+  // The refusal says what waits, for whom, and what to do instead.
+  const why = ws.guard('bash', { tool_input: { command: 'git push --force origin main' } });
+  assert.match(why, /Takeover 1 is running and Tester is away/);
+  assert.match(why, /erasing git history/);
+  assert.match(why, /takeover waiting <slug> --what history/);
+  // Data and files git holds no copy of: not edited, not deleted, by file tool or by shell.
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(project, 'data', 'app.sqlite') } })));
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(project, '.env') } })));
+  assert.ok(bash(ws, 'rm data/app.sqlite'));
+  assert.ok(bash(ws, 'rm -rf data'));
+  assert.ok(bash(ws, 'sqlite3 data/app.sqlite "DELETE FROM requests"'));
+  assert.ok(bash(ws, 'git clean -fdx'));
+  assert.ok(!bash(ws, 'cat data/app.sqlite'), 'reading is harmless');
+  // A file made during the takeover is the work's own.
+  fs.writeFileSync(path.join(project, 'data', 'new.sqlite'), 'made while they were away');
+  assert.ok(!denied(ws.guard('edit', { tool_input: { file_path: path.join(project, 'data', 'new.sqlite') } })));
+  assert.ok(!bash(ws, 'rm data/new.sqlite'));
+  // The .git folder is not written by a file tool either.
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(project, '.git', 'config') } })));
+  // Tools of connectors.
+  assert.ok(tool(ws, 'mcp__github__delete_branch'));
+  assert.ok(tool(ws, 'mcp__github__push_files', { force: true }));
+  assert.ok(tool(ws, 'mcp__hosting__deploy_site'));
+  assert.ok(tool(ws, 'mcp__registrar__purchase_domain'));
+  assert.ok(tool(ws, 'mcp__Hostinger_Connector__execute-write'));
+  assert.ok(tool(ws, 'mcp__db__delete_records'));
+  assert.ok(!tool(ws, 'mcp__github__get_file_contents'));
+  assert.ok(!tool(ws, 'mcp__hearthbot__post_message'));
+  assert.ok(!tool(ws, 'mcp__claude-artifacts__publish_version'));
+  // Recording what waits names these things without being refused for it.
+  assert.ok(!bash(ws, 'node scripts/workshop.mjs takeover waiting demo --what online --text "npm publish and vercel deploy wait for them."'));
+  ws.must('takeover', 'waiting', 'demo', '--what', 'data', '--text', 'The old requests in the local database are not cleared: that is theirs.');
+  // Their next message ends it, and with it every refusal.
+  ws.say('I am back.');
+  for (const c of [HISTORY[0], MONEY[0], ONLINE[0], SERVER_DATA[0], 'rm data/app.sqlite']) assert.ok(!bash(ws, c), c);
+  const report = ws.must('takeover', 'report');
+  assert.match(report, /Files git holds no copy of: none of the \d+ that existed when the takeover started was changed or deleted/);
+  assert.match(fs.readFileSync(path.join(ws.root, 'while-you-were-away.html'), 'utf8'), /Data means the information the product stores when people use it/);
+});
+
+test('with Full Permissions only accounts, money and git history are refused, and the user is shown which files git holds no copy of were touched', () => {
+  const ws = workspace();
+  atDirection(ws);
+  const project = withData(ws);
+  ws.say('/atelier:takeover');
+  ws.say(PICK('Full Permissions'));
+  const started = ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'full');
+  assert.match(started, /may be changed or deleted where the work needs it\. Nothing can put them back/);
+  for (const c of [...HISTORY, ...MONEY]) assert.ok(bash(ws, c), c);
+  for (const c of [...ONLINE, ...SERVER_DATA, ...HARMLESS, 'rm data/app.sqlite', 'git clean -fdx']) assert.ok(!bash(ws, c), c);
+  assert.ok(!denied(ws.guard('edit', { tool_input: { file_path: path.join(project, 'data', 'app.sqlite') } })));
+  assert.ok(tool(ws, 'mcp__registrar__purchase_domain'));
+  assert.ok(tool(ws, 'mcp__github__delete_repository'));
+  assert.ok(!tool(ws, 'mcp__hosting__deploy_site'));
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'full').out, /already running/);
+  // No copy is made of anything: what was touched is listed, nothing more.
+  fs.rmSync(path.join(project, 'data', 'app.sqlite'));
+  fs.writeFileSync(path.join(project, '.env'), 'SECRET=2 and more\n');
+  assert.match(ws.must('takeover', 'report'), /changed or deleted so far[^\n]*:\n\s+- \.env \(changed\)\n\s+- data\/app\.sqlite \(deleted\)/);
+  ws.say('Back.');
+  fs.writeFileSync(path.join(project, '.env'), 'SECRET=3, changed after their return, at their word\n');
+  fs.writeFileSync(path.join(project, 'data', 'app.sqlite'), 'put back by them');
+  const report = ws.must('takeover', 'report');
+  assert.match(report, /Files git holds no copy of that were changed or deleted \(nothing can put them back\):\n\s+- \.env \(changed\)\n\s+- data\/app\.sqlite \(deleted\)/);
+  const page = fs.readFileSync(path.join(ws.root, 'while-you-were-away.html'), 'utf8');
+  assert.match(page, /<code>data\/app\.sqlite<\/code> <span class="pill building">deleted<\/span>/);
+  assert.match(page, /Done without waiting for you, by your choice of Full Permissions/);
+  assert.ok(!fs.readdirSync(ws.home, { recursive: true }).some((f) => /app\.sqlite|\.env$/.test(String(f))), 'no copy of their files is kept anywhere');
+});
+
+test('opening accounts, spending money and erasing history are lifted only by the user\'s own words naming them, for that takeover', () => {
+  const ws = workspace();
+  atDirection(ws);
+  ws.say('/atelier:takeover you can buy the domain example.com for it');
+  ws.say(PICK('Full Permissions'));
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'full', '--instructions', 'May buy the domain.').out, /belong to Custom Instructions/);
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'full', '--allow-accounts-money', 'you can buy the domain example.com');
+  assert.ok(!bash(ws, MONEY[0]));
+  assert.ok(!tool(ws, 'mcp__registrar__purchase_domain'));
+  for (const c of HISTORY) assert.ok(bash(ws, c), c);
+  ws.say('Back.');
+  ws.say('/atelier:takeover');
+  ws.say(PICK('Full Permissions'));
+  ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'full');
+  assert.ok(bash(ws, MONEY[0]), 'a permission does not carry over to the next takeover');
 });

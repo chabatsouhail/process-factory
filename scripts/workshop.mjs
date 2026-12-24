@@ -18,10 +18,11 @@ import {
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
   INTERFACE_FILE, DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, requiredFiles, notApplicableFile,
   phaseListFile, phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseProblem, brandKeys, TOOL_DIRS,
-  TAKEOVER_FILE, AWAY_PAGE, TAKEOVER_WAITS, TAKEOVER_TOUCHES, takeoverStanding, unendorsedStages, LEAD_ROLE,
+  TAKEOVER_FILE, AWAY_PAGE, TAKEOVER_WAITS, TAKEOVER_TOUCHES, TAKEOVER_CHOICES, CHOICE_LIFTS, liftsOf, choiceName, DATA_MEANS, allowedIn, takeoverStanding, unendorsedStages, LEAD_ROLE,
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds, refusingRules, extensionOwners, withRequired, reachOf, takeoverMark, takeoverMarks, TAKEOVER_KINDS } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
+import { startList, saveAsLeft, touchedSince } from './unsaved.mjs';
 import { renderReview, renderReviewIndex, renderAway } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
@@ -2475,9 +2476,15 @@ function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
 // own message and ends with their next one. While it runs the Product
 // Manager decides what the user would decide and confirms phases for them.
 // What never changes: every auditor still passes a phase before it is
-// confirmed, and nobody overrules one. Three things wait for the user unless
-// the message that started the takeover names them: an export, deleting data
-// that existed before, and going online, opening accounts or spending money.
+// confirmed, and nobody overrules one. The user picks one of three. With
+// Full Permissions everything is decided and done for them, and data and
+// files that git holds no copy of may be changed or deleted; which ones
+// were is shown to them when they are back (unsaved.mjs). With Restricted Permissions three
+// things wait for them: an export, putting the product online, and any
+// change to such data and files. Custom Instructions is Full with what they
+// wrote, and their words win where they differ. Opening accounts or
+// spending money, and erasing git history, are lifted by no choice, only by
+// their own words naming them. The hooks refuse what waits (guard.mjs).
 // Everything decided for the user is kept, with the reason, and shown to
 // them first when they are back. A phase confirmed for them is theirs to
 // keep or reopen, and nothing is exported until they have kept every one.
@@ -2495,9 +2502,12 @@ let takeoverNotice = '';
 function settleTakeover(rootDir) {
   const s = takeoverStanding(rootDir);
   if (!s.record.active || s.ended_by === null) return;
-  const done = { ...s.record.active, ended_at: now(), ended_by: s.ended_by };
+  // Which files git holds no copy of were changed or deleted is settled here.
+  let touched = null;
+  try { touched = touchedSince(rootDir, s.record.active.n, { close: true }); } catch { /* shown as unknown */ }
+  const done = { ...s.record.active, ended_at: now(), ended_by: s.ended_by, ...(touched ? { unsaved: { ...(s.record.active.unsaved || {}), touched } } : {}) };
   writeTakeover(rootDir, { n: s.record.n, active: null, log: [...s.record.log, done] });
-  takeoverNotice = `TAKEOVER ${done.n} HAS ENDED: ${done.by} wrote again (message ${s.ended_by}). From now on nothing is decided or confirmed for them. Before anything else, show them what was decided while they were away, riskiest first: run "takeover report" and give them the page it writes. Each phase confirmed for them is theirs to keep or reopen, in their own words.`;
+  takeoverNotice = `TAKEOVER ${done.n} HAS ENDED: ${done.by} wrote again (message ${s.ended_by}). From now on nothing is decided or confirmed for them, and nothing is refused in their name any more. Before anything else, show them what was decided while they were away, riskiest first: run "takeover report" and give them the page it writes. Each phase confirmed for them is theirs to keep or reopen, in their own words.${touched && touched.length ? ` ${touched.length} file(s) that git holds no copy of were changed or deleted while they were away: the report lists them.` : ''}`;
 }
 
 function requireTakeover(ctx, verb) {
@@ -2527,17 +2537,6 @@ function takeoverEntry(rootDir, entry) {
   writeTakeover(rootDir, { n: s.record.n, active: s.active, log: s.record.log });
 }
 
-// Did the user allow one of the three waiting things, by name, in the
-// message(s) that started this takeover? The words recorded for it must
-// still stand in those messages.
-function allowedIn(rootDir, tk, what) {
-  const entry = (Array.isArray(tk.allow) ? tk.allow : []).find((a) => a && a.what === what);
-  if (!entry) return null;
-  const trusted = trustedMessages(rootDir);
-  if (!trusted || trusted.problem) return null;
-  const start = trusted.messages.filter((m) => m.turn >= tk.asked_turn && m.turn <= tk.turn);
-  return findQuoted(start, entry.words, null) ? entry : null;
-}
 
 function touchesOf(opt) {
   const list = typeof opt.touches === 'string' ? opt.touches.split(',').map((x) => x.trim()).filter(Boolean) : [];
@@ -2576,6 +2575,15 @@ function formNote(ctx, stageId) {
 }
 
 // Everything the user reads first when they are back, riskiest first.
+// The files git holds no copy of that were changed or deleted in a takeover.
+function unsavedFor(rootDir, tk) {
+  const u = tk.unsaved || {};
+  let touched = null;
+  try { touched = touchedSince(rootDir, tk.n); } catch { /* unreadable */ }
+  if (!touched && Array.isArray(u.touched)) touched = u.touched;
+  return { count: u.count || 0, failed: u.failed || null, known: Boolean(touched), touched: touched || [], closed: Boolean(tk.ended_at) };
+}
+
 function awayData(rootDir, tk) {
   const entries = Array.isArray(tk.entries) ? tk.entries : [];
   const slugs = solutions(rootDir);
@@ -2607,6 +2615,7 @@ function awayData(rootDir, tk) {
   const sensitive = decided.filter((e) => e.kind === 'assumption' && (e.touches || []).length);
   return {
     takeover: tk,
+    unsaved: unsavedFor(rootDir, tk),
     goals,
     sensitive,
     assumptions: decided.filter((e) => e.kind === 'assumption' && !(e.touches || []).length),
@@ -2620,11 +2629,21 @@ function awayData(rootDir, tk) {
   };
 }
 
+// What became of the files git holds no copy of, in plain lines.
+function unsavedLines(u) {
+  if (!u.known) return `Files git holds no copy of: ${u.failed ? `they could not be listed when the takeover started (${u.failed})` : 'the list made when the takeover started is not on this machine'}, so nothing shows which were changed or deleted.`;
+  if (!u.touched.length) return `Files git holds no copy of: none of the ${u.count} that existed when the takeover started was changed or deleted${u.closed ? '' : ' so far'}.`;
+  return [`Files git holds no copy of that were changed or deleted${u.closed ? '' : ' so far'} (nothing can put them back):`, ...u.touched.map((k) => `  - ${k.path} (${k.what})`)].join('\n');
+}
+
 // The limits of a running takeover, said with every instruction.
 function takeoverNote(ctx, tk) {
   const allowed = Object.keys(TAKEOVER_WAITS).filter((k) => allowedIn(ctx.rootDir, tk, k));
   const waits = Object.keys(TAKEOVER_WAITS).filter((k) => !allowed.includes(k));
-  return `\nTAKEOVER ${tk.n} IS RUNNING: you stand in for ${tk.by} until they write again. Do not stop to ask them anything: decide what they would decide, from their goal and their own words, and record every decision with its reason (takeover decide, answer --decided, confirm --for-user). What they never said: a preference you decide and mark as a choice; a fact you assume with the most cautious answer, mark as an assumption, and have built as a setting where it can be. The auditors are never skipped and never overruled.${waits.length ? ` These wait for them and are only noted (takeover waiting): ${waits.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${allowed.length ? ` Allowed by name for this takeover only: ${allowed.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${(tk.leave || []).length ? ` They told you to leave these subjects to them, so a question about one stays open and the work carries on around it: ${tk.leave.join('; ')}.` : ''}${(tk.note_on || []).length ? ` They asked for a note of every change in: ${tk.note_on.join('; ')} (takeover note).` : ''}${tk.instructions ? ` Their instructions for this takeover, as you understood them: ${tk.instructions}` : ''}`;
+  const u = tk.unsaved || {};
+  const free = Boolean(allowedIn(ctx.rootDir, tk, 'data'));
+  const copies = ` Files git tracks need no care: git keeps every version, so source files, specs and designs are changed or deleted wherever the work needs it. ${free ? `Data and files that git holds no copy of may be changed or deleted where the work needs it. Nothing can put them back, so say each such change with its reason (takeover decide); ${u.failed ? 'which files those are could not be listed here.' : `the ${u.count || 0} such files found when this takeover started are listed, and ${tk.by} is shown which of them were touched.`}` : `Data and files from before this takeover that git holds no copy of (${u.failed ? 'they could not be listed here' : `${u.count || 0} files here`}, and any data kept on a server) are left exactly as they are: work on new files or on copies you make. The workshop refuses a change to them.`} ${DATA_MEANS}`;
+  return `\nTAKEOVER ${tk.n} IS RUNNING (${choiceName(tk.choice)}): you stand in for ${tk.by} until they write again. Do not stop to ask them anything: decide what they would decide, from their goal and their own words, and record every decision with its reason (takeover decide, answer --decided, confirm --for-user). What they never said: a preference you decide and mark as a choice; a fact you assume with the most cautious answer, mark as an assumption, and have built as a setting where it can be. The auditors are never skipped and never overruled.${waits.length ? ` These wait for them, are refused by the workshop while they are away, and are only noted (takeover waiting): ${waits.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${allowed.length ? ` Allowed for this takeover only, by their choice or by name: ${allowed.map((k) => TAKEOVER_WAITS[k]).join('; ')}.` : ''}${(tk.leave || []).length ? ` They told you to leave these subjects to them, so a question about one stays open and the work carries on around it: ${tk.leave.join('; ')}.` : ''}${(tk.note_on || []).length ? ` They asked for a note of every change in: ${tk.note_on.join('; ')} (takeover note).` : ''}${tk.instructions ? ` Their instructions for this takeover, as you understood them: ${tk.instructions}` : ''}${copies}`;
 }
 
 // ---------- commands ----------
@@ -3419,7 +3438,7 @@ const commands = {
     const allowed = tk ? allowedIn(ctx.rootDir, tk, 'export') : null;
     const pendingKeep = unendorsedStages(ctx.state);
     const held = tk
-      ? (allowed ? null : `A takeover is running, and exporting waits for ${tk.by}: the message that started it did not allow an export by name. Note it for their return: takeover waiting ${ctx.slug} --what export --text "<what is ready to export>"`)
+      ? (allowed ? null : `A takeover is running, and exporting waits for ${tk.by}: neither their choice (${choiceName(tk.choice)}) nor their own words in the message that started it allow an export. Note it for their return: takeover waiting ${ctx.slug} --what export --text "<what is ready to export>"`)
       : pendingKeep.length ? `${pendingKeep.map((id) => phaseName(id)).join('; ')} ${pendingKeep.length > 1 ? 'were' : 'was'} confirmed for the user during a takeover and ${pendingKeep.length > 1 ? 'are' : 'is'} not endorsed yet. Show them what was decided while they were away (takeover report), and record their word on each phase: endorse ${ctx.slug} <stage> --by <name> --words "<their reply>" to keep it, or reopen it.` : null;
     if (!how) {
       // Shown first, every time, so that the user sees exactly what leaves.
@@ -3481,7 +3500,7 @@ const commands = {
       writeJson(file, [...(Array.isArray(all) ? all : []), record]);
       delete ctx.state.export_shown;
       log(ctx.state, 'exported', 'build', `${opt.by}: ${setup.label}, to the ${d.kind} ${opt.to.trim()}`);
-      if (allowed) takeoverEntry(ctx.rootDir, { kind: 'done', slug: ctx.slug, stage: 'build', text: `Exported ${setup.label}, release ${marker.release}, to the ${d.kind} ${opt.to.trim()}`, why: `Allowed by name in the message that started the takeover: "${allowed.words}"` });
+      if (allowed) takeoverEntry(ctx.rootDir, { kind: 'done', slug: ctx.slug, stage: 'build', text: `Exported ${setup.label}, release ${marker.release}, to the ${d.kind} ${opt.to.trim()}`, why: `Allowed by ${allowed.by_choice ? `their choice of ${allowed.words}` : 'name'} in the message that started the takeover: "${allowed.words}"` });
       saveState(ctx.solutionDir, ctx.state);
       checkpoint(ctx, 'export recorded');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -3764,8 +3783,9 @@ const commands = {
     const sub = pos[0] || 'status';
     const s = takeoverStanding(rootDir);
     const usage = `Usage:
-  takeover start --by NAME --choice <default | custom> [--instructions "<their instructions, as you understood them>"]
-        [--allow-export "<their words>"] [--allow-delete-old-data "<their words>"] [--allow-online "<their words>"]
+  takeover start --by NAME --choice <${Object.keys(TAKEOVER_CHOICES).join(' | ')}> [--instructions "<their instructions, as you understood them>"]
+        ${Object.keys(TAKEOVER_WAITS).map((k) => `[--allow-${k} "<their words>"]`).join(' ')}
+        [--hold "<${CHOICE_LIFTS.custom.join(' | ')}>"]   what their instructions keep for them although Custom Instructions would lift it
         [--leave "<a subject they keep for themselves> | <another>"] [--note-on "<a part they want every change noted in> | <another>"]
   takeover decide <slug> --kind <${TAKEOVER_KINDS.join(' | ')}> --text "<what you decided>" --why "<why>" [--touches ${TAKEOVER_TOUCHES.join(',')}] [--stage <stage>]
   takeover note <slug> --text "<what changed, in a part they asked to have noted>"
@@ -3774,7 +3794,7 @@ const commands = {
   takeover [status] [--json]   whether a takeover runs, and its limits`;
     if (sub === 'status') {
       if (opt.json) { console.log(JSON.stringify({ running: Boolean(s.active), takeover: s.active, ended: s.record.log.slice(-1)[0] || null, unverifiable: Boolean(s.unverifiable) }, null, 2)); return; }
-      if (s.active) { console.log(`Takeover ${s.active.n} is running since ${String(s.active.started_at).slice(0, 16).replace('T', ' ')} UTC, for ${s.active.by} (${s.active.choice === 'custom' ? 'Custom Instructions' : 'Default Permissions'}). It ends with their next message.${takeoverNote(ctx, s.active)}`); return; }
+      if (s.active) { console.log(`Takeover ${s.active.n} is running since ${String(s.active.started_at).slice(0, 16).replace('T', ' ')} UTC, for ${s.active.by} (${choiceName(s.active.choice)}). It ends with their next message.${takeoverNote(ctx, s.active)}`); return; }
       if (s.unverifiable) { console.log('A takeover is on record, but the record of the user\'s messages cannot be checked on this machine, so it gives no authority here. Their next message ends it and starts a record that can be checked.'); return; }
       const last = s.record.log.slice(-1)[0];
       console.log(last ? `No takeover is running. Takeover ${last.n} ended on ${String(last.ended_at).slice(0, 16).replace('T', ' ')} UTC, when ${last.by} wrote again. What it decided: takeover report` : 'No takeover is running, and none has run in this workspace.');
@@ -3784,7 +3804,7 @@ const commands = {
       if (s.active) refuse(`Takeover ${s.active.n} is already running. It ends with the user's next message.`);
       if (typeof opt.by !== 'string' || !opt.by.trim()) refuse(usage);
       const choice = String(opt.choice || '');
-      if (!['default', 'custom'].includes(choice)) refuse(`--choice says which of the two the user picked: "default" for Default Permissions, "custom" for Custom Instructions.\n${usage}`);
+      if (!TAKEOVER_CHOICES[choice]) refuse(`--choice says what the user picked: ${Object.entries(TAKEOVER_CHOICES).map(([k, v]) => `"${k}" for ${v}`).join(', ')}.\n${usage}`);
       const turn = readTurn(rootDir);
       const trusted = trustedMessages(rootDir);
       if (turn === null || trusted === null) refuse('A takeover starts on the user\'s own message and ends with their next one. No message of theirs is on record in this workspace, because the plugin\'s hooks do not run here, so nothing could tell when they are back. A takeover cannot be started. Tell them plainly.');
@@ -3797,26 +3817,43 @@ const commands = {
       if (!asked) refuse(`A takeover starts only when the user asks for one. None of their last ${TAKEOVER_START_MESSAGES} messages does (see: messages). If they asked earlier and wrote about something else since, they are here: ask them.`);
       const start = trusted.messages.filter((m) => m.turn >= asked.turn);
       const says = (m, words) => ` ${plainWords(m.text)} `.includes(` ${words} `);
-      const picks = start.filter((m) => m.turn > asked.turn).map((m) => (says(m, 'custom instructions') ? 'custom' : says(m, 'default permissions') ? 'default' : null)).filter(Boolean);
+      const picks = start.filter((m) => m.turn > asked.turn).map((m) => (Object.keys(TAKEOVER_CHOICES).find((k) => says(m, plainWords(TAKEOVER_CHOICES[k]))) || null)).filter(Boolean);
       const picked = picks.length ? picks[picks.length - 1] : null;
-      if (picked && picked !== choice) refuse(`The user picked "${picked === 'custom' ? 'Custom Instructions' : 'Default Permissions'}" (see: messages), not what this command says. Start with --choice ${picked}.`);
+      if (picked && picked !== choice) refuse(`The user picked "${TAKEOVER_CHOICES[picked]}" (see: messages), not what this command says. Start with --choice ${picked}.`);
+      // Full Permissions lifts what would wait for them, so it rests on a message of theirs that says it.
+      if (CHOICE_LIFTS[choice].length && !picked) refuse(`${TAKEOVER_CHOICES[choice]} lets you export, put the product online and change data and files that git holds no copy of, so it starts only on a message of the user that holds those two words: their pick on the card, or the words typed. None does (see: messages). Where the choice was made on a popup that leaves no message, ask them to type "${TAKEOVER_CHOICES[choice]}", or start with --choice restricted.`);
       const instructions = typeof opt.instructions === 'string' ? opt.instructions.trim() : '';
       const split = (v) => (typeof v === 'string' ? v.split('|').map((x) => x.trim()).filter(Boolean) : []);
       const allow = [];
       for (const key of Object.keys(TAKEOVER_WAITS)) {
         const words = opt[`allow-${key}`];
         if (words === undefined) continue;
-        if (typeof words !== 'string' || !words.trim() || !findQuoted(start, words, null)) refuse(`--allow-${key} quotes the user's own words, from the message(s) that started this takeover, that allow ${TAKEOVER_WAITS[key]}. ${typeof words === 'string' && words.trim() ? `"${words.trim().slice(0, 120)}" is not in them.` : 'It names no words.'} Only what they name is allowed: a general "do whatever you need" allows none of the three. If they did not name it, it waits for them.`);
+        if (typeof words !== 'string' || !words.trim() || !findQuoted(start, words, null)) refuse(`--allow-${key} quotes the user's own words, from the message(s) that started this takeover, that allow ${TAKEOVER_WAITS[key]}. ${typeof words === 'string' && words.trim() ? `"${words.trim().slice(0, 120)}" is not in them.` : 'It names no words.'} Only what they name is allowed: a general "do whatever you need" allows none of them. If they did not name it, it waits for them.`);
         allow.push({ what: key, words: words.trim() });
       }
       const leave = split(opt.leave);
       const noteOn = split(opt['note-on']);
-      if (choice === 'default' && (instructions || allow.length || leave.length || noteOn.length)) refuse('Default Permissions is the takeover as it stands, with nothing added. Instructions, a permission, a subject to leave or a part to note belong to Custom Instructions: start with --choice custom if that is what they picked.');
-      if (choice === 'custom' && !instructions) refuse('Custom Instructions needs the instructions. If the user picked it without writing any, ask them for them, end your turn, and when they have written, say back in plain words what you understood and start, without asking again: --instructions "<their instructions, as you understood them>".');
-      const record = { n: s.record.n + 1, by: opt.by.trim(), started_at: now(), turn, asked_turn: asked.turn, choice, choice_checked: Boolean(picked), instructions, allow, leave, note_on: noteOn, entries: [] };
+      const hold = split(opt.hold);
+      const lifts = CHOICE_LIFTS[choice];
+      for (const k of hold) if (!CHOICE_LIFTS.custom.includes(k)) refuse(`--hold names what the user's instructions keep for them although ${TAKEOVER_CHOICES.custom} would lift it: ${CHOICE_LIFTS.custom.join(' | ')}. "${k}" is not one of them.`);
+      const lifted = allow.filter((x) => lifts.includes(x.what)).map((x) => `--allow-${x.what}`);
+      if (lifted.length) refuse(`${TAKEOVER_CHOICES[choice]} already lifts ${lifts.map((k) => TAKEOVER_WAITS[k]).join('; ')}, so ${lifted.join(', ')} adds nothing. Leave it out.`);
+      const never = Object.keys(TAKEOVER_WAITS).filter((k) => !CHOICE_LIFTS.full.includes(k)).map((k) => `--allow-${k}`).join(', ');
+      if (choice !== 'custom' && (instructions || leave.length || noteOn.length || hold.length || allow.some((x) => CHOICE_LIFTS.full.includes(x.what)))) refuse(`${TAKEOVER_CHOICES[choice]} is the takeover as it stands. Instructions, a subject to leave, a part to note, something to hold back or to allow belong to ${TAKEOVER_CHOICES.custom}: start with --choice custom if that is what they picked. The only thing added to this choice is what no choice lifts and they named in their own words: ${never}.`);
+      if (choice === 'custom' && !instructions) refuse(`${TAKEOVER_CHOICES.custom} is offered only when the user wrote instructions with their request, and it needs them: --instructions "<their instructions, as you understood them>". If they wrote none, the choice is between ${TAKEOVER_CHOICES.full} and ${TAKEOVER_CHOICES.restricted}.`);
+      // Before anything is decided for them: git holds the work as they left
+      // it, and the files it holds no copy of are listed as they stand.
+      const n = s.record.n + 1;
+      let unsaved;
+      try {
+        const saved = saveAsLeft(rootDir, n);
+        unsaved = { count: startList(rootDir, n).length, saved };
+      } catch (e) { unsaved = { failed: String((e && (e.code || e.message)) || e).slice(0, 160) }; }
+      const record = { n, by: opt.by.trim(), started_at: now(), turn, asked_turn: asked.turn, choice, choice_checked: Boolean(picked), instructions, allow, hold, leave, note_on: noteOn, unsaved, entries: [] };
       writeTakeover(rootDir, { n: record.n, active: record, log: s.record.log });
       for (const slug of solutions(rootDir)) { const dir = path.join(rootDir, slug); const st = tryState(dir); if (st) { log(st, 'takeover-started', idsOf(st)[0], `takeover ${record.n} for ${record.by} (${choice})`); saveState(dir, st); } }
       console.log(`Takeover ${record.n} has started, for ${record.by}, on their message ${asked.turn}${picked ? '' : ' (their choice on the popup is recorded as you gave it: no message of theirs holds it)'}. It ends with their next message.${takeoverNote(ctx, record)}`);
+      if (unsaved.saved) console.log(unsaved.saved);
       if (leave.length) console.log('Say to them now, in one or two plain sentences, how far the work can get with those subjects left open: a phase that cannot be finished without one of them waits for them.');
       console.log('Carry on: run next <slug> and do what it says, phase after phase, to the end.');
       return;
@@ -3839,7 +3876,8 @@ const commands = {
       part('5. Phases confirmed for them, and why they would say yes', data.phases.map((p) => ({ slug: p.slug, text: `${p.title}${p.endorsed ? ` (kept by ${p.endorsed.by})` : ''}`, why: p.why })));
       part('6. What they asked to have noted', data.notes);
       part('Waiting for them', data.waiting);
-      part('Done because they allowed it by name', data.done);
+      part('Done because they allowed it', data.done);
+      console.log(unsavedLines(data.unsaved));
       part('Phases the auditors keep sending back, not confirmed', data.failing.map((x) => ({ slug: x.slug, text: `${x.title}, round ${x.round}: ${x.summary}` })));
       part('Questions left open for them', data.open.map((q) => ({ slug: q.slug, text: `${q.id}: ${q.text.replace(/\s+/g, ' ').slice(0, 300)}` })));
       console.log(`The page for them: ${rel} (one file that opens anywhere). ${s.active ? 'It is written again each time this command runs.' : 'Give it to them before anything else, with the list above in plain words. For each phase confirmed for them they say, in their own words, keep or reopen: endorse <slug> <stage> --by <name> --words "<their reply>" (or endorse <slug> --all ... when they keep everything), or reopen <slug> <stage> --reason "..." --by <name> --words "<their reply>". Nothing is exported until every phase is kept.'}`);
@@ -3862,8 +3900,8 @@ const commands = {
       console.log(`Noted for ${tk.by}'s return.`);
     } else {
       const what = String(opt.what || '');
-      if (!TAKEOVER_WAITS[what]) refuse(`--what names which of the three waits: ${Object.keys(TAKEOVER_WAITS).join(', ')}.\n${usage}`);
-      if (allowedIn(rootDir, tk, what)) refuse(`${tk.by} allowed ${TAKEOVER_WAITS[what]} by name for this takeover, so it does not wait.`);
+      if (!TAKEOVER_WAITS[what]) refuse(`--what names what waits: ${Object.keys(TAKEOVER_WAITS).join(', ')}.\n${usage}`);
+      if (allowedIn(rootDir, tk, what)) refuse(`${tk.by} allowed ${TAKEOVER_WAITS[what]} for this takeover, so it does not wait.`);
       takeoverEntry(rootDir, { kind: 'waiting', slug, what, text });
       console.log(`Kept for ${tk.by}'s return: ${TAKEOVER_WAITS[what]} waits for them.`);
     }
@@ -4163,12 +4201,12 @@ const HELP = `atelier orchestrator
   restore <slug> <stage>             put a confirmed stage's files back as the user confirmed them
   questions <slug> [--json]          the domain questions raised in reports, open and closed
   answer <slug> <id> --by NAME --words "their reply"   (or --settled "why it needs nothing from the user")
-  takeover start --by NAME --choice default|custom [--instructions "..."] [--allow-export "their words"] [--allow-delete-old-data "their words"]
+  takeover start --by NAME --choice restricted|custom|full [--instructions "..."] [--allow-export "their words"] [--allow-accounts-money "their words"]
         [--allow-online "their words"] [--leave "subject | subject"] [--note-on "part | part"]
                                      the user asked the Product Manager to stand in for them while they are away; it ends with their next message
   takeover [status] [--json]         whether a takeover runs, and its limits
   takeover decide <slug> --kind choice|assumption --text "..." --why "..." [--touches money,law,safety,personal-data]
-  takeover note <slug> --text "..."  |  takeover waiting <slug> --what export|delete-old-data|online --text "..."
+  takeover note <slug> --text "..."  |  takeover waiting <slug> --what data|accounts-money|history|export|online --text "..."
                                      what was decided for the user, what they asked to have noted, what waits for them
   takeover report [--json]           what was decided while the user was away, riskiest first, and the page for them
   confirm <slug> <stage> --for-user --why "why the user would say yes"

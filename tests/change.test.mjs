@@ -246,13 +246,16 @@ test('the workshop speaks of any interface, a release by kind of product, and a 
   assert.match(expert, /as \*\*questions\*\*/);
   assert.match(expert, /a spec never fails because of them/);
   assert.match(expert, /at most five in a round, the most consequential first/);
-  // The takeover: one question, two choices in this order, the second always recommended.
+  // The takeover: one question, Custom Instructions only when they wrote some, Restricted always recommended.
   const takeover = text('skills/takeover/SKILL.md');
-  assert.ok(takeover.indexOf('first: **Custom Instructions**') > 0 && takeover.indexOf('first: **Custom Instructions**') < takeover.indexOf('second: **Default Permissions**'));
-  assert.match(takeover, /\*\*This is always the recommended choice\*\*, whether or not they wrote instructions/);
-  assert.match(takeover, /Never recommend Custom Instructions/);
-  assert.match(takeover, /deleting data that existed before the takeover; exporting the product; going online, opening accounts or spending money/);
-  assert.match(takeover, /A general "do whatever you need" allows none of the three/);
+  const at = (s) => { const i = takeover.indexOf(s); assert.ok(i > 0, s); return i; };
+  assert.ok(at('only when they wrote instructions: **Custom Instructions**') < at('- **Full Permissions**: nothing waits for you') && at('- **Full Permissions**: nothing waits for you') < at('- **Restricted Permissions**: exporting, putting the product online'));
+  assert.match(takeover, /\*\*This is the recommended choice, every time\.\*\*/);
+  assert.match(takeover, /what is deleted there cannot be brought back/);
+  assert.match(takeover, /Never recommend Custom Instructions or Full Permissions/);
+  assert.match(takeover, /Never open an account or spend money, and never erase git history, unless their own words/);
+  assert.match(takeover, /the information the product stores when people use it, in its database or wherever that product keeps it\. Source files, specs and designs are never data/);
+  assert.doesNotMatch(takeover + text('README.md') + text('skills/build/SKILL.md'), /Default Permissions(?!" is gone)|delete-old-data|backup/i);
   assert.match(takeover, /Their first message ends it/);
   assert.match(takeover, /never skip an auditor, overrule one, or soften a verdict/);
 });

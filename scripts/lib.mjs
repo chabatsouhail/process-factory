@@ -534,13 +534,33 @@ export function whatElseProblem(text) {
 // from the file alone.
 export const TAKEOVER_FILE = 'takeover.json';
 export const AWAY_PAGE = 'while-you-were-away.html';
-// The three things that wait for the user in every takeover, unless they
-// named one in the message that started it.
+// What can wait for the user in a takeover. The orchestrator refuses an
+// export that waits; the hooks refuse the others while a takeover runs.
 export const TAKEOVER_WAITS = {
   export: 'exporting the product',
-  'delete-old-data': 'deleting data that existed before the takeover',
-  online: 'going online, opening accounts or spending money',
+  online: 'putting the product online, where others can reach it',
+  data: 'changing or deleting data, or files, from before the takeover that git holds no copy of',
+  'accounts-money': 'opening accounts or spending money',
+  history: 'erasing git history (a forced push, deleting a branch or the repository, rewriting commits, removing the .git folder)',
 };
+// The choice the user makes when a takeover starts, and what each lifts.
+//   full        everything is decided and done for them. Data and files git
+//               holds no copy of may be changed or deleted, and which ones
+//               were is shown to them when they are back.
+//   restricted  three things wait for them: an export, putting the product
+//               online, and any change to such data and files
+//   custom      full, with what they wrote: their words win where they
+//               differ, so they can hold back any of the three (`hold`)
+// Opening accounts or spending money, and erasing git history, are lifted by
+// no choice: only by the user's own words naming them, in the message(s)
+// that started the takeover.
+export const TAKEOVER_CHOICES = { custom: 'Custom Instructions', full: 'Full Permissions', restricted: 'Restricted Permissions' };
+export const CHOICE_LIFTS = { restricted: [], custom: ['export', 'online', 'data'], full: ['export', 'online', 'data'] };
+// A choice that lifts something counts only as the user's own pick, kept in a message of theirs.
+export const liftsOf = (tk) => (tk && tk.choice_checked ? (CHOICE_LIFTS[tk.choice] || []).filter((k) => !(Array.isArray(tk.hold) ? tk.hold : []).includes(k)) : []);
+export const choiceName = (choice) => TAKEOVER_CHOICES[choice] || (choice === 'default' ? TAKEOVER_CHOICES.restricted : String(choice));
+// What the word means wherever a takeover speaks of data, to the user too.
+export const DATA_MEANS = 'Data means the information the product stores when people use it, in its database or wherever that product keeps it. Source files, specs and designs are never data: changing or deleting them needs no permission and no copy, because git keeps every version of them.';
 // What an assumption made for the user may touch, shown first on their return.
 export const TAKEOVER_TOUCHES = ['money', 'law', 'safety', 'personal-data'];
 
@@ -566,6 +586,18 @@ export function takeoverStanding(rootDir) {
   // the Product Manager then has no more authority than on any other day.
   const unverifiable = trusted === null || Boolean(trusted.problem) || turn === null;
   return { record, active: endedBy === null && !unverifiable ? active : null, ended_by: endedBy, unverifiable: endedBy === null && unverifiable };
+}
+
+// Did the user allow this by name, in the message(s) that started the
+// takeover? Their words are looked up again each time, in the signed record.
+export function allowedIn(rootDir, tk, what) {
+  if (liftsOf(tk).includes(what)) return { what, words: choiceName(tk.choice), by_choice: true };
+  const entry = (Array.isArray(tk.allow) ? tk.allow : []).find((a) => a && a.what === what);
+  if (!entry) return null;
+  const trusted = trustedMessages(rootDir);
+  if (!trusted || trusted.problem) return null;
+  const start = trusted.messages.filter((m) => m.turn >= tk.asked_turn && m.turn <= tk.turn);
+  return findQuoted(start, entry.words, null) ? entry : null;
 }
 
 // The phases of a solution that were confirmed for the user in a takeover

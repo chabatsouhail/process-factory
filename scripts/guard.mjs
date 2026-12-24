@@ -10,6 +10,11 @@
 //   bash    keep shell commands away from the orchestrator's own records:
 //           the state files, the locks, the record of the user's messages
 //           and the keys that sign them
+//   tool    (with edit and bash) while a takeover runs and the user is away,
+//           refuse what waits for them: erasing git history, opening
+//           accounts or spending money, and changing data or files that git
+//           holds no copy of, unless their choice or their own words in the
+//           message that started the takeover allow it
 // It fails open on an error of its own, with one exception: a solution whose
 // state file cannot be read stays closed, and the others stay guarded.
 import fs from 'node:fs';
@@ -18,8 +23,10 @@ import {
   ROOT_NAMES, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS, TAKEOVER_FILE, AWAY_PAGE,
+  TAKEOVER_WAITS, takeoverStanding, readTakeover, allowedIn, keyDir,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
+import { readList, touchedSince } from './unsaved.mjs';
 
 function readInput() {
   try { return JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return {}; }
@@ -100,8 +107,117 @@ function onPrompt(input) {
       writeFileAtomic(path.join(root, MESSAGES_FILE), JSON.stringify(kept.concat(entries).slice(-MESSAGES_KEPT), null, 2));
       fs.writeFileSync(file, String(n + entries.length - 1));
       entries.forEach((entry, i) => { try { keepWords(root, entry.turn, entry.at, written[i].text); } catch { /* the signed record above is what counts */ } });
+      // The user is back: a takeover ends here. Which files git holds no
+      // copy of were changed or deleted while they were away is settled now.
+      try { const tk = readTakeover(root).active; if (tk) touchedSince(root, tk.n, { close: true }); } catch { /* the orchestrator settles it with its next command */ }
     } catch { /* fail open for this workspace */ }
   }
+}
+
+// ---------- while a takeover runs ----------
+// The user is away, so nothing here can be asked of them. What they kept for
+// themselves is refused outright, with what to do instead.
+function waitsInTakeover(root, what, did) {
+  let tk = null;
+  try { tk = takeoverStanding(root).active; } catch { return false; }
+  if (!tk || allowedIn(root, tk, what)) return false;
+  deny(`Takeover ${tk.n} is running and ${tk.by} is away. ${did} That is ${TAKEOVER_WAITS[what]}. It waits for them: neither the choice they made when this takeover started nor their own words in that message allow it. Do not look for another way to do the same thing. Prepare everything up to this step, record it with: node scripts/workshop.mjs takeover waiting <slug> --what ${what} --text "<what waits for them, and what is ready>" , and carry on with the rest of the work.`);
+  return true;
+}
+
+// The files that existed when the takeover started and that git holds no
+// copy of: the data the product stores, and whatever else is not tracked.
+function unsavedIn(root) {
+  try {
+    const tk = takeoverStanding(root).active;
+    const list = tk ? readList(root, tk.n) : null;
+    return list ? Object.keys(list.files || {}) : [];
+  } catch { return []; }
+}
+
+const GIT = '\\bgit\\s+(?:-[cC]\\s+\\S+\\s+|--?[\\w-]+(?:=\\S+)?\\s+)*';
+const REST = '[^;&|]*';
+const GIT_FOLDER = '(?:^|[\\s\\/"\'=])\\.git(?=[\\s\\/"\']|$)';
+// Commands after which git no longer holds what it held. [starting points]:
+// the Product Manager is told the purpose, and these are the forms a hook can see.
+const ERASES_HISTORY = [
+  [new RegExp(`${GIT}push\\b${REST}(?:\\s--force|\\s--mirror\\b|\\s--delete\\b|\\s--prune\\b|\\s-[a-zA-Z]*[fd][a-zA-Z]*\\b|\\s\\+\\S|\\s:\\S)`), 'It pushes in a way that overwrites or deletes what the server holds.'],
+  [new RegExp(`${GIT}branch\\b${REST}\\s(?:-[a-zA-Z]*[DM][a-zA-Z]*\\b|--delete\\b${REST}--force\\b|--force\\b${REST}--delete\\b)`), 'It deletes or overwrites a branch.'],
+  [new RegExp(`${GIT}(?:rebase|filter-branch|filter-repo|replace)\\b`), 'It rewrites commits.'],
+  [new RegExp(`${GIT}commit\\b${REST}\\s--amend\\b`), 'It rewrites the last commit.'],
+  [new RegExp(`${GIT}reset\\b${REST}\\s--hard\\b`), 'It moves the branch back and drops the work after that point.'],
+  [new RegExp(`${GIT}(?:reflog\\s+(?:expire|delete)|gc\\b${REST}--prune|prune\\b|update-ref\\b${REST}\\s-d\\b|(?:checkout|switch)\\b${REST}\\s--orphan\\b|stash\\s+(?:drop|clear))`), 'It removes commits that git still holds.'],
+  [new RegExp(`\\b(?:rm|mv|rmdir|shred|unlink|truncate)\\b${REST}${GIT_FOLDER}|\\bfind\\b${REST}${GIT_FOLDER}${REST}(?:-delete|-exec)\\b|>\\s*["']?\\S*\\.git\\/`), 'It removes or overwrites the .git folder, which holds every version of the project.'],
+  [/\bgh\s+repo\s+(?:delete|rename|archive)\b|\bgh\s+api\b[^;&|]*(?:(?:-X|--method)[\s=]*DELETE\b|\bforce=true\b)|\bcurl\b[^;&|]*\bDELETE\b[^;&|]*api\.github\.com/, 'It deletes the repository, a branch of it, or forces one back, on the server.'],
+];
+// Commands that put the product where others reach it, and commands that
+// open an account or cost money. [starting points], as above.
+const HOSTS = 'vercel|netlify|wrangler|firebase|fly|flyctl|heroku|railway|amplify|serverless|sls|cdk|sam|pulumi|terraform|tofu|kubectl|helm|eas|expo|fastlane|supabase|hostinger|doctl|gcloud|aws|az|dokku|caprover|shopify|butler';
+const GOES_ONLINE = [
+  [/\b(?:npm|pnpm|yarn|bun|npx|make|just|task|rake|composer)\s+(?:run\s+|run-script\s+)?[\w:.-]*(?:publish|deploy|release)[\w:.-]*/, 'It publishes or deploys.'],
+  [/\b(?:cargo|poetry|flit|hatch|uv|twine|gem|pub|pod|mvn|gradle|gradlew|nuget|docker|podman|oras|vsce|ovsx|wasm-pack|deno|jsr)\b[^;&|]*\s(?:publish|push|upload|deploy)\b/, 'It publishes a package or an image.'],
+  [new RegExp(`\\b(?:${HOSTS})\\b${REST}\\s(?:deploy|publish|up|apply|release|promote|submit|sync|push|rollout|install|upgrade)\\b`), 'It deploys to a hosting service.'],
+  [/\bvercel\s*(?:--prod\b|$|[;&|])|\b(?:surge|gh-pages)\b/, 'It deploys the product to a public address.'],
+  [/\bgh\s+(?:release\s+(?:create|upload)|repo\s+create|workflow\s+run|secret\s+set)\b|\bgh\s+api\b[^;&|]*\/pages\b/, 'It publishes a release, creates a repository or starts a deployment on GitHub.'],
+  [/\b(?:scp|sftp|ftp|lftp|ssh)\s|\brsync\b[^;&|]*\s[\w.@-]+:[\/~\w]|\bcurl\b[^;&|]*\s(?:-T|--upload-file)\b/, 'It reaches or copies files to another machine.'],
+  [new RegExp(`${GIT}push\\b${REST}\\s(?:heroku|dokku|production|prod|live|deploy)\\b`), 'It pushes to a remote that deploys.'],
+];
+const COSTS_OR_OPENS = [
+  [new RegExp(`\\b(?:${HOSTS}|stripe|paypal|namecheap|godaddy)\\b${REST}\\s(?:create|launch|buy|purchase|register|signup|sign-up|subscribe|provision|order|checkout|scale|billing)\\b`), 'It creates something on a service that may cost money, or opens an account there.'],
+];
+// Commands that change data kept on a server, of which no copy can be made here. [starting points]
+const DESTROYS = '(?:drop\\s+(?:table|database|schema|collection|index)|truncate\\b|delete\\s+from|update\\s+\\S+\\s+set|alter\\s+table|flushall|flushdb|dropDatabase|deleteMany|\\.drop\\(|\\.remove\\()';
+const CHANGES_SERVER_DATA = [
+  [new RegExp(`\\b(?:psql|mysql|mariadb|mongosh|mongo|redis-cli|sqlcmd|cqlsh|turso|pscale|neonctl)\\b${REST}${DESTROYS}|\\b(?:dropdb|mysqladmin\\s+${REST}drop)\\b`, 'i'), 'It changes or deletes data in a database kept on a server.'],
+  [new RegExp(`\\bwrangler\\s+d1\\b${REST}--remote\\b${REST}${DESTROYS}|\\bwrangler\\s+d1\\b${REST}${DESTROYS}${REST}--remote\\b|\\bsupabase\\s+db\\s+reset\\b${REST}--linked\\b`, 'i'), 'It changes or deletes data in the product\'s hosted database.'],
+];
+// A command that only runs the orchestrator may say any of these words in what it records.
+const quotedOut = (command) => command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+const onlyTheOrchestrator = (command) => /^\s*node\s+\S*workshop\.mjs(\s|$)/.test(command) && !/[;&|`]|\$\(/.test(quotedOut(command));
+const READS_ONLY = /^\s*(?:cat|head|tail|less|wc|ls|stat|file|grep|rg|jq|diff|du|sha\d*sum|md5sum|git\s+(?:diff|log|show|status|ls-files|blame))\b/;
+
+function takeoverBash(root, command) {
+  if (onlyTheOrchestrator(command)) return false;
+  for (const [what, list] of [['history', ERASES_HISTORY], ['accounts-money', COSTS_OR_OPENS], ['online', GOES_ONLINE], ['data', CHANGES_SERVER_DATA]]) {
+    const hit = list.find(([pattern]) => pattern.test(command));
+    if (hit && waitsInTakeover(root, what, `This command is refused: ${hit[1]}`)) return true;
+  }
+  if (READS_ONLY.test(command) && !/[>;&|`$]|\btee\b/.test(command)) return false;
+  if (new RegExp(`${GIT}clean\\b`).test(command) && waitsInTakeover(root, 'data', 'This command is refused: it deletes files that git does not track.')) return true;
+  const unsaved = unsavedIn(root);
+  if (!unsaved.length) return false;
+  const named = unsaved.find((rel) => command.includes(rel));
+  if (named) return waitsInTakeover(root, 'data', `This command names ${named}, which existed before the takeover and which git holds no copy of.`);
+  // A folder that holds such files, in a command that removes, moves or overwrites.
+  if (!/\b(?:rm|mv|rmdir|shred|unlink|truncate|rsync)\b|\bfind\b[^;&|]*(?:-delete|-exec)\b/.test(command)) return false;
+  const folders = new Set(unsaved.flatMap((rel) => rel.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+  const folder = [...folders].find((dir) => new RegExp(`(?:^|[\\s"'=/])${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?(?=[\\s"']|$)`).test(command));
+  return Boolean(folder) && waitsInTakeover(root, 'data', `This command removes or moves ${folder}/, which holds files from before the takeover that git holds no copy of.`);
+}
+
+// Tools of connectors (MCP) do not pass through the shell. The name of a
+// tool says what it does. [starting points]
+const THINGS_ONLINE = ['site', 'website', 'app', 'worker', 'repository', 'repo', 'deployment', 'release'];
+const THINGS_PAID = ['account', 'domain', 'server', 'vps', 'hosting', 'subscription', 'instance', 'order', 'database', 'bucket', 'plan'];
+const DATA_THINGS = ['database', 'table', 'collection', 'record', 'records', 'row', 'rows', 'bucket', 'data', 'document', 'documents'];
+// Pages of the conversation's own app: private to the user until they share them.
+const OWN_APP = /^claude[-_]artifacts$/i;
+function onTool(input) {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String(input.tool_name || ''));
+  if (!m || OWN_APP.test(m[1])) return;
+  const roots = rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  if (!roots.length) return;
+  const words = new Set(m[2].toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const has = (...list) => list.some((w) => words.has(w));
+  const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
+  let what = null;
+  let did = '';
+  if ((has('delete', 'remove') && has('repository', 'repo', 'branch', 'ref')) || (has('push') && (has('force') || ti.force === true))) { what = 'history'; did = 'It deletes a repository or a branch, or forces a push.'; }
+  else if (has('purchase', 'buy', 'checkout', 'pay', 'subscribe', 'signup', 'register') || (has('create', 'add', 'new', 'provision') && has(...THINGS_PAID)) || (has('execute') && has('write'))) { what = 'accounts-money'; did = 'It opens an account, or creates or buys something on a service that may cost money.'; }
+  else if (has('deploy', 'publish') || (has('create', 'add', 'new') && has(...THINGS_ONLINE))) { what = 'online'; did = 'It puts something online.'; }
+  else if ((has('delete', 'drop', 'truncate', 'destroy', 'purge', 'wipe') && has(...DATA_THINGS)) || (has('execute') && has('destructive'))) { what = 'data'; did = 'It deletes data kept on a service, of which no copy can be made here.'; }
+  if (!what) return;
+  for (const root of roots) if (waitsInTakeover(root, what, `The tool ${m[2]} of the connector ${m[1]} is refused: ${did}`)) return;
 }
 
 function onEdit(input) {
@@ -109,6 +225,11 @@ function onEdit(input) {
   const raw = ti.file_path || ti.notebook_path;
   if (!raw) return;
   const target = path.resolve(input.cwd || process.cwd(), raw);
+  // The keys that sign the user's messages, and what a takeover lists beside them.
+  if (isInside(keyDir(), target)) {
+    deny('This folder holds the keys that sign the record of the user\'s messages, and the orchestrator\'s list of the files a takeover found. Nobody writes there.');
+    return;
+  }
   const root = findRoot(path.dirname(target)) || findRoot(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
   if (!root) return;
 
@@ -118,6 +239,10 @@ function onEdit(input) {
   // holds for the very first turn too.
   const turnFile = path.join(root, TURN_FILE);
   if (!exists(turnFile)) { try { fs.writeFileSync(turnFile, '0'); } catch { /* fail open */ } }
+
+  const project = path.dirname(root);
+  if (path.relative(project, target).split(path.sep).includes('.git') && waitsInTakeover(root, 'history', 'This file is inside the .git folder, which holds every version of the project.')) return;
+  if (isInside(project, target) && unsavedIn(root).includes(path.relative(project, target).split(path.sep).join('/')) && waitsInTakeover(root, 'data', 'This file existed before the takeover and git holds no copy of it.')) return;
 
   if (isInside(root, target)) {
     const base = path.basename(target);
@@ -230,7 +355,9 @@ const OWN_RECORDS = [
 function onBash(input) {
   const command = String((input.tool_input || {}).command || '');
   if (!command.trim()) return;
-  if (!rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()).length) return;
+  const roots = rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  if (!roots.length) return;
+  for (const root of roots) if (takeoverBash(root, command)) return;
   const hit = OWN_RECORDS.find(([pattern]) => pattern.test(command));
   if (!hit) return;
   // Reading is harmless: a command that only reads, and sends nothing into a file, may name them.
@@ -245,5 +372,6 @@ try {
   if (mode === 'prompt') onPrompt(input);
   else if (mode === 'edit') onEdit(input);
   else if (mode === 'bash') onBash(input);
+  else if (mode === 'tool') onTool(input);
 } catch { /* fail open */ }
 process.exit(0);

@@ -4,7 +4,7 @@ A workshop that takes a software solution from idea to finished project, built o
 
 A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: nine skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.16.0.
+It is a Claude Code plugin: nine skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.17.0.
 
 ## How it works
 
@@ -136,11 +136,16 @@ What follows from it:
 
 Work normally pauses whenever it needs you. With `/atelier:takeover` the Product Manager stands in for you until your next message, so that it does not.
 
-- **Starting it.** Write `/atelier:takeover`, with instructions after it if you have any. The Product Manager writes back what it understood, or that there are none and what the defaults are, and asks one question with two choices: **Custom Instructions** or **Default Permissions** (always the recommended one). It starts after your choice.
-- **By default it goes to the end and decides everything about the product**, from your goal and your own words. What you never said is either a preference, which it decides and marks "decided for you", or a fact, which it takes with the most cautious answer, marks as an assumption, and has built as a setting where that is possible. It may confirm every phase for you, phase 1 too, but only after every auditor has passed it. It never skips or overrules an auditor: a phase they keep sending back stays unconfirmed and is reported to you.
-- **Three things always wait for you:** deleting data that existed before the takeover, exporting, and going online, opening accounts or spending money. You can allow any of them for one takeover by naming it in the command. A general "do whatever you need" allows none.
+- **Starting it.** Write `/atelier:takeover`, with instructions after it if you have any. The Product Manager writes back what it understood, or that there are none and what the defaults are, and asks one question: **Custom Instructions** (shown only when you wrote some), **Full Permissions** or **Restricted Permissions** (always the recommended one). It starts after your choice.
+- **It goes to the end and decides everything about the product**, from your goal and your own words. What you never said is either a preference, which it decides and marks "decided for you", or a fact, which it takes with the most cautious answer, marks as an assumption, and has built as a setting where that is possible. It may confirm every phase for you, phase 1 too, but only after every auditor has passed it. It never skips or overrules an auditor: a phase they keep sending back stays unconfirmed and is reported to you.
+- **Full Permissions:** nothing else waits for you. It exports, puts the product online, and changes or deletes data and files that git holds no copy of where the work needs it. No copy is made: what is deleted there cannot be brought back. You are shown which of those files were changed or deleted.
+- **Restricted Permissions:** three things wait for you: exporting, putting the product online, and any change to data or files from before the takeover that git holds no copy of.
+- **Custom Instructions:** Full Permissions with what you wrote, and your words win where they differ.
+- **Never on a choice alone:** opening accounts or spending money, and erasing git history (a forced push, deleting a branch or the repository, rewriting commits, removing the `.git` folder). Only your own words in the takeover command, naming it, allow either. A general "do whatever you need" allows neither.
+- **"Data" means** the information the product stores when people use it, in its database or wherever that product keeps it. Source files, specs and designs are never data: git keeps every version of them, so they are edited and deleted wherever the work needs it, in every choice.
+- **The hooks refuse what waits.** While a takeover runs, a shell command, a file edit or a connector's tool that does one of these things is refused, and noted for your return.
 - **Your instructions** hold for that takeover only: "don't confirm anything about pricing until I'm back", "keep a note of every change to the login".
-- **Your first message ends it.** Before anything else you get the page **While you were away**, riskiest first: the goal it chose if it chose one, assumptions that bear on money, law, safety or personal data, other assumptions, choices, each phase it confirmed for you and why it judged you would say yes, and what you asked to have noted. For each phase you say, in your own words, keep or reopen. Nothing is exported until you have kept every one.
+- **Your first message ends it.** Before anything else you get the page **While you were away**, riskiest first: the goal it chose if it chose one, assumptions that bear on money, law, safety or personal data, other assumptions, choices, each phase it confirmed for you and why it judged you would say yes, and what you asked to have noted. For each phase you say, in your own words, keep or reopen. Once the takeover has ended, nothing is exported until you have kept every one.
 
 ### The goal and the domain come first
 
@@ -294,7 +299,8 @@ scripts/
   review.mjs                   makes the review page of each phase from its files
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
   spec.mjs                     the spec gap checker and the spec.md generator
-  guard.mjs                    the hook script: locks and phase order for file edits, shell commands that would write to the workshop's records, counts your messages and saves your words
+  guard.mjs                    the hook script: locks and phase order for file edits, shell commands that would write to the workshop's records, counts your messages and saves your words, and what waits for you while a takeover runs
+  unsaved.mjs                  lists the files git holds no copy of when a takeover starts, and which were changed or deleted since
   lib.mjs                      shared code: the phases, the roles and their titles
 hooks/hooks.json               wires guard.mjs into Claude Code
 tests/                         tests of the orchestrator and the guard: node --test tests/*.test.mjs
@@ -342,6 +348,12 @@ The code itself is written in your project, outside `workshop/`, in the folders 
   - Core, setting, extension and edition are defined by who gets what. A second worked example, a to-do list, stands beside the leave requests.
   - A spec written before this version is still read; a new one says what its interface is (`technology.interface`).
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
+- **Version 0.17 gives the takeover three choices and has the hooks keep them.** What you will notice:
+  - `/atelier:takeover` asks you to pick **Custom Instructions** (only when you wrote some), **Full Permissions** or **Restricted Permissions**. "Default Permissions" is gone.
+  - Opening accounts or spending money, and erasing git history, need your own words naming them, whatever you pick.
+  - While a takeover runs, the hooks refuse what waits for you, and the page **While you were away** lists the data and files git holds no copy of that were changed or deleted.
+  - "Data" is defined wherever a takeover speaks of it: what the product stores when people use it, never its source files.
+  - A takeover that was running when you updated counts as Restricted Permissions.
 - **Version 0.16 frees the workshop from its examples.** What you will notice:
   - **Every phase from 2 to 9 starts with a list** of what your product needs from it (`lists/<phase>.json`), shown first on the review page. Only the files a script reads keep a fixed name; the rest are the names your product's list gives them. A product that was confirmed before this version keeps its confirmations; a phase that runs again writes its list first.
   - **Every report needs the section "What else this product needs"**, and a hand-in or an audit without it is refused.
@@ -428,5 +440,5 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - Two solutions in one project never share a code or test folder. The orchestrator refuses an architecture whose folders overlap another solution's.
 - The orchestrator can be run by hand: `node scripts/workshop.mjs` prints its commands, and `node scripts/workshop.mjs status` shows every solution in the current project.
 - `node scripts/workshop.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
-- **A takeover rests on your messages.** It starts only when one of your last messages asks for it, and your next message ends it; both are read from the signed record of what you wrote. Where the hooks do not run it cannot start. In Claude's own question popup your pick is not a message, so the choice is recorded as the Product Manager gives it and marked as not checked; in a claude.ai project thread the pick arrives as a message and is checked. If a cloud thread's machine is replaced during a takeover, the takeover gives no authority on the new machine until you write again. The orchestrator refuses an export during a takeover unless you allowed it by name; that old data is not deleted and nothing is put online rests on the Product Manager's instructions, which a script cannot see.
+- **A takeover rests on your messages.** It starts only when one of your last messages asks for it, and your next message ends it; both are read from the signed record of what you wrote. Where the hooks do not run it cannot start. In a claude.ai project thread your pick arrives as a message and is checked. In Claude's own question popup your pick is not a message: Restricted Permissions is then recorded as the Product Manager gives it and marked as not checked, and Full Permissions or Custom Instructions start only once you have typed the name of the choice. If a cloud thread's machine is replaced during a takeover, the takeover gives no authority on the new machine until you write again. The hooks refuse the commands, edits and connector tools they can recognise: the usual ways to force a push or rewrite commits, to publish or deploy, to create or buy something on a hosting service, to change a database on a server, and to change a file that git held no copy of when the takeover started. They cannot see inside a script that a command runs, a deployment that a plain push sets off, or a publishing command they were never given; there the Product Manager's instructions are what holds. The list of files git holds no copy of is kept in your home folder, so on a cloud machine that is replaced it is gone, and the page then says that it cannot tell which were changed.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.

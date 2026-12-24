@@ -9,7 +9,7 @@ import path from 'node:path';
 import {
   STAGES, stageIndex, stageDef, makersOf, pipelineOf, IMPORT_IDS, IMPORT_DIRNAME, roleTitle, readJson, exists, listFiles, readAuditReport, loadBuildPlan,
   SYSTEM_PARTS, USER_ROLE, MESSAGE_TEXTS, SPRINT_CHECKERS, REVIEW_DIRNAME,
-  DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, notApplicableFile, INTERFACE_FILE, LEAD_ROLE, TAKEOVER_WAITS,
+  DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, notApplicableFile, INTERFACE_FILE, LEAD_ROLE, TAKEOVER_WAITS, liftsOf, choiceName, DATA_MEANS,
   phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseOf, brandKeys,
 } from './lib.mjs';
 import { takeoverMark, WIDER_QUESTIONS } from './spec.mjs';
@@ -905,16 +905,23 @@ export function renderAway(data) {
   const item = (e) => `<li>${e.slug ? `<span class="id">${esc(e.slug)}</span> ` : ''}${esc(e.text)}${(e.touches || []).length ? ` <span class="pill building">bears on ${esc(e.touches.join(', '))}</span>` : ''}${e.why ? `<p class="muted">Why: ${esc(e.why)}</p>` : ''}</li>`;
   const part = (n, title, lead, list, empty) => `<section class="block"><h2>${n ? `${n}. ` : ''}${esc(title)}</h2>${lead ? `<p class="muted">${esc(lead)}</p>` : ''}${list.length ? `<ul>${list.map(item).join('')}</ul>` : `<p class="muted">${esc(empty)}</p>`}</section>`;
   const allowed = (tk.allow || []).map((a) => `${TAKEOVER_WAITS[a.what] || a.what} (your words: “${a.words}”)`);
-  const waits = Object.keys(TAKEOVER_WAITS).filter((k) => !(tk.allow || []).some((a) => a.what === k)).map((k) => TAKEOVER_WAITS[k]);
+  const byChoice = liftsOf(tk);
+  const lifted = byChoice.map((k) => TAKEOVER_WAITS[k]);
+  const waits = Object.keys(TAKEOVER_WAITS).filter((k) => !(tk.allow || []).some((a) => a.what === k) && !byChoice.includes(k)).map((k) => TAKEOVER_WAITS[k]);
+  const u = data.unsaved || { known: false, touched: [] };
+  const copies = `<section class="block"><h2>Data and files git holds no copy of</h2><p class="muted">Git keeps every version of the files it tracks, so those can always be put back. The files it does not track were listed when the takeover started (${esc(u.count || 0)} of them). These were changed or deleted since, and nothing can put them back.</p>${
+    !u.known ? `<p>${u.failed ? `They could not be listed when the takeover started (${esc(u.failed)})` : 'The list is not on this machine'}, so nothing shows which were changed or deleted.</p>`
+      : u.touched.length ? `<ul>${u.touched.map((k) => `<li><code>${esc(k.path)}</code> <span class="pill ${k.what === 'deleted' ? 'building' : 'checking'}">${esc(k.what)}</span></li>`).join('')}</ul>` : '<p class="muted">None was changed or deleted.</p>'}<p class="muted">${esc(DATA_MEANS)}</p></section>`;
   const phases = data.phases.map((p) => `<li><span class="id">${esc(p.slug)}</span> <strong>${esc(p.title)}</strong> ${p.endorsed ? `<span class="pill passed">kept by ${esc(p.endorsed.by)}</span>` : '<span class="pill checking">yours to keep or reopen</span>'}<p class="muted">Why it judged you would say yes: ${esc(p.why)}</p><p class="muted">Its review page: <code>${esc(p.slug)}/${REVIEW_DIRNAME}/${esc(p.stage)}/index.html</code></p></li>`).join('');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>While you were away</title><style>${STYLE}</style></head>
 <body><header class="top"><div class="eyebrow">Takeover ${esc(tk.n)} · ${tk.ended_at ? `ended ${when(tk.ended_at)} UTC, when you wrote again` : 'still running'}</div><h1>While you were away</h1>
-<p class="muted">From ${when(tk.started_at)} UTC the ${esc(LEAD_ROLE)} stood in for ${who}, with ${tk.choice === 'custom' ? 'Custom Instructions' : 'Default Permissions'}. Every auditor still passed each phase before it was confirmed. Everything below was decided for you. The riskiest comes first.</p></header>
+<p class="muted">From ${when(tk.started_at)} UTC the ${esc(LEAD_ROLE)} stood in for ${who}, with ${esc(choiceName(tk.choice))}. Every auditor still passed each phase before it was confirmed. Everything below was decided for you. The riskiest comes first.</p></header>
 <main>
 <section class="block"><h2>What you allowed and what you kept</h2>
-${tk.instructions ? `<p>Your instructions, as they were understood: ${esc(tk.instructions)}</p>` : '<p>No instructions of your own: the takeover ran with its default permissions.</p>'}
+${tk.instructions ? `<p>Your instructions, as they were understood: ${esc(tk.instructions)}</p>` : `<p>No instructions of your own: the takeover ran with ${esc(choiceName(tk.choice))}.</p>`}
 <p>Waited for you whatever happened: ${esc(waits.join('; ') || 'nothing')}.</p>
+${lifted.length ? `<p>Done without waiting for you, by your choice of ${esc(choiceName(tk.choice))}: ${esc(lifted.join('; '))}.</p>` : ''}
 ${allowed.length ? `<p>Allowed by name, for this takeover only: ${esc(allowed.join('; '))}.</p>` : ''}
 ${(tk.leave || []).length ? `<p>Subjects you kept for yourself: ${esc(tk.leave.join('; '))}.</p>` : ''}</section>
 ${part(1, 'The goal chosen for you', 'Everything else is built towards it. If it is wrong, reopen phase 1.', data.goals.map((g) => ({ slug: g.slug, text: g.text, why: g.why })), 'No goal was chosen for you: every goal carries your own words.')}
@@ -924,7 +931,8 @@ ${part(4, 'Choices', 'Preferences you never stated, decided for you.', data.choi
 <section class="block"><h2>5. Phases confirmed for you</h2><p class="muted">Each is yours to keep or reopen. Say it in your own words in the chat, phase by phase or for all of them. A phase you keep becomes a confirmation like any you gave yourself. Nothing is exported until you have kept every one.</p>${phases ? `<ul>${phases}</ul>` : '<p class="muted">No phase was confirmed for you.</p>'}</section>
 ${part(6, 'What you asked to have noted', '', data.notes, 'Nothing was noted.')}
 ${part(0, 'Waiting for you', 'Not done, because these are yours alone.', data.waiting, 'Nothing waits for you.')}
-${data.done.length ? part(0, 'Done because you allowed it by name', '', data.done, '') : ''}
+${data.done.length ? part(0, 'Done because you allowed it', '', data.done, '') : ''}
+${copies}
 ${part(0, 'Phases the auditors keep sending back', 'Not confirmed: nobody overrules an auditor.', data.failing.map((x) => ({ slug: x.slug, text: `${x.title}, round ${x.round}: ${x.summary}` })), 'None.')}
 ${part(0, 'Questions left open for you', '', data.open.map((q) => ({ slug: q.slug, text: `${q.id}: ${String(q.text).replace(/\s+/g, ' ').slice(0, 400)}` })), 'None.')}
 </main></body></html>
