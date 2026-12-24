@@ -254,6 +254,10 @@ function onEdit(input) {
       deny('The guidebook page, what the orchestrator found when it followed each walk, and its pictures are written by the orchestrator, so that the instructions the user follows are what is really there. Nobody edits them. A layer of the guidebook is changed in its phase (the walks, the task steps, where each step happens, the routes); then run: node scripts/workshop.mjs guidebook <slug>');
       return;
     }
+    if (segments[1] === DESIGN_SYSTEM_DIRNAME) {
+      deny('The page of the design system and its link are written by the orchestrator, so that the user sees what the files hold. Nobody edits them. The design system is changed in the phase that owns the part; then run: node scripts/workshop.mjs system show <slug>');
+      return;
+    }
     if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {
       deny('This belongs to the orchestrator: the edition chosen for trying, the copy made to try it, and the exports. A copy is made again each time, so an edit there is lost and never reaches the product. Change the product in its own code, through the build, and the choice with: node scripts/workshop.mjs run <slug> --edition <name>');
       return;

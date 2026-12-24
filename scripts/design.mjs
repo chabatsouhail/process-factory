@@ -352,7 +352,7 @@ export function tokenTable(tokens) {
   for (const tier of TIERS) for (const [p, leaf] of leaves(tokens[tier])) table.set(`${tier}.${p}`, { tier, path: p, ...leaf });
   return table;
 }
-const refOf = (value) => { const m = REF.exec(typeof value === 'string' ? value.trim() : ''); return m ? `${m[1]}.${m[2]}` : null; };
+export const refOf = (value) => { const m = REF.exec(typeof value === 'string' ? value.trim() : ''); return m ? `${m[1]}.${m[2]}` : null; };
 // The raw value a token ends at, or null when the chain breaks.
 export function resolveToken(table, key, seen = new Set()) {
   const t = table.get(key);
@@ -756,16 +756,20 @@ export function tokensJson(tokens, note) {
 const STATE_SELECTOR = { default: '', hover: ':hover', focus: ':focus-visible', active: ':active', disabled: ':is(:disabled,[aria-disabled="true"])' };
 export const PSEUDO_STATES = { hover: 'hover', focus: 'focus-visible', active: 'active' };
 const stateSelector = (s) => (s in STATE_SELECTOR ? STATE_SELECTOR[s] : `[data-state~="${s}"]`);
+// A page that shows a component without anybody touching it holds the states
+// a pointer or a keyboard brings (data-held).
+const heldSelector = (s) => (s in PSEUDO_STATES ? `:is(${STATE_SELECTOR[s]},[data-held="${s}"])` : stateSelector(s));
 // The style sheet of the components, for a product read in a browser. An
 // element says which component it is (data-ds), which variant (data-variant)
 // and which part (data-part); it takes every look value from here.
-export function componentsCss(components, note) {
+export function componentsCss(components, note, { held = false } = {}) {
+  const inState = held ? heldSelector : stateSelector;
   const out = [`/* ${note} */`];
   for (const c of components) {
     const rank = (v) => (v.variant !== '*' ? 1 : 0) + (v.state !== '*' && v.state !== DEFAULT_STATE ? 2 : 0);
     const groups = new Map();
     for (const v of [...c.values].sort((a, b) => rank(a) - rank(b))) {
-      const root = `[data-ds="${c.id}"]${v.variant !== '*' ? `[data-variant="${v.variant}"]` : ''}${v.state !== '*' ? stateSelector(v.state) : ''}`;
+      const root = `[data-ds="${c.id}"]${v.variant !== '*' ? `[data-variant="${v.variant}"]` : ''}${v.state !== '*' ? inState(v.state) : ''}`;
       const sel = v.part === 'root' ? root : `${root} [data-part="${v.part}"]`;
       groups.set(sel, [...(groups.get(sel) || []), `  ${v.property}: ${tokenVar(v.token)};`]);
     }
@@ -774,13 +778,28 @@ export function componentsCss(components, note) {
   }
   return `${out.join('\n')}\n`;
 }
-// One page that shows every component in every variant, made from the same
-// files as everything else.
+// One component as a page shows it: in one variant, held in one state. An
+// element that means something only inside another (a table cell, an option)
+// is shown as a plain box, because its styles come from its markers.
+const escapeHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const STANDS_ALONE = /^(a|article|aside|blockquote|button|code|div|em|figure|footer|h[1-6]|header|input|label|li|nav|ol|p|pre|section|small|span|strong|textarea|ul)$/;
+export function specimen(c, variant, state = DEFAULT_STATE) {
+  const words = (id) => { const t = String(id).replace(/-+/g, ' '); return escapeHtml(t.charAt(0).toUpperCase() + t.slice(1)); };
+  const tagFor = (element, usual) => { const t = String(element || '').toLowerCase(); return STANDS_ALONE.test(t) ? t : usual; };
+  const inner = c.parts.slice(1);
+  let tag = tagFor(c.element, 'div');
+  if (inner.length && /^(p|h[1-6]|input|textarea)$/.test(tag)) tag = 'div';
+  const shown = state === DEFAULT_STATE ? '' : state in PSEUDO_STATES ? ` data-held="${state}"` : state === 'disabled' ? ' aria-disabled="true"' : ` data-state="${escapeHtml(state)}"`;
+  const at = `data-ds="${escapeHtml(c.id)}" data-variant="${escapeHtml(variant.id)}"${shown}${tag === 'button' ? ' type="button"' : ''}`;
+  if (tag === 'input') return `<input ${at} value="${words(variant.id)}" aria-label="${words(variant.id)}">`;
+  const parts = inner.map((p) => { const t = tagFor(p.element, 'span'); const own = `data-part="${escapeHtml(p.id)}"`; return t === 'input' ? `<input ${own} value="${words(p.id)}" aria-label="${words(p.id)}">` : `<${t} ${own}>${words(p.id)}</${t}>`; });
+  return `<${tag} ${at}>${parts.length ? parts.join(' ') : words(variant.id)}</${tag}>`;
+}
+// One page that shows every component in every variant and state, made from
+// the same files as everything else.
 export function previewHtml({ name, components, tokens, note }) {
-  const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const one = (c, v) => `<${c.element || 'div'} data-ds="${esc(c.id)}" data-variant="${esc(v.id)}">${c.parts.length > 1 ? c.parts.slice(1).map((p) => `<${p.element || 'span'} data-part="${esc(p.id)}">${esc(p.id)}</${p.element || 'span'}>`).join(' ') : esc(`${c.id}, ${v.id}`)}</${c.element || 'div'}>`;
-  const rows = components.map((c) => `<section><h2>${esc(c.id)}</h2><p>${esc(c.purpose)}</p>${c.variants.map((v) => `<figure>${one(c, v)}<figcaption>${esc(v.id)}: ${esc(v.means)}</figcaption></figure>`).join('\n')}</section>`).join('\n');
-  return `<!doctype html>\n<!-- ${note} -->\n<html lang="en"><head><meta charset="utf-8"><title>${esc(name)}: design system</title>\n<style>\n${tokensCss(tokens, note)}\n${componentsCss(components, note)}\nbody{font-family:system-ui,sans-serif;margin:2rem}section{margin:0 0 2rem}figure{display:inline-block;margin:0 1.5rem 1rem 0;vertical-align:top}figcaption{font-size:.8rem;margin-top:.4rem;max-width:18rem}\n</style></head><body>\n<h1>${esc(name)}: every component, in every variant</h1>\n${rows}\n</body></html>\n`;
+  const rows = components.map((c) => `<section><h2>${escapeHtml(c.id)}</h2><p>${escapeHtml(c.purpose)}</p>${c.variants.map((v) => c.states.map((s) => `<figure>${specimen(c, v, s)}<figcaption>${escapeHtml(v.id)}, ${escapeHtml(s)}: ${escapeHtml(v.means)}</figcaption></figure>`).join('\n')).join('\n')}</section>`).join('\n');
+  return `<!doctype html>\n<!-- ${note} -->\n<html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(name)}: design system</title>\n<style>\n${tokensCss(tokens, note)}\n${componentsCss(components, note, { held: true })}\nbody{font-family:system-ui,sans-serif;margin:2rem}section{margin:0 0 2rem}figure{display:inline-block;margin:0 1.5rem 1rem 0;vertical-align:top}figcaption{font-size:.8rem;margin-top:.4rem;max-width:18rem}\n</style></head><body>\n<h1>${escapeHtml(name)}: every component, in every variant and state</h1>\n${rows}\n</body></html>\n`;
 }
 
 // ---------- exceptions, proven by code ----------

@@ -75,6 +75,7 @@ If the path above still shows a `${...}` placeholder, find `scripts/workshop.mjs
 | `save <slug> [--note "what"]` | save the work now, outside the automatic saves (for example right after writing the user's words into `notes/`) |
 | `branch [name]` | show, or name, the one branch every session of this workspace saves to |
 | `system` | the design system: published versions, and which version each solution is on for its rules and its look |
+| `system show [slug]` | writes the page of the design system for the user to look at; when they ask to see it, follow `/atelier:design-system` |
 | `takeover ...`, `endorse <slug> <stage> --by --words` | standing in for the user while they are away, and their keeping of what was confirmed for them (section 7 and `/atelier:takeover`) |
 
 ## 1. Open or resume

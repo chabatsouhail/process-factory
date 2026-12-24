@@ -26,11 +26,11 @@ What the phase holds [complete]:
 
 ## design-direction: UX and Content Guidelines (the interaction and content rules for steps 3 to 8)
 
-Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-system` skill.
+Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-method` skill.
 
 The rules for interaction and content are set once, here, before any screen is drawn, because tasks and wireframes depend on them. The look is not set here. It is made in the visual design system stage, after the wireframes, when it is known which components the screens use.
 
-The phase builds the first two of the six steps of the design system, one at a time: **1 Principles**, then **2 Interaction and content**. For each step the Head of Design builds it, the orchestrator's code checks it, the Design QA Analyst checks it, and the Product Manager confirms it with a reason or sends it back. The phase can be handed in only when both stand. The `design-system` skill has a guide for each step.
+The phase builds the first two of the six steps of the design system, one at a time: **1 Principles**, then **2 Interaction and content**. For each step the Head of Design builds it, the orchestrator's code checks it, the Design QA Analyst checks it, and the Product Manager confirms it with a reason or sends it back. The phase can be handed in only when both stand. The `design-method` skill has a guide for each step.
 
 Where each kind of design is set, applied and checked [complete]:
 
@@ -61,14 +61,14 @@ The questions of this phase [complete]:
 **The answer to `words`.** For each entity, state, actor and action of the spec: the one word the product uses for it, from the glossary, in each interface language. The voice, with one message written in it. How numbers, dates and names are written, where the product shows any.
 
 `design/direction/`, the files a script reads [complete]:
-- `interface.json`: what the interface of this product is, and the form the three phases that design it take. See "The interface and the three phases that design it" in the workshop rules, and the format in the `design-system` skill. The Head of Design decides it here, from `technology.interface` of the spec, and writes why. The user reads it when they confirm this phase.
+- `interface.json`: what the interface of this product is, and the form the three phases that design it take. See "The interface and the three phases that design it" in the workshop rules, and the format in the `design-method` skill. The Head of Design decides it here, from `technology.interface` of the spec, and writes why. The user reads it when they confirm this phase.
 - `meanings.json`: what a thing a person meets can mean in this product (an action that completes a task, one that cannot be taken back, a refusal, a state of the entity, and so on), each from an item of the spec. The UX Designer marks every thing in the wireframes with one of them, and the look later gives each one component and one variant.
 - `messages.json`: the catalog. The interface languages of this solution as short codes, from the interface language in the spec, and one entry per system rule that can refuse an action (`"refuses": true` in the spec) and per exception, ids `MSG-01` onward. Each entry says in one plain sentence what the message must tell the person. The wording itself is written at the wireframes stage.
 - `system-lock.json`: the pin, the version and digest of the rules this solution is designed against. The orchestrator writes it at submit. Do not write it.
 
 The orchestrator refuses to submit the stage unless its list holds, `interface.json` says what the interface is and gives, for each of the three phases, a form with its reason or the reason its question does not apply, the rules copy is complete with a version of 1 or more, both steps of the design system are confirmed, the name and the tone have a source and no assumption about them is unconfirmed, the catalog names its languages, and every refusing rule and exception has its catalog entry.
 
-When a later published version changes or removes something this solution was designed against, the solution stops and the user decides: adopt it or keep this version. A version that only adds interrupts nothing. The `design-system` skill has the detail.
+When a later published version changes or removes something this solution was designed against, the solution stops and the user decides: adopt it or keep this version. A version that only adds interrupts nothing. The `design-method` skill has the detail.
 
 On a solution that already has confirmed screens from before the design direction existed, derive the direction from those screens: describe the principles and wording they already follow, so that what the user approved stands wherever the rules allow. Report where a screen cannot stand.
 
@@ -134,11 +134,11 @@ What follows describes the form for a product people use through screens. It hol
 
 ## visual-system: Visual Design (the look for steps 6 to 8)
 
-Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-system` skill.
+Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-method` skill.
 
 The look is made here, after the wireframes and before the prototype, so that it styles the components the tasks and wireframes really use and nothing else. The brand facts of the look are asked for here, not earlier.
 
-The phase builds the last four of the six steps of the design system, one at a time: **3 Component list**, **4 Foundations**, **5 Tokens**, **6 Components and choosing rules**. Each is built by the Head of Design, checked by the orchestrator's code and by the Design QA Analyst, and confirmed or sent back by the Product Manager. At step 6 the orchestrator computes what every mark of the wireframes becomes (`design/visual/choices.json`) and writes the preview. The `design-system` skill has a guide for each step.
+The phase builds the last four of the six steps of the design system, one at a time: **3 Component list**, **4 Foundations**, **5 Tokens**, **6 Components and choosing rules**. Each is built by the Head of Design, checked by the orchestrator's code and by the Design QA Analyst, and confirmed or sent back by the Product Manager. At step 6 the orchestrator computes what every mark of the wireframes becomes (`design/visual/choices.json`) and writes the preview. The `design-method` skill has a guide for each step.
 
 The questions of this phase [complete]:
 

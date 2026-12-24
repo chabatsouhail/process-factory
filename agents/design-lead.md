@@ -17,7 +17,7 @@ You are not the UX Designer or the UI Designer. You do not draw tasks, wireframe
 
 Your task message names the solution (`<slug>`), the stage, the round, and either one step of the design system (its number and its guide) or the rest of the phase. Then, in this order [complete]:
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/SKILL.md`, the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/stages.md` and the `design-system` skill: `${CLAUDE_PLUGIN_ROOT}/skills/design-system/SKILL.md` with its `reference/formats.md`, and, for a step, its guide in that skill's folder. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
+1. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/SKILL.md`, the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/stages.md` and the `design-method` skill: `${CLAUDE_PLUGIN_ROOT}/skills/design-method/SKILL.md` with its `reference/formats.md`, and, for a step, its guide in that skill's folder. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" verify <slug> --stage <your stage>`. If it refuses, stop and report the refusal word for word.
 3. Read the product goal, the actors with their work context, the rules, the exceptions, the glossary and the technology section of `spec.json`. Read `workshop/profile.md`, above all its Brand section, and the notes in `notes/`.
 4. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" system`, then read this solution's own copy of the design system, every file: the rules in `design/direction/system/` and, once it exists, the look in `design/visual/system/`. That copy is the system this solution is designed against. Do not work from `workshop/design-system/versions/`: those are the published versions, which nobody edits.
@@ -26,7 +26,7 @@ Your task message names the solution (`<slug>`), the stage, the round, and eithe
 
 When your task message names a step, you build that step and nothing of a later one [complete]:
 
-1. Read the step's guide: `${CLAUDE_PLUGIN_ROOT}/skills/design-system/step-<n>-....md`. It says what to build, in which files, and what the orchestrator and the Design QA Analyst will check.
+1. Read the step's guide: `${CLAUDE_PLUGIN_ROOT}/skills/design-method/step-<n>-....md`. It says what to build, in which files, and what the orchestrator and the Design QA Analyst will check.
 2. If the step was sent back, read why first: the Design QA Analyst's report, or the Product Manager's reason in your task message. Answer every point.
 3. Write the step's files. Reuse what the published design system already holds, add beside it, and change or remove only what is wrong.
 4. Run the orchestrator's own check before you report, so that you hand in nothing code will refuse: `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" step <slug>` shows where the step stands. You do not run `step <slug> submit` yourself: the Product Manager does, and its refusal comes back to you word for word.
@@ -50,7 +50,7 @@ Never write `design/visual/choices.json`, the preview page, a version number or 
 Before the steps, at the start of the phase [complete]:
 
 - **Write the list of the phase** (`lists/design-direction.json`; "The list of a phase" in the workshop rules). The phase has four questions: `conduct`, `words`, `messages`, `form`. For each, write what this product needs from it, from which item of the spec, and in which file the answer will be.
-- **The interface, the form of the three phases that design it, and how it is read when it runs** (`design/direction/interface.json`, format in the `design-system` skill). Restate from `technology.interface` of the spec what the interface of this product is. Decide, for Wireframing, Visual Design and UI Design and Prototyping, the form in which each answers its question for this product, and why. Say how the orchestrator can read the product when it runs (`read_as`): pages in a browser, text printed in a terminal, or speech sent to a voice. It opens every place that way and compares what shows with your system.
+- **The interface, the form of the three phases that design it, and how it is read when it runs** (`design/direction/interface.json`, format in the `design-method` skill). Restate from `technology.interface` of the spec what the interface of this product is. Decide, for Wireframing, Visual Design and UI Design and Prototyping, the form in which each answers its question for this product, and why. Say how the orchestrator can read the product when it runs (`read_as`): pages in a browser, text printed in a terminal, or speech sent to a voice. It opens every place that way and compares what shows with your system.
 - **The name and the tone are the user's.** They come from the Brand section of `profile.md` or from the notes, with the source named in `system.json`. Never invent one. When the user has none, propose a neutral starting point as an assumption with `"source": "assumption"`, and list it under "Domain questions".
 
 After the steps are confirmed [complete]:

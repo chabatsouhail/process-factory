@@ -4,7 +4,7 @@ A workshop that takes a software solution from idea to finished project, built o
 
 A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: ten skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.20.0.
+It is a Claude Code plugin: eleven skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.21.0.
 
 ## How it works
 
@@ -285,6 +285,7 @@ and say what you want, in any order. Add more whenever it comes to mind. You nev
 | `/atelier:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
 | `/atelier:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
 | `/atelier:guidebook` | Bring up the guidebook: every workflow as walks you can follow, as far as the work has come. Also records the results you paste, and catches up a product started before it existed. |
+| `/atelier:design-system` | See the design system of your product on one page, behind a link where the session can publish one: colours, type and sizes, every component in every state, how the product behaves and speaks, the published versions, and what is not made yet. |
 | `/atelier:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
 | `/atelier:import` | Bring a product that was built without the workshop under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
@@ -305,7 +306,8 @@ skills/
   guidebook/                   the guidebook at any time, your results, and catching up an older product
   import/                      importing a product that was built without the workshop
   process-spec/                how to write the process spec: method, format, two worked examples (a to-do list for one person, leave requests in a company)
-  design-system/               the shared design system: its six layers, a guide for each of the six steps, the marks, and the file formats
+  design-system/               the design system page at any time, always behind the same link
+  design-method/               for the agents: how the design system is made, its six layers, a guide for each of the six steps, the marks, and the file formats
   workshop-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
 agents/                        the file name is the agent's id; its title is what you see
   spec-writer                  Business Analyst: turns your notes into the spec; never invents a fact
@@ -335,6 +337,7 @@ scripts/
   editions.mjs                 the editions, the product copied as one edition, and exporting it
   review.mjs                   makes the review page of each phase from its files
   guidebook.mjs                the guidebook: its layers and their checks, the user's marks, the page
+  system-page.mjs              the page of the design system, made from its files
   walk-browser.mjs             follows the walks in a headless browser and takes the pictures
   browser.mjs                  the headless browser both browser programs speak to
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
@@ -358,7 +361,8 @@ workshop/
   profile.md                   your standing technology defaults and your brand facts
   workspace.json               the branch every session saves to (owned by the orchestrator)
   user-words/                  everything you wrote, word for word, one file per day
-  design-system/versions/      the published versions of the shared design system; written only by the orchestrator
+  design-system/versions/      the published versions of the shared design system; written only by the orchestrator.
+                               index.html beside them is their page, once you ask for it
   <solution>/
     notes/                     your words about the solution, verbatim, and the results of tests with real users
     spec.json, spec.md         the process spec and its readable version
@@ -376,6 +380,8 @@ workshop/
                                for the build also by sprint, with the orchestrator's own run of the tests
     review/                    the review page of each phase, and index.html listing them (written by the orchestrator)
     guidebook/                 the guidebook page, what was found when each walk was followed, and the pictures (written by the orchestrator)
+    design-system/             the page of this solution's design system and the link it was published at
+                               (written by the orchestrator)
     versions/                  earlier confirmed versions of the spec
     locks/                     a copy of every confirmed phase, and of every file no open work may touch, to compare
                                with and restore from (owned by the orchestrator)
@@ -395,6 +401,7 @@ The code itself is written in your project, outside `workshop/`, in the folders 
   - Core, setting, extension and edition are defined by who gets what. A second worked example, a to-do list, stands beside the leave requests.
   - A spec written before this version is still read; a new one says what its interface is (`technology.interface`).
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
+- **Version 0.21 adds `/atelier:design-system`**, which brings up the design system of your product as a page, in whatever phase it is in. The first time it is published its link is kept, and every later call updates the page behind the same link. The guide the agents read, which had that name, is now called `design-method`. The preview made in phase 5 now shows every component in each of its states, which it used to leave out. Nothing you confirmed runs again.
 - **Version 0.20 adds the guidebook.** What you will notice:
   - **Every review page opens with it**, and `/atelier:guidebook` writes it at any time (`workshop/<slug>/guidebook/index.html`).
   - **A new product** gets walks in phase 1 and every statement of that phase marked as yours or proposed; the tasks become data (`design/tasks.json`, from which `tasks.md` is written); phases 4, 6 and 8 each add a file the orchestrator checks. No agent was added and no agent runs more often. The prototype and each sprint take a little longer, because every walk is followed in a browser.

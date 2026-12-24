@@ -98,7 +98,7 @@ The user is the Product Owner: they give the domain knowledge, answer every doma
 
 Each stage runs the same cycle: **work, submit, audit, user confirmation**. A failed audit sends the work back to the maker. The auditors who failed it audit the reworked version, and so do the Domain Expert, the QA Engineer and the Senior Software Engineer every time. An auditor who passed is carried and not dispatched again in that rework. This repeats until the work passes. When an audit finds that an earlier stage must change, or the user asks for a change, that stage is reopened and runs its full cycle again. What happens to the stages after it is decided by the orchestrator alone: see "A change reruns what it touches" below. A solution that takes a design system version whose look alone changed keeps its design direction, tasks, wireframes and visual design system stage, and runs again from the prototype.
 
-**The design system is built in six steps** inside that cycle: two in the design direction, four in the visual design system. The Head of Design builds one step, the orchestrator's code checks it, the Design QA Analyst checks it, and the Product Manager confirms it with a reason or sends it back, before the next step starts. The `design-system` skill gives the steps.
+**The design system is built in six steps** inside that cycle: two in the design direction, four in the visual design system. The Head of Design builds one step, the orchestrator's code checks it, the Design QA Analyst checks it, and the Product Manager confirms it with a reason or sends it back, before the next step starts. The `design-method` skill gives the steps.
 
 **The build runs in sprints** inside that cycle, one per slice of the confirmed build plan. The Software Engineer builds a slice, the QA Engineer checks it and then the Senior Software Engineer, who also reads the QA Engineer's tests, and a fail is fixed before the next slice starts. The user gets a short note after each sprint and confirms nothing until the end. After the last sprint all five auditors of the build check the whole product once, and then the user confirms. The detail is in the build section of `stages.md`.
 
@@ -116,7 +116,7 @@ What the orchestrator does itself [complete]:
 | When | What it does, with no agent |
 | --- | --- |
 | Every hand-in of phases 3, 4, 6 and 7 | Refuses while an id of the spec that the phase must cover is missing, unless the list of the phase names it under `gaps` with the reason. The user sees each gap when they confirm. |
-| Every step of the design system | Checks the step's files against the model (the `design-system` skill lists the checks), computes what each mark becomes, writes the preview, numbers the version and writes its changelog. |
+| Every step of the design system | Checks the step's files against the model (the `design-method` skill lists the checks), computes what each mark becomes, writes the preview, numbers the version and writes its changelog. |
 | The hand-in of the wireframes | Checks the marks: every meaning exists, one main action per place and state, every thing has a mark. |
 | The hand-in of the prototype, of every sprint and of the whole product | Writes the generated files. Reads the interface code for any look value that is not a token and any component built twice. Opens every place in every state, as a person would meet it, and compares what shows with the design system and the wording, value by value. |
 | Before the QA Engineer's pass of a sprint is recorded, and when the build is handed in | Runs the tests itself in a clean copy and reads the result of every single test. An id is proven only by a passing test of the QA Engineer that is named with it. |
@@ -225,6 +225,8 @@ workshop/
                              it followed each walk, and its pictures. The layers of the guidebook
                              are guide.json in design/wireframes/ and design/prototype/, and the
                              QA Engineer's route among its tests.
+    design-system/           written by the orchestrator when the user asks to see the design
+                             system: the page and its link. No agent works from it.
     architecture/build-plan.json
     architecture/            usual: architecture.md, data-model.md
     rollout/                 usual: rollout-plan.md, hypercare.md, full-deployment.md, and guides/
@@ -343,7 +345,7 @@ After an import the product's nine stages stand confirmed "as found". What a cha
 
 ## Design direction, visual design system and the shared design system
 
-The Head of Design sets the rules in two stages, on top of a design system shared by every solution in the workspace (the `design-system` skill). The **design direction**, right after the spec, sets the principles, the interaction and content rules, and what a thing can mean in this product: tasks and wireframes depend on them. The **visual design system** stage, after the wireframes, makes the look: foundations, tokens, components, and the rules that choose a component and a variant for each meaning. Every later stage follows both: tasks and screens use the patterns and words, the wireframes word every message of the catalog and mark what each thing means, the prototype and the code build each mark as the component the rules give and take every value from generated files, the code reads every message from a generated file, and the guides for the people who use the product name everything exactly as the build shows it.
+The Head of Design sets the rules in two stages, on top of a design system shared by every solution in the workspace (the `design-method` skill). The **design direction**, right after the spec, sets the principles, the interaction and content rules, and what a thing can mean in this product: tasks and wireframes depend on them. The **visual design system** stage, after the wireframes, makes the look: foundations, tokens, components, and the rules that choose a component and a variant for each meaning. Every later stage follows both: tasks and screens use the patterns and words, the wireframes word every message of the catalog and mark what each thing means, the prototype and the code build each mark as the component the rules give and take every value from generated files, the code reads every message from a generated file, and the guides for the people who use the product name everything exactly as the build shows it.
 
 **The system you read is your solution's own copy**: the rules in `design/direction/system/`, the look in `design/visual/system/`. It is the version this solution is designed against, whatever has been published since. Never read `workshop/design-system/versions/` for your work.
 

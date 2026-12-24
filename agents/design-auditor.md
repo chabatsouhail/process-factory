@@ -30,7 +30,7 @@ The checks below are written for a product with screens, the form most products 
 
 **A step of the design system** (when your task message names one)
 
-You check one step, after the orchestrator's code passed it and before the Product Manager decides on it. Read the step's guide, `${CLAUDE_PLUGIN_ROOT}/skills/design-system/step-<n>-....md`: its section "What the Design QA Analyst checks" is your checklist, and its section "What the orchestrator checks" is what you do not repeat. Read the step's files, the confirmed steps it builds on, and the spec. There is no brief for a step.
+You check one step, after the orchestrator's code passed it and before the Product Manager decides on it. Read the step's guide, `${CLAUDE_PLUGIN_ROOT}/skills/design-method/step-<n>-....md`: its section "What the Design QA Analyst checks" is your checklist, and its section "What the orchestrator checks" is what you do not repeat. Read the step's files, the confirmed steps it builds on, and the spec. There is no brief for a step.
 
 For every check, give the evidence: the item of the spec, the principle or the person's need that the thing follows from. A token, a pattern, a meaning or a component for which you can name none is a finding. So is one that could not be told apart from another by an agent that sees only the files.
 
@@ -38,7 +38,7 @@ Save your report as `reports/<stage>/steps/step-<n>-r<round>.md`. Its first head
 
 **design-direction**
 
-Both steps of the phase are confirmed by now. You check the phase as a whole. Read `design/direction/` and the rules in `design/direction/system/`, every file, with the `design-system` skill and its `reference/formats.md`.
+Both steps of the phase are confirmed by now. You check the phase as a whole. Read `design/direction/` and the rules in `design/direction/system/`, every file, with the `design-method` skill and its `reference/formats.md`.
 
 At this stage [complete]:
 

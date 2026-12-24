@@ -26,6 +26,7 @@ import { COSTS_FILE, note as noteCost, readCosts, sumCosts } from './costs.mjs';
 import { compareWithSaved, takeSaved, signedHere } from './origin.mjs';
 import { startList, saveAsLeft, touchedSince } from './unsaved.mjs';
 import { renderReview, renderReviewIndex, renderAway, STYLE as REVIEW_STYLE } from './review.mjs';
+import { renderSystemPage } from './system-page.mjs';
 import * as G from './guidebook.mjs';
 import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
@@ -3322,6 +3323,74 @@ function systemReport(rootDir) {
     return { result, lines };
 }
 
+// ---------- the page of the design system ----------
+// The user can ask to see the design system at any time. A solution's page
+// shows its own copy, a draft included; the shared page shows the latest
+// published version. The link the page was published at is kept beside it.
+const SYSTEM_PAGE = 'index.html';
+const SYSTEM_LINK = 'link.json';
+function systemOwner(slug, opt) {
+  const all = context(opt, null);
+  const slugs = solutions(all.rootDir);
+  if (slug || slugs.length === 1) { const ctx = context(opt, slug || slugs[0]); return { ctx, dir: path.join(ctx.solutionDir, DESIGN_SYSTEM_DIRNAME) }; }
+  if (!slugs.length) refuse('There is no solution in this workspace yet, so there is no design system to show.');
+  if (!latestVersion(all.rootDir)) refuse(`No version of the design system is published yet, so the solutions share none. Name the one whose own draft to show: system show <slug>. Solutions: ${slugs.join(', ')}.`);
+  return { ctx: all, dir: designSystemDir(all.rootDir) };
+}
+const systemLink = (dir) => { try { const { url } = readJson(path.join(dir, SYSTEM_LINK)); return typeof url === 'string' ? url : null; } catch { return null; } };
+function partStanding(ctx, part, latest) {
+  const what = part === 'rules' ? 'How it behaves and speaks' : 'The look';
+  const id = SYSTEM_PARTS[part].stage;
+  const st = ctx.state.stages[id];
+  const phase = importing(ctx.state) ? '' : `phase ${stageIndex(id) + 1}`;
+  if (importing(ctx.state) || (st && st.confirmed && st.confirmed.as_found && st.status === 'confirmed')) return `${what}: as found when the product was imported.`;
+  if (!st || st.status === 'pending') return `${what}: not started (${phase}).`;
+  if (st.status === 'confirmed') {
+    const lock = readPartLock(ctx.solutionDir, part);
+    const cmp = lock && latest && lock.version < latest ? comparePart(part, partDir(ctx.solutionDir, part), versionDir(ctx.rootDir, latest, part)).kind : 'same';
+    const mine = st.confirmed && st.confirmed.takeover && !st.confirmed.takeover.endorsed;
+    return `${what}: ${mine ? 'confirmed for you while you were away, yours to keep or reopen' : 'confirmed'} (${phase})${lock ? `, version ${lock.version}` : ''}.${cmp === 'same' ? '' : ` Version ${latest} is newer and ${cmp === 'additive' ? 'only adds to it' : 'changes it'}.`}`;
+  }
+  if (st.status === 'stale') return `${what}: made, and must be gone through again because something before it changed (${phase}).`;
+  if (st.status === 'ready') return `${what}: checked, and waits for your confirmation (${phase}).`;
+  return `${what}: ${st.status === 'submitted' ? 'being checked' : 'being worked on'}, nothing here is final yet (${phase}).`;
+}
+function showSystem(slug, opt) {
+  const { ctx, dir } = systemOwner(slug, opt);
+  const latest = latestVersion(ctx.rootDir);
+  const versions = readSystemIndex(ctx.rootDir).versions;
+  const phases = Object.fromEntries(PART_NAMES.map((part) => [part, `phase ${stageIndex(SYSTEM_PARTS[part].stage) + 1}, ${stageDef(SYSTEM_PARTS[part].stage).title}`]));
+  const name = ctx.state ? ctx.state.name || ctx.slug : 'All solutions';
+  const standing = ctx.state ? PART_NAMES.map((part) => partStanding(ctx, part, latest))
+    : [`Version ${latest}, the latest published one. It is shared by every solution: ${solutions(ctx.rootDir).join(', ')}.`, 'A solution keeps the version it was designed against, and may have a draft of its own.'];
+  const page = renderSystemPage({
+    name, standing, versions, phases, solutionDir: ctx.solutionDir || null,
+    rulesDir: ctx.state ? partDir(ctx.solutionDir, 'rules') : versionDir(ctx.rootDir, latest, 'rules'),
+    lookDir: ctx.state ? partDir(ctx.solutionDir, 'look') : versionDir(ctx.rootDir, latest, 'look'),
+    visualApplies: ctx.state ? interfaceAnswers(ctx.solutionDir).phases[VISUAL_STAGE] : undefined,
+  });
+  const file = path.join(dir, SYSTEM_PAGE);
+  fs.mkdirSync(dir, { recursive: true });
+  writeFileAtomic(file, page);
+  const rel = path.relative(path.dirname(ctx.rootDir), file).split(path.sep).join('/');
+  const link = systemLink(dir);
+  if (opt.json) console.log(JSON.stringify({ page: rel, link, title: `${name}: design system`, standing }, null, 2));
+  else {
+    console.log(`Wrote ${rel}: the design system of ${ctx.state ? name : 'all solutions'}, one file that opens anywhere.`);
+    standing.forEach((l) => console.log(`  ${l}`));
+    console.log(link ? `It was published before at ${link}. Update the page behind that same link.` : `It has no link yet. If this session can publish a page, publish this file as it is, then keep its link: system link ${ctx.slug ? `${ctx.slug} ` : ''}<url>`);
+  }
+  checkpoint(ctx, 'design system page written');
+}
+function linkSystem(slug, url, opt) {
+  if (!/^https:\/\/[^\s<>"']+$/.test(String(url || ''))) refuse('Usage: system link [slug] <url>, with the https address the page was published at.');
+  const { ctx, dir } = systemOwner(slug, opt);
+  if (!exists(path.join(dir, SYSTEM_PAGE))) refuse(`The page is not written yet. First: system show${ctx.slug ? ` ${ctx.slug}` : ''}`);
+  writeJson(path.join(dir, SYSTEM_LINK), { url, at: now() });
+  console.log(`Kept: the design system of ${ctx.state ? ctx.state.name || ctx.slug : 'all solutions'} is at ${url}`);
+  checkpoint(ctx, 'design system link kept');
+}
+
 function editionRows(ctx) {
   let spec;
   try { spec = loadSpec(ctx.solutionDir); } catch { return []; }
@@ -4338,7 +4407,10 @@ const commands = {
     }
   },
 
-  system({ opt }) {
+  system({ pos, opt }) {
+    if (pos[0] === 'show') return showSystem(pos[1], opt);
+    if (pos[0] === 'link') return linkSystem(pos.length > 2 ? pos[1] : null, pos[pos.length - 1], opt);
+    if (pos.length) refuse('Usage: system [--json] | system show [slug] | system link [slug] <url>');
     const ctx = context(opt, null);
     const { result, lines } = systemReport(ctx.rootDir);
     if (opt.json) { console.log(JSON.stringify(result, null, 2)); return; }
@@ -5460,13 +5532,13 @@ function designStep(ctx, stage, steps, base) {
   const label = stepLabel(row);
   if (row.status === 'submitted') {
     const report = stepReport(stage.id, row);
-    return { ...base, action: 'step-check', step: of, dispatch: dispatchOf('design-auditor'), report, instruction: `${label} is handed in and passed the orchestrator's own checks. Dispatch a fresh ${who('design-auditor')} for this step only. It reads ${row.files.join(', ')} against the step's guide (skills/design-system/${row.guide}) and writes ${report}, whose first heading reads "# Step ${row.n} audit by design-auditor, round ${row.round}". Record it with: step ${ctx.slug} check --agent design-auditor --report ${report}` };
+    return { ...base, action: 'step-check', step: of, dispatch: dispatchOf('design-auditor'), report, instruction: `${label} is handed in and passed the orchestrator's own checks. Dispatch a fresh ${who('design-auditor')} for this step only. It reads ${row.files.join(', ')} against the step's guide (skills/design-method/${row.guide}) and writes ${report}, whose first heading reads "# Step ${row.n} audit by design-auditor, round ${row.round}". Record it with: step ${ctx.slug} check --agent design-auditor --report ${report}` };
   }
   if (row.status === 'checked') return { ...base, action: 'step-confirm', step: of, report: row.check.report, instruction: `${label} passed the orchestrator's checks and the ${roleTitle('design-auditor')}'s (${row.check.report}). Now you, the ${LEAD_ROLE}, decide. Read ${row.files.join(', ')} and the report against the goal in the spec and what the user said. Then: step ${ctx.slug} confirm --why "<why this step serves this product as it stands, in full sentences>", or: step ${ctx.slug} back --why "<what must change, and why>". The user is shown your reasons when they confirm the phase. Do not ask them now.` };
   const dispatch = dispatchOf('design-lead', row.backs);
   const failure = row.last_failure && ['back', 'open'].includes(row.status) ? ` It was sent back by the ${row.last_failure.by === LEAD_ROLE ? LEAD_ROLE : roleTitle(row.last_failure.by)}: ${row.last_failure.report ? `give it the report, ${row.last_failure.report}, and have it answer every finding` : `"${row.last_failure.why}"`}.` : '';
   const changed = row.status === 'changed' ? ' Its files, or the step it builds on, changed after it was confirmed, so it is checked again.' : '';
-  return { ...base, action: 'step-build', step: of, dispatch, instruction: `${label}. Dispatch the ${who('design-lead')} for this step only: it follows skills/design-system/${row.guide} and writes ${row.files.join(', ')}, and nothing of a later step.${changed}${failure}${dispatchLine(dispatch)}\nWhen it reports done, run: step ${ctx.slug} submit (the orchestrator checks the step itself first)` };
+  return { ...base, action: 'step-build', step: of, dispatch, instruction: `${label}. Dispatch the ${who('design-lead')} for this step only: it follows skills/design-method/${row.guide} and writes ${row.files.join(', ')}, and nothing of a later step.${changed}${failure}${dispatchLine(dispatch)}\nWhen it reports done, run: step ${ctx.slug} submit (the orchestrator checks the step itself first)` };
 }
 
 // Who makes a stage, as one phrase for the dispatch line.
@@ -5644,6 +5716,8 @@ const HELP = `atelier orchestrator
   trace <slug> [--json]              where each spec id shows up in design, code and tests
   status [slug] [--json]             where each solution stands
   system [--json]                    the design system: published versions, and which version each solution is on
+  system show [slug] [--json]        write the page of the design system: of a solution, or the published one all solutions share
+  system link [slug] <url>           keep the link that page was published at, so that the next time updates the same one
   take-version <slug> --by NAME --words "their reply"
                                      the user takes the latest design system version for a solution
   keep-pin <slug> --by NAME --words "their reply"
