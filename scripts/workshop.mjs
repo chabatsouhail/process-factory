@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, IMPORT_STEPS, pipelineOf, idsOf, importing, stageDef, makersOf, phaseWord, stageIndex, sha256, readJson, writeJson, exists,
+  ROOT_DIRNAME, ROOT_MARKER, markerOf, STAGES, STAGE_IDS, IMPORT_STEPS, pipelineOf, idsOf, importing, stageDef, makersOf, phaseWord, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, rootsFor, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
   chainOf, stageValidity, firstOpenStage, readTurn, readMessages, findQuoted, readAuditReport, isInside, SKIP_DIRS,
   DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, VISUAL_STAGE, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_PARTS, PART_NAMES, partOfStage,
@@ -24,7 +24,7 @@ import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
 import os from 'node:os';
 import {
-  EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, editionFile, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, productFiles, secretLines, targetProblem, deliver, RUN_MARKER, EXPORT_MARKER,
+  EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, editionFile, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, productFiles, secretLines, targetProblem, deliver, RUN_MARKER, RUN_MARKERS, EXPORT_MARKER, EXPORT_MARKERS,
 } from './editions.mjs';
 
 const MAX_ROUNDS_BEFORE_ESCALATION = 3;
@@ -61,14 +61,14 @@ const now = () => new Date().toISOString();
 function workspaceRoot(opt) {
   if (opt.root) return path.resolve(opt.root);
   const found = rootsFor(process.cwd());
-  if (found.length > 1) refuse(`Several factory workspaces lie below ${process.cwd()}: ${found.join(', ')}. Run the command from inside the project you mean.`);
+  if (found.length > 1) refuse(`Several workshop workspaces lie below ${process.cwd()}: ${found.join(', ')}. Run the command from inside the project you mean.`);
   return found[0] || null;
 }
 
 function context(opt, slug, { mustExist = true } = {}) {
   const rootDir = workspaceRoot(opt);
-  if (!rootDir || !exists(path.join(rootDir, ROOT_MARKER))) {
-    if (mustExist) refuse(`No factory workspace found from ${process.cwd()}. Run "init <slug> --name <name>" in the project folder first.`);
+  if (!rootDir || !markerOf(rootDir)) {
+    if (mustExist) refuse(`No workshop workspace found from ${process.cwd()}. Run "init <slug> --name <name>" in the project folder first.`);
     return { rootDir: rootDir || path.join(process.cwd(), ROOT_DIRNAME) };
   }
   migrateWorkspace(rootDir);
@@ -246,14 +246,14 @@ function projectFolder(cwd) {
 // the user's words, and from the build on the code and the tests (never a
 // local settings file, a log or a database), pushed to the product's branch.
 // A save of work the user has not confirmed says so in its title. A save
-// never stops the factory: when it cannot be made, the reason is one line.
+// never stops the workshop: when it cannot be made, the reason is one line.
 function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
   if (switchedOff('ATELIER_COMMIT')) return null;
   const repo = openRepo(ctx.rootDir);
   if (!repo) return quiet ? null : 'Not committed: this project is not a git repository. After "git init", the work is saved by itself: every step, and every confirmed phase.';
   productBranch(ctx.rootDir, repo); // kept in the workspace file, so that it is part of this save
   const { git, rel, project } = repo;
-  const whole = [ctx.solutionDir, path.join(ctx.rootDir, DESIGN_SYSTEM_DIRNAME), path.join(ctx.rootDir, WORDS_DIRNAME), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, ROOT_MARKER), path.join(ctx.rootDir, WORKSPACE_FILE)].filter((p) => p && exists(p)).map(rel);
+  const whole = [ctx.solutionDir, path.join(ctx.rootDir, DESIGN_SYSTEM_DIRNAME), path.join(ctx.rootDir, WORDS_DIRNAME), path.join(ctx.rootDir, 'profile.md'), path.join(ctx.rootDir, '.gitignore'), path.join(ctx.rootDir, markerOf(ctx.rootDir) || ROOT_MARKER), path.join(ctx.rootDir, WORKSPACE_FILE)].filter((p) => p && exists(p)).map(rel);
   const fail = (r) => `Not committed: git refused (${String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split('\n')[0].slice(0, 200)}).${quiet ? '' : ' The confirmation stands.'} Commit the project yourself.`;
   let r = git(['add', '-A', '--', ...whole]);
   if (r.status !== 0) return fail(r);
@@ -303,7 +303,7 @@ function runPendingSave() {
   const { ctx, what } = pendingSave;
   pendingSave = null;
   try {
-    const name = (ctx.state && ctx.state.name) || ctx.slug || 'factory';
+    const name = (ctx.state && ctx.state.name) || ctx.slug || 'workshop';
     const built = Boolean(ctx.state && ctx.state.stages && ctx.state.stages.build && ctx.state.stages.build.status !== 'pending');
     const line = saveWork(ctx, `${name}: ${what} (not confirmed)`, `Saved by Atelier so that no work is lost${ctx.slug ? ` (solution "${ctx.slug}")` : ''}. The user has not confirmed this work yet.`, { quiet: true, withBuild: built });
     // With --json the answer on standard output stays one JSON document.
@@ -398,7 +398,7 @@ function notesProblems(ctx) {
   }
   return problems;
 }
-const NOTES_HELP = `In notes/, a quotation (lines that start with ">") is the user's own words, copied from their message without a change; ${ROOT_DIRNAME}/${WORDS_DIRNAME}/ holds every message word for word, with its number. What is not their own words (what a file they handed over says, a summary of a call) is written as plain text that names where it comes from.`;
+const notesHelp = (rootDir) => `In notes/, a quotation (lines that start with ">") is the user's own words, copied from their message without a change; ${path.basename(rootDir)}/${WORDS_DIRNAME}/ holds every message word for word, with its number. What is not their own words (what a file they handed over says, a summary of a call) is written as plain text that names where it comes from.`;
 
 // ---------- domain questions ----------
 // Makers and auditors raise questions only the user can answer, in their
@@ -1429,16 +1429,16 @@ function reseal(rootDir, solutionDir, state, stageId, lastIdx) {
 // A workspace where they did run cannot go without it: a counter or a record
 // that disappeared is refused, and comes back with the user's next message.
 // Where no hook runs at all, nothing the user wrote is on record, and
-// nothing is recorded in their name: the factory does not take anyone's word
+// nothing is recorded in their name: the workshop does not take anyone's word
 // for what they said. Only the user can switch that check off for a project
 // ("unchecked on"), and every confirmation recorded without it says so.
 const unchecked = (ctx) => Boolean(readWorkspace(ctx.rootDir).unchecked);
 function requireHooks(ctx) {
   const turn = readTurn(ctx.rootDir);
   if (turn !== null) { if (ctx.state) ctx.state.hooks_seen = true; return turn; }
-  if ((ctx.state && ctx.state.hooks_seen) || readMessages(ctx.rootDir) !== null) refuse(`The count of the user's messages (${ROOT_DIRNAME}/.turn) is missing, though the hooks ran in this workspace before. Nothing can be recorded in the user's name without it. Tell the user and end your turn: their next message brings it back.`);
+  if ((ctx.state && ctx.state.hooks_seen) || readMessages(ctx.rootDir) !== null) refuse(`The count of the user's messages (${path.basename(ctx.rootDir)}/.turn) is missing, though the hooks ran in this workspace before. Nothing can be recorded in the user's name without it. Tell the user and end your turn: their next message brings it back.`);
   if (unchecked(ctx)) return null;
-  refuse(`Nothing can be recorded in the user's name here: no message of theirs is on record, because the plugin's hooks have not run in this workspace. Their words cannot be checked, so the factory does not record them. Tell the user where things stand and end your turn: when the hooks run, their next message is on record and this command goes through. If it is refused again after they have written, the hooks do not run in this place (the plugin is not installed or enabled for this session). Tell them that plainly. Only if they then decide, in their own words, to go on without the check: unchecked on. Every confirmation recorded that way is marked "not checked".`);
+  refuse(`Nothing can be recorded in the user's name here: no message of theirs is on record, because the plugin's hooks have not run in this workspace. Their words cannot be checked, so the workshop does not record them. Tell the user where things stand and end your turn: when the hooks run, their next message is on record and this command goes through. If it is refused again after they have written, the hooks do not run in this place (the plugin is not installed or enabled for this session). Tell them that plainly. Only if they then decide, in their own words, to go on without the check: unchecked on. Every confirmation recorded that way is marked "not checked".`);
 }
 
 function requireUserWords(ctx, words, afterTurn, verb, afterAt) {
@@ -1470,7 +1470,7 @@ function asFoundIds(solutionDir) {
   return [...new Set((Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && x.as_found).flatMap((x) => (Array.isArray(x.covers) ? x.covers : [])))];
 }
 
-// Which of the factory's standards a build plan must name. A product built
+// Which of the workshop's standards a build plan must name. A product built
 // here names them all. A product that was imported is brought to them where a
 // change touches it: a standard counts once the plan names it, or once the
 // design it is generated from exists.
@@ -1513,8 +1513,8 @@ function buildPlanProblems(ctx) {
     for (const p of list) {
       const abs = path.resolve(projectDir, String(p));
       if (typeof p !== 'string' || !p.trim() || abs === projectDir || !isInside(projectDir, abs)) problems.push(`"${key}" entry "${p}" must be a folder inside the project, not the project root.`);
-      else if (isInside(rootDir, abs)) problems.push(`"${key}" entry "${p}" is inside the factory workspace. Code lives in the project, outside ${ROOT_DIRNAME}/.`);
-      else if (path.relative(projectDir, abs).split(path.sep).some((seg) => SKIP_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" uses a folder name reserved for generated files (${[...SKIP_DIRS].join(', ')}), which the factory does not read. Choose another folder.`);
+      else if (isInside(rootDir, abs)) problems.push(`"${key}" entry "${p}" is inside the workshop workspace. Code lives in the project, outside ${path.basename(rootDir)}/.`);
+      else if (path.relative(projectDir, abs).split(path.sep).some((seg) => SKIP_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" uses a folder name reserved for generated files (${[...SKIP_DIRS].join(', ')}), which the workshop does not read. Choose another folder.`);
     }
   };
   checkPaths('code_paths', true);
@@ -1529,7 +1529,7 @@ function buildPlanProblems(ctx) {
     const abs = path.resolve(projectDir, String(p));
     const rel = path.relative(projectDir, abs).split(path.sep);
     if (typeof p !== 'string' || !p.trim() || abs === projectDir || !isInside(projectDir, abs)) problems.push(`"project_files" entry "${p}" must be a file inside the project.`);
-    else if (isInside(rootDir, abs)) problems.push(`"project_files" entry "${p}" is inside the factory workspace. The factory's own folder is never part of a product.`);
+    else if (isInside(rootDir, abs)) problems.push(`"project_files" entry "${p}" is inside the workshop workspace. The workshop's own folder is never part of a product.`);
     else if (rel.includes('.git') || rel.includes('node_modules')) problems.push(`"project_files" entry "${p}" lies in a folder that is never part of a product.`);
     else if (pathDirs.some((dir) => isInside(dir, abs))) problems.push(`"project_files" entry "${p}" already lies inside the code or test folders. List only files outside them.`);
     else if (exists(abs) && fs.statSync(abs).isDirectory()) problems.push(`"project_files" entry "${p}" is a folder. A folder of code or tests goes under code_paths or test_paths; "project_files" names single files, so that nothing rides along unseen.`);
@@ -1795,11 +1795,10 @@ function migrateWorkspace(rootDir) {
 function createSolution(opt, slug, pipeline) {
   const existing = workspaceRoot(opt);
   const rootDir = existing || path.join(projectFolder(process.cwd()), ROOT_DIRNAME);
-  const newWorkspace = !exists(path.join(rootDir, ROOT_MARKER));
+  const newWorkspace = !markerOf(rootDir);
   if (exists(path.join(rootDir, slug, 'state.json'))) refuse(`Solution "${slug}" already exists. Use "next ${slug}" to continue it.`);
   fs.mkdirSync(rootDir, { recursive: true });
-  const marker = path.join(rootDir, ROOT_MARKER);
-  if (!exists(marker)) fs.writeFileSync(marker, 'atelier workspace. Do not delete.\n');
+  if (newWorkspace) fs.writeFileSync(path.join(rootDir, ROOT_MARKER), 'atelier workspace. Do not delete.\n');
   const profile = path.join(rootDir, 'profile.md');
   if (!exists(profile)) fs.writeFileSync(profile, PROFILE_TEMPLATE);
   const sysDir = designSystemDir(rootDir);
@@ -1813,7 +1812,7 @@ function createSolution(opt, slug, pipeline) {
   const ignore = path.join(rootDir, '.gitignore');
   if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\nstate.json.bak\n');
   const ids = (pipeline === 'import' ? IMPORT_STEPS : STAGES).map((x) => x.id);
-  const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(ids.map((id) => [id, emptyStage()])), history: [], accepted_words: [], accepted_notes: [], questions: [] };
+  const state = { workshop_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(ids.map((id) => [id, emptyStage()])), history: [], accepted_words: [], accepted_notes: [], questions: [] };
   if (pipeline) state.pipeline = pipeline;
   if (pipeline === 'import') state.made_workspace = newWorkspace;
   log(state, pipeline === 'import' ? 'import-started' : 'created', ids[0], name);
@@ -1822,7 +1821,7 @@ function createSolution(opt, slug, pipeline) {
   const branch = repo ? productBranch(rootDir, repo) : null;
   const lines = [];
   if (branch) lines.push(`Saved to git branch "${branch}" after every step, confirmed or not, whatever branch a session has checked out: every session works from that one branch. To name another: branch <name>`);
-  lines.push(`Tell the user once, now: everything they write in this project is kept word for word in ${ROOT_DIRNAME}/${WORDS_DIRNAME}/ and saved to the repository with the work, so that nothing they said is lost and every confirmation can be checked against it. Anyone who can read the repository can read it. They can have a message taken out at any time ("strike message <number>").`);
+  lines.push(`Tell the user once, now: everything they write in this project is kept word for word in ${path.basename(rootDir)}/${WORDS_DIRNAME}/ and saved to the repository with the work, so that nothing they said is lost and every confirmation can be checked against it. Anyone who can read the repository can read it. They can have a message taken out at any time ("strike message <number>").`);
   lines.push(`Profile: ${path.relative(process.cwd(), profile)} (technology and brand facts every solution inherits)`);
   lines.push(`Design system: ${path.relative(process.cwd(), sysDir)} (published versions, shared by every solution; ${latestVersion(rootDir) ? `latest is version ${latestVersion(rootDir)}` : 'none published yet'})`);
   return { ctx: { rootDir, solutionDir, state, slug }, lines, repo };
@@ -1941,7 +1940,7 @@ function importGates(ctx, stage, notes) {
 }
 
 // The last step of an import was confirmed: the product now stands like one
-// the factory built, with its nine phases confirmed as found.
+// the workshop built, with its nine phases confirmed as found.
 function completeImport(ctx, by, words) {
   const { rootDir, solutionDir, state } = ctx;
   let baseline = {};
@@ -2124,7 +2123,7 @@ function systemReport(rootDir) {
       }));
       return { slug, ...parts };
     });
-    const result = { folder: `${ROOT_DIRNAME}/${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}`, latest, versions, pins };
+    const result = { folder: `${path.basename(rootDir)}/${DESIGN_SYSTEM_DIRNAME}/${VERSIONS_DIRNAME}`, latest, versions, pins };
     const lines = [];
     lines.push(latest ? `Design system: latest published version is ${latest}, in ${result.folder}/v${latest}/ (rules/ and look/).` : 'Design system: nothing published yet. The first design direction builds version 1.');
     for (const v of versions) lines.push(`  version ${v.version}${v.kind ? ` (${v.kind})` : ''}${v.solution ? `, from ${v.solution}` : ''}${v.summary ? `: ${v.summary}` : ''}`);
@@ -2205,8 +2204,8 @@ function makeRunCopy(ctx, setup, named, replace = false, unconfirmed = null) {
   const projectDir = path.dirname(ctx.rootDir);
   let dest = path.join(ctx.solutionDir, RUN_DIRNAME, 'product');
   if (named) {
-    if (isInside(projectDir, named) || isInside(named, projectDir)) return { problem: `"${named}" is inside the product's own repository, or holds it. Name a folder outside it, or leave the folder out: the copy then goes to ${ROOT_DIRNAME}/${ctx.slug}/${RUN_DIRNAME}/product/.` };
-    if (!exists(named) && !exists(path.dirname(named))) return { unreachable: true, problem: `The folder ${named} cannot be reached from here: neither it nor the folder it would be in exists. Nothing was written. If it is on the user's computer and this session cannot reach that computer, say so, and give them the steps by hand: get the project there (git clone or pull), then in it: ${path.basename(process.argv[1] || 'factory.mjs')} run ${ctx.slug} --copy --to <that folder>.` };
+    if (isInside(projectDir, named) || isInside(named, projectDir)) return { problem: `"${named}" is inside the product's own repository, or holds it. Name a folder outside it, or leave the folder out: the copy then goes to ${path.basename(ctx.rootDir)}/${ctx.slug}/${RUN_DIRNAME}/product/.` };
+    if (!exists(named) && !exists(path.dirname(named))) return { unreachable: true, problem: `The folder ${named} cannot be reached from here: neither it nor the folder it would be in exists. Nothing was written. If it is on the user's computer and this session cannot reach that computer, say so, and give them the steps by hand: get the project there (git clone or pull), then in it: ${path.basename(process.argv[1] || 'workshop.mjs')} run ${ctx.slug} --copy --to <that folder>.` };
     dest = named;
   } else {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -2214,15 +2213,15 @@ function makeRunCopy(ctx, setup, named, replace = false, unconfirmed = null) {
   }
   const present = exists(dest) ? allFiles(dest) : [];
   if (present.length) {
-    if (exists(path.join(dest, EXPORT_MARKER))) return { problem: `The folder ${dest} holds an export, which is a delivery. A copy for trying never goes there. Nothing was written: name another folder.` };
+    if (EXPORT_MARKERS.some((m) => exists(path.join(dest, m)))) return { problem: `The folder ${dest} holds an export, which is a delivery. A copy for trying never goes there. Nothing was written: name another folder.` };
     let made = null;
-    try { made = readJson(path.join(dest, RUN_MARKER)); } catch { /* not ours */ }
+    try { made = readJson(path.join(dest, RUN_MARKERS.find((m) => exists(path.join(dest, m))) || RUN_MARKER)); } catch { /* not ours */ }
     if (!made || made.product !== ctx.slug) return { problem: `The folder ${dest} holds ${present.length} file(s) that no earlier run of ${ctx.slug} put there. Nothing was written. Name an empty folder, or one an earlier run made.` };
     const was = made.files || {};
     const now_ = fileDigests(dest);
-    delete now_[RUN_MARKER];
+    for (const m of RUN_MARKERS) delete now_[m];
     const edited = [...Object.keys(now_).filter((rel) => !(rel in was)).map((rel) => `${rel} (added)`), ...Object.keys(now_).filter((rel) => rel in was && was[rel] !== now_[rel]).map((rel) => `${rel} (changed)`)];
-    if (edited.length && !replace) return { edited, problem: `Files in ${dest} were changed by hand since the copy was made: ${short(edited, 20)}. Nothing was written yet. A copy for trying is replaced with the product as the factory holds it, so these hand changes would be lost. Tell the user which files, and when they say it is fine to overwrite them: run ${ctx.slug} --copy --replace` };
+    if (edited.length && !replace) return { edited, problem: `Files in ${dest} were changed by hand since the copy was made: ${short(edited, 20)}. Nothing was written yet. A copy for trying is replaced with the product as the workshop holds it, so these hand changes would be lost. Tell the user which files, and when they say it is fine to overwrite them: run ${ctx.slug} --copy --replace` };
   }
   const copy = copySetup(ctx, setup, dest, null);
   const files = fileDigests(dest);
@@ -2407,7 +2406,7 @@ const commands = {
     if (missing.length) refuse(`Stage "${stage.id}" is not complete. Missing: ${missing.join(', ')}.`);
     const notes = [];
     const misquoted = notesProblems(ctx);
-    if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${NOTES_HELP}`);
+    if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${notesHelp(ctx.rootDir)}`);
     if (importing(ctx.state)) importGates(ctx, stage, notes);
     if (stage.id === 'spec' || stage.id === 'process-found') {
       const result = checkSpec(loadSpec(ctx.solutionDir));
@@ -2509,7 +2508,7 @@ const commands = {
       if (st.ready_turn !== null) ctx.state.hooks_seen = true;
       saveState(ctx.solutionDir, ctx.state);
       const page = writeReview(ctx, stage.id);
-      checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} checked by the factory, waits for the ${USER_ROLE}`);
+      checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} checked by the workshop, waits for the ${USER_ROLE}`);
       console.log(`Stage "${stage.id}" is handed in and passed the orchestrator's own checks. It now waits for the user. Present it to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}`);
       for (const n of notes) console.log(n);
       if (page.error) console.log(page.error);
@@ -2715,7 +2714,7 @@ const commands = {
     if (stage.id === 'build') { const synced = syncRunFolder(ctx); if (synced) console.log(synced); }
     if (settled.length) console.log(`${settled.join('\n')}\nTell the user which phases did not run again and why, in plain words. They can ask for any of them to run all the same: reopen ${ctx.slug} <stage> --reason "..." --full`);
     if (lastStep) {
-      console.log(`${ctx.state.name || ctx.slug} is imported. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the factory built: a change is asked for like any other (/atelier:build), reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the factory's standards (architecture/standards.md).`);
+      console.log(`${ctx.state.name || ctx.slug} is imported. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the workshop built: a change is asked for like any other (/atelier:build), reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the workshop's standards (architecture/standards.md).`);
       return;
     }
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
@@ -2929,13 +2928,13 @@ const commands = {
       : `${ctx.slug} takes design system version ${latest}, which only adds to the version it had. Nothing runs again.`);
   },
 
-  // An existing product, built without the factory, is recorded as found.
+  // An existing product, built without the workshop, is recorded as found.
   import({ pos, opt }) {
     const slug = pos[0];
     if (pos[1] === 'undo') {
       const ctx = context(opt, slug);
       const { state, solutionDir, rootDir } = ctx;
-      if (!importing(state) && !state.imported) refuse(`${slug} was built by the factory, not imported. There is no import to take away.`);
+      if (!importing(state) && !state.imported) refuse(`${slug} was built by the workshop, not imported. There is no import to take away.`);
       if (state.imported && (state.change || (state.changes || []).length || STAGE_IDS.some((id) => !state.stages[id].confirmed || !state.stages[id].confirmed.as_found))) refuse(`${slug} has been changed since it was imported, so its import can no longer be taken away as a whole: the changes build on it.`);
       if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking an import away is the user\'s decision: --by <name> --words "<their reply>".');
       requireHooks(ctx);
@@ -2948,7 +2947,7 @@ const commands = {
       for (const f of added) fs.rmSync(f, { force: true });
       if (net) { try { fs.rmdirSync(path.resolve(projectDir, net)); } catch { /* not empty or not there */ } }
       fs.rmSync(solutionDir, { recursive: true, force: true });
-      console.log(`The import of ${slug} is taken away: its folder ${ROOT_DIRNAME}/${slug}/ and the ${added.length} safety-net file(s) it added${net ? ` in ${net}/` : ''} are removed. Every other file of the product is as it was${baseline.commit ? ` at commit ${String(baseline.commit).slice(0, 12)}, where the import started` : ''}.`);
+      console.log(`The import of ${slug} is taken away: its folder ${path.basename(rootDir)}/${slug}/ and the ${added.length} safety-net file(s) it added${net ? ` in ${net}/` : ''} are removed. Every other file of the product is as it was${baseline.commit ? ` at commit ${String(baseline.commit).slice(0, 12)}, where the import started` : ''}.`);
       const repo = openRepo(rootDir);
       if (repo && !switchedOff('ATELIER_COMMIT')) {
         const paths = [repo.rel(solutionDir), ...(net ? [net] : [])];
@@ -2967,7 +2966,7 @@ const commands = {
     const files = fingerprints(path.dirname(rootDir), rootDir);
     if (!Object.keys(files).length) refuse('This project holds no product to import. A new product starts with: init <slug> --name "Name"');
     // One product per import, and one import at a time in a project.
-    if (exists(path.join(rootDir, ROOT_MARKER))) for (const other of solutions(rootDir)) {
+    if (markerOf(rootDir)) for (const other of solutions(rootDir)) {
       const st = tryState(path.join(rootDir, other));
       if (st && importing(st)) refuse(`"${other}" is being imported in this project already. One product is imported at a time: finish it, or take it away with: import ${other} undo --by <name> --words "<their reply>"`);
     }
@@ -2976,7 +2975,7 @@ const commands = {
     const inGit = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: path.dirname(rootDir), encoding: 'utf8' }).status === 0;
     if (inGit) {
       const git = (args) => spawnSync('git', args, { cwd: path.dirname(rootDir), encoding: 'utf8' });
-      const dirty = String(git(['status', '--porcelain', '--', '.', `:(exclude)${ROOT_DIRNAME}`]).stdout || '').trim();
+      const dirty = String(git(['status', '--porcelain', '--', '.', `:(exclude)${path.basename(rootDir)}`]).stdout || '').trim();
       if (dirty) refuse(`The product has work that is not committed (${dirty.split('\n').slice(0, 5).map((l) => l.trim()).join('; ')}${dirty.split('\n').length > 5 ? '; …' : ''}). Commit it first: the import records the commit it starts from, so that everything it adds can be taken away again.`);
       commit = String(git(['rev-parse', '--verify', '-q', 'HEAD']).stdout || '').trim() || null;
     }
@@ -3094,7 +3093,7 @@ const commands = {
       if (holds && holds.secrets.length) console.log(`  NOT EXPORTABLE: ${holds.secrets.length > 1 ? 'these files look' : 'this file looks'} like a secret, and an export would carry ${holds.secrets.length > 1 ? 'them' : 'it'} out of the project:\n${secretLines(holds.secrets).map((l) => `    ${l}`).join('\n')}\n  ${SECRET_HELP}`);
       if (holds) {
         const list = [...new Set([...holds.files, ...['settings_path', 'messages_path'].map((k) => (typeof plan[k] === 'string' ? plan[k].trim() : '')).filter(Boolean)])].sort();
-        console.log(`  ${COPY_HOLDS} Nothing else in the project leaves it: not the factory's own folder (${ROOT_DIRNAME}/), not another product, not a tool's settings.`);
+        console.log(`  ${COPY_HOLDS} Nothing else in the project leaves it: not the workshop's own folder (${path.basename(ctx.rootDir)}/), not another product, not a tool's settings.`);
         console.log(`  Files: ${list.length}${holds.leftOut.length ? `, without the folders ${holds.leftOut.join(', ')}` : ''}. Every one of them:`);
         for (const rel of list.slice(0, EXPORT_LIST_MAX)) console.log(`    ${rel}`);
         if (list.length > EXPORT_LIST_MAX) { const by = new Map(); for (const rel of list.slice(EXPORT_LIST_MAX)) { const top = rel.split('/').slice(0, 2).join('/'); by.set(top, (by.get(top) || 0) + 1); } console.log(`    and ${list.length - EXPORT_LIST_MAX} more: ${[...by].map(([dir, n]) => `${n} under ${dir}`).join(', ')}`); }
@@ -3102,7 +3101,7 @@ const commands = {
       }
       const last = lastExports(ctx).get(setup.edition);
       console.log(`  Release ${ctx.state.releases || 0} of the product${last ? `; this edition was last exported at release ${last.release} on ${String(last.at).slice(0, 10)} (to the ${last.how} ${last.target})` : '; this edition has not been exported before'}.`);
-      console.log('  What an export never holds: the factory\'s folder (notes, reports, the other editions, their names), local settings files such as .env, logs, databases, the folders of extensions this edition does not include, and the history of this repository.');
+      console.log('  What an export never holds: the workshop\'s folder (notes, reports, the other editions, their names), local settings files such as .env, logs, databases, the folders of extensions this edition does not include, and the history of this repository.');
       if (standing) console.log(`  NOT EXPORTABLE YET: this edition is ${standing}. Show them what it holds (above), and record their decision: edition ${ctx.slug} ${setup.edition} --by <name> --words "<their reply>"`);
       console.log(`  From: ${commit ? `commit ${commit}` : 'the files as they are (no git repository)'}${open ? `. NOT EXPORTABLE YET: ${phaseName(open.id)} is not confirmed, and only a product whose phases are all confirmed is exported` : ', every phase confirmed'}.`);
       ctx.state.export_shown = { digest: setup.digest, turn: readTurn(ctx.rootDir), at: now() };
@@ -3209,8 +3208,8 @@ const commands = {
     const record = path.join(ctx.rootDir, MESSAGES_FILE);
     const list = readMessages(ctx.rootDir);
     if (list && list.some((m) => m.turn === n)) { writeFileAtomic(record, JSON.stringify(list.map((m) => (m.turn === n ? { turn: m.turn, at: m.at, text: '', struck: true } : m)), null, 2)); done = done || record; }
-    if (!done) refuse(`No message ${n} is kept in ${ROOT_DIRNAME}/${WORDS_DIRNAME}/. See the numbers with: messages`);
-    console.log(`Message ${n} is taken out of ${ROOT_DIRNAME}/${WORDS_DIRNAME}/ and of the record. Tell the user two things plainly: a confirmation that quoted it stands, with the words it quoted; and the earlier saves in the repository's history still hold the message, because the factory never rewrites history. Removing it from the history is a step for whoever administers the repository.`);
+    if (!done) refuse(`No message ${n} is kept in ${path.basename(ctx.rootDir)}/${WORDS_DIRNAME}/. See the numbers with: messages`);
+    console.log(`Message ${n} is taken out of ${path.basename(ctx.rootDir)}/${WORDS_DIRNAME}/ and of the record. Tell the user two things plainly: a confirmation that quoted it stands, with the words it quoted; and the earlier saves in the repository's history still hold the message, because the workshop never rewrites history. Removing it from the history is a step for whoever administers the repository.`);
     const repo = openRepo(ctx.rootDir);
     if (repo && !switchedOff('ATELIER_COMMIT')) {
       const rel = repo.rel(dir);
@@ -3223,11 +3222,11 @@ const commands = {
     const ctx = context(opt, null);
     const now_ = readWorkspace(ctx.rootDir);
     if (!pos[0]) { console.log(now_.unchecked ? `The check is switched OFF for this project since ${String(now_.unchecked.at).slice(0, 10)}: where no hook runs, the user's words are recorded as given and marked "not checked". To switch it on again: unchecked off` : 'The check is on: nothing is recorded in the user\'s name unless it is in a message of theirs.'); return; }
-    if (pos[0] !== 'on' && pos[0] !== 'off') refuse('Usage: unchecked [on|off]. "on" lets the factory record the user\'s words without checking them, where no hook runs. Only the user decides that.');
+    if (pos[0] !== 'on' && pos[0] !== 'off') refuse('Usage: unchecked [on|off]. "on" lets the workshop record the user\'s words without checking them, where no hook runs. Only the user decides that.');
     if (pos[0] === 'off') { delete now_.unchecked; writeJson(path.join(ctx.rootDir, WORKSPACE_FILE), now_); console.log('The check is on again: nothing is recorded in the user\'s name unless it is in a message of theirs.'); return; }
     if (readTurn(ctx.rootDir) !== null || readMessages(ctx.rootDir) !== null) refuse('The hooks run in this workspace, so the user\'s words are checked and the check cannot be switched off. If a command was refused, read why: their next message usually settles it.');
     writeJson(path.join(ctx.rootDir, WORKSPACE_FILE), { ...now_, unchecked: { at: now(), note: typeof opt.note === 'string' ? opt.note : '' } });
-    console.log('The check is switched OFF for this project. No hook runs here, so from now on the factory records what it is given as the user\'s words without checking it, and marks every such confirmation "not checked", in the status and on the review pages. This is the user\'s decision alone: if they did not ask for it in their own words, switch it on again now (unchecked off) and tell them.');
+    console.log('The check is switched OFF for this project. No hook runs here, so from now on the workshop records what it is given as the user\'s words without checking it, and marks every such confirmation "not checked", in the status and on the review pages. This is the user\'s decision alone: if they did not ask for it in their own words, switch it on again now (unchecked off) and tell them.');
   },
 
   // The user says that a state file changed outside the orchestrator is right.
@@ -3321,7 +3320,7 @@ const commands = {
     saveState(ctx.solutionDir, ctx.state);
     checkpoint(ctx, `question ${q.id} closed`);
     const left = openQuestions(ctx.state);
-    console.log(`${q.id} is closed.${left.length ? ` Still open: ${left.map((x) => x.id).join(', ')}.` : ' No domain question is open.'} Save the user's answer word for word in notes/, and reopen the spec if it changes how the business works.`);
+    console.log(`${q.id} is closed.${left.length ? ` Still open: ${left.map((x) => x.id).join(', ')}.` : ' No domain question is open.'} Save the user's answer word for word in notes/, and reopen the spec if it changes how the process works.`);
   },
 
   sprint({ pos, opt }) {
@@ -3378,7 +3377,7 @@ const commands = {
     if (!result.ok) { process.exitCode = 1; return; }
     const own = currentBranch(repo);
     const branch = productBranch(ctx.rootDir, repo);
-    if (own && branch && own !== branch) console.log(`This copy has branch "${own}" checked out. The factory saves to "${branch}" all the same, so the next session finds the work there.`);
+    if (own && branch && own !== branch) console.log(`This copy has branch "${own}" checked out. The workshop saves to "${branch}" all the same, so the next session finds the work there.`);
     for (const slug of solutions(ctx.rootDir)) {
       const st = tryState(path.join(ctx.rootDir, slug));
       if (!st) { console.log(`  ${slug}: its state file is damaged. Run: status ${slug}`); continue; }
@@ -3445,7 +3444,7 @@ function nextAction(ctx) {
 }
 
 function releaseNote(ctx) {
-  return ` This build replaces a release the user confirmed before, kept in ${ROOT_DIRNAME}/${ctx.slug}/${LOCKS_DIRNAME}/build/files/. People may be working with that release: data it created must survive. Tell the Software Engineer and the QA Engineer: the new release is reached from the old one by migrations, and the QA Engineer proves the upgrade on a database the old release made.`;
+  return ` This build replaces a release the user confirmed before, kept in ${path.basename(ctx.rootDir)}/${ctx.slug}/${LOCKS_DIRNAME}/build/files/. People may be working with that release: data it created must survive. Tell the Software Engineer and the QA Engineer: the new release is reached from the old one by migrations, and the QA Engineer proves the upgrade on a database the old release made.`;
 }
 
 function nextStep(ctx, open, stage, st, base) {
@@ -3523,7 +3522,7 @@ function damagedMessage(rootDir, slug, e) {
     const file = String(e.message).split(' was changed by')[0];
     return `The state file of ${slug || 'this solution'} was changed by something other than the orchestrator (${file}): its signature does not hold. Nothing goes on from a state nobody can vouch for. Tell the user. To put it back as the last save holds it: git checkout -- <that file> in the project (a state file the orchestrator wrote on this machine is taken again). If newer work was pulled in by hand, run: sync. If the user says the file is right as it stands: accept-state ${slug || '<slug>'} --by <name> --words "<their reply>". Its files stay closed until then, and the other solutions are not affected.`;
   }
-  const file = String(e.message).split(' cannot be read')[0].split(' is not a factory')[0];
+  const file = String(e.message).split(' cannot be read')[0].split(' is not a workshop')[0];
   const bak = `${file}.bak`;
   return `The state file of ${slug || 'this solution'} is damaged: ${e.message}. ${exists(bak) ? `A copy from just before the last change is beside it: copy ${bak} over ${file} with a shell command, then run status.` : 'No earlier copy is beside it. Put it back from version control.'} Tell the user. Its files stay closed until then, and the other solutions are not affected.`;
 }
@@ -3548,7 +3547,7 @@ function formatCheck(result) {
 
 const BRAND_SECTION = `## Brand
 
-Brand facts are the user's, like business facts. Write them in their words. The Head of Design builds the design system from them and never invents one.
+Brand facts are the user's, like domain facts. Write them in their words. The Head of Design builds the design system from them and never invents one.
 
 - Name as shown to users: open
 - Logo (file path): open
@@ -3557,17 +3556,17 @@ Brand facts are the user's, like business facts. Write them in their words. The 
 - Tone of voice: open
 `;
 
-const PROFILE_TEMPLATE = `# Factory profile
+const PROFILE_TEMPLATE = `# Workshop profile
 
 Standing technology defaults. Every solution in this workspace starts from them, and every agent reads this file.
-Write what is fixed. Leave a line as "open" to let the factory recommend from the research.
+Write what is fixed. Leave a line as "open" to let the workshop recommend from the research.
 
 - Platform (web, desktop, mobile): open
 - Stack (language, framework, database): open
 - Hosting and deployment: open
 - Interface language(s): open
 - Code conventions: open
-- Constraints that always apply (client hosting, offline use, devices on the floor): none stated
+- Constraints that always apply (client hosting, offline use, the devices people use): none stated
 
 ${BRAND_SECTION}`;
 
@@ -3667,9 +3666,9 @@ try {
     // One command at a time changes a workspace, so that two commands run at
     // the same moment (four audits recorded together) cannot lose each other's work.
     const lockRoot = args.opt.root ? path.resolve(args.opt.root) : (rootsFor(process.cwd()).length === 1 ? rootsFor(process.cwd())[0] : null);
-    if (lockRoot && exists(path.join(lockRoot, ROOT_MARKER))) {
+    if (lockRoot && markerOf(lockRoot)) {
       const release = acquireLock(lockRoot);
-      if (!release) refuse(`Another orchestrator command has been running in this workspace for a while (${ROOT_DIRNAME}/.lock). Run this command again in a moment.`);
+      if (!release) refuse(`Another orchestrator command has been running in this workspace for a while (${path.basename(lockRoot)}/.lock). Run this command again in a moment.`);
       process.on('exit', release);
     }
     commands[cmd](args);

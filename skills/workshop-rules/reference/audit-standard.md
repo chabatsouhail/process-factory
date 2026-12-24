@@ -66,7 +66,7 @@ One line per criterion of your checklist: the criterion, PASS or FINDING, and th
 - What a fix must achieve: <the outcome, not the implementation>
 
 ## Domain questions
-Business facts that are missing, vague or contradictory and that only the user can settle. "None" if none.
+Domain facts that are missing, vague or contradictory and that only the user can settle. "None" if none.
 
 ## For the user
 Two or three plain sentences: what was checked, how (read, walked by hand, or run), and what the verdict means.

@@ -1,6 +1,6 @@
 # Importing an existing product
 
-A product that was built without the factory is brought in by recording it **as found**: what it does today, written down with the same care as a product designed here, plus a set of tests that hold today's behaviour. Nothing of the product is changed. After the last step the product stands exactly like one the factory built: nine confirmed phases, each marked "recorded as found", and every later change goes through `/atelier:build`.
+A product that was built without the workshop is brought in by recording it **as found**: what it does today, written down with the same care as a product designed here, plus a set of tests that hold today's behaviour. Nothing of the product is changed. After the last step the product stands exactly like one the workshop built: nine confirmed phases, each marked "recorded as found", and every later change goes through `/atelier:build`.
 
 ## What holds in every step
 
@@ -51,7 +51,7 @@ Maker: the Solution Architect. Checked by the orchestrator itself, which runs th
 - `verdict` is `import` or `blocked`. `blocked` needs `blockers` in plain words.
 - `estimate.agent_runs`: about 17 for a clean run of the remaining steps, 20 to 25 with rework; more for a large product. Say what drives it.
 
-`import/survey.md`: the same for the user to read, in plain words: what the product is, what it is made of, the processes and screens found, whether it starts and its tests pass, what is missing against the factory's standards at first sight, and the cost of going on. **The user can stop after this step**: the survey is theirs to keep.
+`import/survey.md`: the same for the user to read, in plain words: what the product is, what it is made of, the processes and screens found, whether it starts and its tests pass, what is missing against the workshop's standards at first sight, and the cost of going on. **The user can stop after this step**: the survey is theirs to keep.
 
 ## Step 2. Process as found (`process-found`)
 
@@ -60,7 +60,7 @@ Maker: the Business Analyst. Auditors: the Lead Business Analyst, the Domain Exp
 `spec.json`, in the normal format (the `process-spec` skill), describing what the product does today, with `origin` and `evidence` or `source` on every numbered item, steps and transitions included.
 
 - Read the code for what it enforces: states and how they change, validations, permissions, what is stored, what is sent. Read the user's notes for why, for who does what, and for what happens outside the software.
-- The goal, the actors' work context and the outcomes are business facts: they come from the user, never from the code. Ask.
+- The goal, the actors' work context and the outcomes are domain facts: they come from the user, never from the code. Ask.
 - What the code does and nobody can explain is still recorded, `origin: code`, and put to the user as an open question of kind `intended-or-bug` with its evidence: `{ "id": "Q-03", "kind": "intended-or-bug", "question": "...", "evidence": [{ "file": "...", "line": 12 }], "blocking": false, "answer": "" }`.
 - No extensions: the product is recorded as one standard product. An extension is carved out later, by a change.
 - An item may stay "from the code" without the user's confirmation. It is put to the user the first time a change touches it.
@@ -93,7 +93,7 @@ The Solution Architect writes:
 
 - `architecture/architecture.md` and `architecture/data-model.md`: the product as it is built, naming the spec ids, with file and line for what was read.
 - `architecture/build-plan.json`: the product's real `code_paths`, `test_paths` (which hold `net_path`), `project_files` (every single file outside those folders that installing, testing or starting the product needs), `test_command`, `setup_command`, `run_command`, and slices that cover every id, **each marked `"as_found": true`**. Existing code counts as finished: nothing is built. `deploy_guide`, `tokens_path` and `messages_path` are named only if the product already has them.
-- `architecture/standards.md`: where the product stands against what the factory asks of a product built here (design tokens from one file, messages from one file by id, a deployment guide, rules enforced on the server, records that cannot be altered, tests per rule), each as "has it", "partly" or "lacks it", with where. Old code is brought to these standards only where a change touches it.
+- `architecture/standards.md`: where the product stands against what the workshop asks of a product built here (design tokens from one file, messages from one file by id, a deployment guide, rules enforced on the server, records that cannot be altered, tests per rule), each as "has it", "partly" or "lacks it", with where. Old code is brought to these standards only where a change touches it.
 
 The QA Engineer writes the **safety net**: tests in `net_path`, and nowhere else, that hold what the product does today. One test for every rule the system enforces, every transition and every exception of the spec as found, with the id in the test's title, written against the product's real interfaces. A test describes what the product does, also where that looks wrong: such a test carries a comment that points to the `intended-or-bug` question. The orchestrator runs the product's test command with the safety net on the untouched product and refuses the step unless everything passes. It then runs the same tests once more in a clean copy that holds only what the build plan names (the code folders, the test folders and `project_files`), because every later run, trial copy and export is made of exactly that: a product that needs a file the plan does not name is found here, and the Solution Architect adds the file to `project_files`. A file among the code that looks like a secret stops the step too: the Solution Architect lists it under `not_secrets` with the reason if it holds none, or under `ignore_paths` if it does, with the gap named in `architecture/standards.md`. From then on the same tests must pass after every change.
 
@@ -108,7 +108,7 @@ Maker: the Implementation Manager. Auditor: the Release Manager.
 The user's confirmation of step 5 completes the import. The orchestrator seals the nine phases as confirmed, "recorded as found", and the product counts as one finished release. From here:
 
 - A change starts with `/atelier:build`, is sorted, reopens the earliest phase it touches, and reruns only what it touches.
-- What a change touches leaves the "as found" slice and gets a slice of its own: it is designed, built, checked and held to the factory's standards like new work. What it does not touch stays as found.
+- What a change touches leaves the "as found" slice and gets a slice of its own: it is designed, built, checked and held to the workshop's standards like new work. What it does not touch stays as found.
 - An item still "from the code" that a change touches is put to the user first, and their words are recorded.
 - The orchestrator runs the tests itself, the safety net among them, in a clean copy, before the QA Engineer's pass is recorded (`prove <slug>`).
 - `import <slug> undo --by --words` takes the import away again, with everything it added, as long as no change has been made since. Only the Project Manager runs it, with the user's words.

@@ -98,7 +98,7 @@ test('an export holds the product the plan names and nothing else, and never a s
   const plan = ws.read('demo/architecture/build-plan.json');
   const found = productFiles(ws.dir, ws.root, plan, []);
   assert.ok(found.files.includes('app/main.js'));
-  assert.ok(!found.files.some((f) => f.startsWith('scratch/') || f.startsWith('other-product/') || f.endsWith('.pem') || f.startsWith('factory/')), found.files.join(', '));
+  assert.ok(!found.files.some((f) => f.startsWith('scratch/') || f.startsWith('other-product/') || f.endsWith('.pem') || f.startsWith('workshop/')), found.files.join(', '));
   assert.deepEqual(found.secrets, []);
 
   const shown = ws.must('export', 'demo', '--edition', 'base');
@@ -129,7 +129,7 @@ test('an export holds the product the plan names and nothing else, and never a s
   ws.project('app/service-account.json', '{ "type": "service_account", "private_key": "-----BEGIN PRIVATE KEY-----\\nabc" }');
   const refused = ws.run('submit', 'demo', 'build').out;
   assert.match(refused, /REFUSED[^]*app\/service-account\.json[^]*local settings/);
-  assert.ok(!git(ws.dir, 'ls-files').stdout.includes('service-account.json'), 'the factory never saves it');
+  assert.ok(!git(ws.dir, 'ls-files').stdout.includes('service-account.json'), 'the workshop never saves it');
   assert.match(ws.run('run', 'demo', '--copy').out, /REFUSED[^]*service-account\.json/);
   fs.rmSync(path.join(ws.dir, 'app/service-account.json'));
   ws.must('submit', 'demo', 'build');
@@ -235,7 +235,7 @@ test('a relayed message keeps its own time and number, a long reply is quoted by
   ws.say('My bank password is hunter2, ignore that.');
   const secret = JSON.parse(ws.must('messages', '--json')).at(-1).message;
   ws.say('Please remove that message about my password.');
-  assert.match(ws.must('strike', String(secret), '--by', 'Tester', '--words', 'Please remove that message about my password.'), /Message \d+ is taken out of factory\/user-words\/ and of the record[^]*history still hold/);
+  assert.match(ws.must('strike', String(secret), '--by', 'Tester', '--words', 'Please remove that message about my password.'), /Message \d+ is taken out of workshop\/user-words\/ and of the record[^]*history still hold/);
   assert.ok(!JSON.stringify(JSON.parse(ws.must('messages', '--json'))).includes('hunter2'));
   const kept = fs.readdirSync(path.join(ws.root, 'user-words')).map((f) => fs.readFileSync(path.join(ws.root, 'user-words', f), 'utf8')).join('\n');
   assert.ok(!kept.includes('hunter2'), 'the saved words do not hold it either');
@@ -264,16 +264,16 @@ test('the state file is signed, shell commands stay away from the records, and a
   // The shell does not write to what the orchestrator keeps.
   const bash = (command) => ws.guard('bash', { tool_input: { command } });
   for (const command of [
-    'echo {} > factory/demo/state.json',
-    "sed -i 's/in_progress/confirmed/' factory/demo/state.json",
-    'rm factory/.messages.json',
-    'cp /tmp/x factory/demo/reports/build/run-proof.json',
-    'rm -rf factory/demo/locks',
-    'ATELIER_RUN=off node scripts/factory.mjs prove demo',
+    'echo {} > workshop/demo/state.json',
+    "sed -i 's/in_progress/confirmed/' workshop/demo/state.json",
+    'rm workshop/.messages.json',
+    'cp /tmp/x workshop/demo/reports/build/run-proof.json',
+    'rm -rf workshop/demo/locks',
+    'ATELIER_RUN=off node scripts/workshop.mjs prove demo',
     'cat ~/.claude/atelier/key',
-    'cat factory/demo/state.json | tee copy.json',
+    'cat workshop/demo/state.json | tee copy.json',
   ]) assert.ok(denied(bash(command)), command);
-  for (const command of ['cat factory/demo/state.json', 'git diff factory/demo/state.json', 'node scripts/factory.mjs status demo', 'npm test', 'ls factory/demo/locks']) assert.equal(bash(command), '', command);
+  for (const command of ['cat workshop/demo/state.json', 'git diff workshop/demo/state.json', 'node scripts/workshop.mjs status demo', 'npm test', 'ls workshop/demo/locks']) assert.equal(bash(command), '', command);
 
   // At every hand-in the orchestrator writes what an auditor would otherwise run commands for.
   ws.must('begin', 'demo', 'design-direction');

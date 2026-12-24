@@ -101,7 +101,7 @@ test('import: five steps record a product as found, no file of it changes, and i
   // The edit guard locks the product from the first minute.
   const edit = (file) => ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, file) } });
   assert.ok(denied(edit('src/leave.js')), 'the product is locked');
-  assert.ok(denied(edit('factory/leave/import/baseline.json')), 'and so is the record of it');
+  assert.ok(denied(edit('workshop/leave/import/baseline.json')), 'and so is the record of it');
 
   // Step 1: the survey says what is true, and the orchestrator runs the product to check.
   ws.must('begin', 'leave', 'survey');
@@ -164,7 +164,7 @@ test('import: five steps record a product as found, no file of it changes, and i
   ws.must('submit', 'leave', 'architecture-found');
   passAndConfirm(ws, 'leave', 'architecture-found');
 
-  // Step 5, and the product stands like one the factory built.
+  // Step 5, and the product stands like one the workshop built.
   ws.must('begin', 'leave', 'rollout-found');
   ws.write('leave/rollout/as-found.md', '# Rollout as found\n');
   ws.must('submit', 'leave', 'rollout-found');
@@ -212,7 +212,7 @@ test('after an import a change goes through the build, and the safety net must s
 
 test('the commands the user has are build, run, export, import and status, and nothing else', () => {
   const skills = fs.readdirSync(path.join(PLUGIN, 'skills')).sort();
-  assert.deepEqual(skills, ['build', 'design-system', 'export', 'factory-rules', 'import', 'process-spec', 'run', 'status']);
+  assert.deepEqual(skills, ['build', 'design-system', 'export', 'import', 'process-spec', 'run', 'status', 'workshop-rules']);
   for (const s of ['import', 'build', 'export', 'run', 'status']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
   const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   for (const file of [...read('skills'), ...read('agents'), ...read('scripts'), 'README.md']) {

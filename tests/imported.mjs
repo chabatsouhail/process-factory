@@ -1,4 +1,4 @@
-// An existing product, built without the factory, and the files of its
+// An existing product, built without the workshop, and the files of its
 // import. For the tests of importing a product.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ const SURVEY = {
   verdict: 'import', blockers: [], estimate: { agent_runs: 17, note: 'Small product.' },
 };
 
-// The product as it stands before anyone from the factory touches it.
+// The product as it stands before anyone from the workshop touches it.
 function existingProduct(ws) {
   gitInit(ws.dir);
   ws.project('.gitignore', '.env\n');

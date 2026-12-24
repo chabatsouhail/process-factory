@@ -1,7 +1,7 @@
 ---
 name: export
-description: "Deliver the source code of one edition of an atelier product into a repository or a folder of its own: exactly what the edition holds, tested first, without the factory's notes, the other editions or unused extensions. An empty destination gets its first export; one that holds an older release of the same edition is updated. Use when the user wants to export, deliver, hand over or ship the source code of the product or of an edition, to a client's repository or to a local folder."
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
+description: "Deliver the source code of one edition of an atelier product into a repository or a folder of its own: exactly what the edition holds, tested first, without the workshop's notes, the other editions or unused extensions. An empty destination gets its first export; one that holds an older release of the same edition is updated. Use when the user wants to export, deliver, hand over or ship the source code of the product or of an edition, to a client's repository or to a local folder."
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" *)
 ---
 
 # Atelier: export
@@ -9,11 +9,11 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 Gives the source code of one edition, exactly as the edition is recorded, to a place of its own. It never changes the product.
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" export <slug> --edition <name>
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" export <slug> --edition <name> --to <folder or address> --by "<their name>" --words "<their reply, verbatim>"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" export <slug> --edition <name>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" export <slug> --edition <name> --to <folder or address> --by "<their name>" --words "<their reply, verbatim>"
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `atelier` plugin folder. Run `sync` first in a new session.
+If the path still shows a `${...}` placeholder, find `scripts/workshop.mjs` inside the installed `atelier` plugin folder. Run `sync` first in a new session.
 
 ## Steps
 
@@ -42,7 +42,7 @@ If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` insid
 | Files changed there by hand since the last export | It stops and lists them. |
 | A copy that `run` made for trying | Refused: a trial copy is not a delivery. |
 
-- An export never holds the factory's folder (notes, reports, the other editions and their names), local settings files such as `.env`, the folders of extensions the edition does not include, the wording of messages that only those extensions use, or the history of the product's repository. It holds one small record, `.factory-export.json`: the product, the edition, its extensions and settings, the release and the date.
+- An export never holds the workshop's folder (notes, reports, the other editions and their names), local settings files such as `.env`, the folders of extensions the edition does not include, the wording of messages that only those extensions use, or the history of the product's repository. It holds one small record, `.workshop-export.json`: the product, the edition, its extensions and settings, the release and the date.
 - Each export is recorded with the release, so `status` shows which editions were exported before a later change and miss it.
 
 ## When the destination cannot be reached

@@ -1,7 +1,7 @@
 ---
 name: status
 description: "Show where an atelier solution stands, in plain words - which phase it is in (or which step of an import), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" *)
 ---
 
 # Atelier: status
@@ -9,17 +9,17 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 Report where things stand. Change nothing: this skill runs only the read-only commands.
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" status [slug]
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" next <slug>
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" sprint <slug>
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" check <slug>
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" changes <slug>
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" system
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" branch
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" status [slug]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" next <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" sprint <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" changes <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" system
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" branch
 ```
 
-If the path still shows a `${...}` placeholder, find `scripts/factory.mjs` inside the installed `atelier` plugin folder.
+If the path still shows a `${...}` placeholder, find `scripts/workshop.mjs` inside the installed `atelier` plugin folder.
 
 Speak in the titles the user knows: the phase by its number and title (phase 3, Task Analysis and Information Architecture), each role by its title (UX Designer, QA Engineer). `status` and `next` print both the titles and the ids.
 

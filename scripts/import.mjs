@@ -1,4 +1,4 @@
-// Importing a product that was not built by the factory: what the orchestrator
+// Importing a product that was not built by the workshop: what the orchestrator
 // itself checks. The product's files are listed with their fingerprints
 // before the first step, and compared before and after every step, so that
 // import changes nothing of the product. The survey's claims are checked by
@@ -13,7 +13,7 @@ const slash = (p) => p.split(path.sep).join('/');
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const arr = (v) => (Array.isArray(v) ? v : []);
 
-// Every file of the product: the project's files outside the factory
+// Every file of the product: the project's files outside the workshop
 // workspace, without what tools and runs leave behind.
 // A folder named vendor, dist, build or coverage is left out at the top of
 // the project, where tools put their output. Deeper down the name is also an
@@ -117,9 +117,9 @@ export function surveyProblems(survey, projectDir, rootDir, baseline) {
     const list = survey[key];
     if (!Array.isArray(list) || (needed && !list.length)) { problems.push(`"${key}" must be a list of folders or files of the product${needed ? ', with at least one entry' : ''}.`); return; }
     for (const p of list) {
-      if (typeof p !== 'string' || !p.trim() || !inProject(p)) problems.push(`"${key}" entry "${p}" must be inside the project, outside the factory workspace, and not the project root.`);
+      if (typeof p !== 'string' || !p.trim() || !inProject(p)) problems.push(`"${key}" entry "${p}" must be inside the project, outside the workshop workspace, and not the project root.`);
       else if (!exists(path.resolve(projectDir, p))) problems.push(`"${key}" entry "${p}" does not exist.`);
-      else if (path.relative(projectDir, path.resolve(projectDir, p)).split(path.sep).some((seg) => SKIP_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" uses a folder name the factory does not read (${[...SKIP_DIRS].join(', ')}).`);
+      else if (path.relative(projectDir, path.resolve(projectDir, p)).split(path.sep).some((seg) => SKIP_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" uses a folder name the workshop does not read (${[...SKIP_DIRS].join(', ')}).`);
     }
   };
   paths('code_paths', true);
@@ -142,7 +142,7 @@ export function surveyProblems(survey, projectDir, rootDir, baseline) {
       else if (Object.keys((baseline && baseline.files) || {}).some((rel) => rel === dir || rel.startsWith(`${dir}/`))) problems.push(`"ignore_paths" entry "${p}" held files before the import started. Only what a run leaves behind may be listed: a file of the product is never ignored.`);
     }
   }
-  if (!Array.isArray(survey.processes) || !survey.processes.length) problems.push('"processes" must list the business processes the product carries out, each in a few plain words.');
+  if (!Array.isArray(survey.processes) || !survey.processes.length) problems.push('"processes" must list the processes the product carries out, each in a few plain words.');
   if (!Array.isArray(survey.screens)) problems.push('"screens" must list the screens or pages the product has (an empty list for a product without any).');
   for (const s of arr(survey.secrets)) {
     if (!s || typeof s !== 'object' || !text(s.name) || !text(s.where)) problems.push('Every entry of "secrets" names a secret and where it is kept: { "name": "...", "where": "..." }.');

@@ -1,4 +1,4 @@
-// How the factory saves to git. Used by the orchestrator (after every command
+// How the workshop saves to git. Used by the orchestrator (after every command
 // that changes a solution) and by the prompt hook (the user's words, the
 // moment they arrive). No dependencies beyond Node itself.
 //
@@ -125,7 +125,7 @@ export function saveFileNow(rootDir, file, title) {
 
 // Brings this copy up to the product's branch: the first thing a new session
 // does. Fast-forward only: two copies that both hold work the other lacks are
-// never merged by the factory.
+// never merged by the workshop.
 export function syncWork(rootDir, repo) {
   const remote = remoteOf(repo);
   if (!remote) return { ok: true, line: 'This repository has no remote (or several, none named origin), so there is nothing to bring in. The work is in this copy.' };
@@ -147,5 +147,5 @@ export function syncWork(rootDir, repo) {
     if (m.status !== 0) return { ok: false, line: `Branch ${branch} holds ${n} newer save(s), and this copy could not take them: ${firstLine(m).slice(0, 240)}. Files here were changed without being saved. Tell the user: nothing goes on until this copy is brought up to ${branch}.` };
     return { ok: true, line: `Brought in ${n} newer save(s) from ${remote}, branch ${branch}. This copy now holds all the work, confirmed or not.` };
   }
-  return { ok: false, line: `This copy and branch ${branch} each hold work the other lacks: two sessions worked on the product at once. The factory does not merge them by itself. Tell the user. To settle it: "git merge ${remote}/${branch}" in the project, keeping for each solution the state file of the side that is further along, then run "sync" again.` };
+  return { ok: false, line: `This copy and branch ${branch} each hold work the other lacks: two sessions worked on the product at once. The workshop does not merge them by itself. Tell the user. To settle it: "git merge ${remote}/${branch}" in the project, keeping for each solution the state file of the side that is further along, then run "sync" again.` };
 }

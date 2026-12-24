@@ -116,7 +116,7 @@ export function specWith(spec, keep = []) {
   return out;
 }
 
-const FACTORY_ID = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
+const WORKSHOP_ID = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
 
 function checkExtensions(spec, err, warn) {
   const extensions = arr(spec.extensions);
@@ -144,7 +144,7 @@ function checkExtensions(spec, err, warn) {
     const copy = { ...item };
     delete copy.steps;
     delete copy.transitions;
-    for (const ref of new Set(JSON.stringify(copy).match(FACTORY_ID) || [])) {
+    for (const ref of new Set(JSON.stringify(copy).match(WORKSHOP_ID) || [])) {
       const theirs = owner.get(ref);
       if (!theirs || ref === item.id || theirs === mine || (mine && withRequired(spec, [mine]).includes(theirs))) continue;
       err(item.id || where, mine
@@ -168,8 +168,10 @@ export function checkSpec(spec, { whole = true } = {}) {
     return { ok: false, errors: [{ where: 'spec', message: 'The spec is not a JSON object.' }], blockers, warnings, stats: {} };
   }
 
-  // Placeholders anywhere are gaps, not content.
+  // Placeholders anywhere are gaps, not content. The product's own name and
+  // folder are the exception: a to-do list may well be called Todo.
   const scan = (node, where) => {
+    if (where === 'spec.solution.name' || where === 'spec.solution.slug') return;
     if (typeof node === 'string') { if (PLACEHOLDER.test(node)) err(where, `Placeholder text "${node.trim()}" instead of a fact.`); return; }
     if (Array.isArray(node)) { node.forEach((v, i) => scan(v, `${where}[${(v && v.id) || i}]`)); return; }
     if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) scan(v, `${where}.${k}`);
@@ -193,7 +195,7 @@ export function checkSpec(spec, { whole = true } = {}) {
   const platform = text(tech.platform);
   if (!platform || /^open$/i.test(platform)) err('technology.platform', 'Platform is not decided (web, desktop or mobile). It follows from where and on what device each actor works, and every screen depends on it.');
   else if (!text(tech.platform_reason)) warn('technology.platform_reason', 'No reason given for the platform choice.');
-  if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The Solution Architect will propose one at the architecture stage unless the user or the factory profile names it.');
+  if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The Solution Architect will propose one at the architecture stage unless the user or the workshop profile names it.');
 
   // IDs: format and uniqueness.
   const seen = new Map();
@@ -499,7 +501,7 @@ export function renderSpec(spec, lockLine) {
 
 export function emptySpec(name, slug) {
   return {
-    factory_spec: 1,
+    workshop_spec: 1,
     version: 1,
     solution: { name, slug, summary: '', current_process: '', target_process: '', out_of_scope: [] },
     goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },

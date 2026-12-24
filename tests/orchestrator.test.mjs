@@ -277,7 +277,7 @@ test('a solution from the seven-stage pipeline gains the new stages and reruns w
   ws.fromElsewhere();
   ws.write('old/design/prototype/index.html', '<!doctype html><title>confirmed earlier</title>');
   fs.rmSync(path.join(ws.root, 'design-system'), { recursive: true });
-  ws.write('profile.md', '# Factory profile\n\n- Stack: PHP\n');
+  ws.write('profile.md', '# Workshop profile\n\n- Stack: PHP\n');
 
   const rows = JSON.parse(ws.must('status', 'old', '--json'))[0].stages;
   assert.equal(rows[0].valid, true, 'the confirmed spec stays confirmed');

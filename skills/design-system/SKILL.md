@@ -18,9 +18,9 @@ The exact file formats are in [reference/formats.md](reference/formats.md).
 
 | Place | Where | Holds | Who writes it |
 | --- | --- | --- | --- |
-| Published versions | `factory/design-system/versions/v1`, `v2`, ..., each with `rules/` and `look/` | Each version of the shared system, whole and unchangeable | The orchestrator only, when the user confirms a stage that changed its part |
-| The solution's copy | `factory/<slug>/design/direction/system/` (rules) and `factory/<slug>/design/visual/system/` (look) | The system this solution is designed against | The Head of Design, each part during the stage that owns it |
-| The solution's own design | `factory/<slug>/design/direction/` and `factory/<slug>/design/visual/` | Interaction principles, this solution's content guide, the message catalog; the component inventory, the visual direction and solution-only additions; the two pins | The Head of Design; the pins by the orchestrator |
+| Published versions | `workshop/design-system/versions/v1`, `v2`, ..., each with `rules/` and `look/` | Each version of the shared system, whole and unchangeable | The orchestrator only, when the user confirms a stage that changed its part |
+| The solution's copy | `workshop/<slug>/design/direction/system/` (rules) and `workshop/<slug>/design/visual/system/` (look) | The system this solution is designed against | The Head of Design, each part during the stage that owns it |
+| The solution's own design | `workshop/<slug>/design/direction/` and `workshop/<slug>/design/visual/` | Interaction principles, this solution's content guide, the message catalog; the component inventory, the visual direction and solution-only additions; the two pins | The Head of Design; the pins by the orchestrator |
 
 A solution always reads its own copy. Each part is audited and locked with its stage, and stays exactly as confirmed whatever is published later. A draft change in one solution is invisible to every other solution until the user confirms it.
 
@@ -28,7 +28,7 @@ One line of version numbers covers both parts. A stage that changes its part pub
 
 ## Who decides what
 
-- **Brand facts are the user's**, like business facts. The name as shown and the tone belong to the rules and are settled at the design direction. The logo, the colours and the typefaces belong to the look and are settled at the visual design system stage, not earlier. They come from the Brand section of `factory/profile.md` or from the user's notes. The Head of Design never invents one. With none given, it proposes a neutral starting point as an assumption that the user confirms in their own words, recorded in the part's manifest (`system.json` or `look.json`). The orchestrator refuses the stage while an assumption is unconfirmed, and the Domain Expert treats an invented brand fact as blocking.
+- **Brand facts are the user's**, like domain facts. The name as shown and the tone belong to the rules and are settled at the design direction. The logo, the colours and the typefaces belong to the look and are settled at the visual design system stage, not earlier. They come from the Brand section of `workshop/profile.md` or from the user's notes. The Head of Design never invents one. With none given, it proposes a neutral starting point as an assumption that the user confirms in their own words, recorded in the part's manifest (`system.json` or `look.json`). The orchestrator refuses the stage while an assumption is unconfirmed, and the Domain Expert treats an invented brand fact as blocking.
 - **Patterns, the content guide, tokens and components are the Head of Design's craft**, built from those facts and from what the actors' work demands.
 
 ## Method for a design direction
@@ -57,11 +57,11 @@ The orchestrator refuses to submit a design direction unless: the rules copy has
 
 The orchestrator refuses to submit the stage unless: the look copy has all its files and a version of 1 or more; the logo, the colours and the typefaces have a value and a source; no assumption is unconfirmed; and a changed copy carries the next version number and its changelog line.
 
-If another solution publishes a version while yours is in audit, at either stage, the orchestrator sends yours back: start from the new version in `factory/design-system/versions/`, bring your changes onto it, and number yours one higher.
+If another solution publishes a version while yours is in audit, at either stage, the orchestrator sends yours back: start from the new version in `workshop/design-system/versions/`, bring your changes onto it, and number yours one higher.
 
 ## How the system carries across solutions
 
-`factory.mjs system` lists the published versions, what kind each is, and which version each solution is on for its rules and for its look.
+`workshop.mjs system` lists the published versions, what kind each is, and which version each solution is on for its rules and for its look.
 
 When the user confirms a stage whose part changed, the orchestrator publishes it and compares it with the version before:
 
@@ -73,7 +73,7 @@ When the user confirms a stage whose part changed, the orchestrator publishes it
 
 The user's two choices are `take-version <slug>` and `keep-pin <slug>`, both recorded by the Project Manager (the lead conversation) with the user's own words, and both refused until the user has written since the version was published. Keeping is real: the solution goes on with its own copy of the older version. If a later version changes it again, the user is asked again.
 
-The hooks refuse every edit under `factory/design-system/`. A change made there another way does not reach any solution, because each solution reads its own copy.
+The hooks refuse every edit under `workshop/design-system/`. A change made there another way does not reach any solution, because each solution reads its own copy.
 
 ## Rules every later stage follows
 
@@ -83,7 +83,7 @@ The hooks refuse every edit under `factory/design-system/`. A change made there 
 - **The prototype** takes its tokens from the generated `design/prototype/tokens.css` and uses only the components of the system, the solution-only additions of the visual design system stage, and what its additions list declares.
 - **The build** takes the tokens from the generated file at `tokens_path` and every message from the generated file at `messages_path`, by id.
 - **The operator guides** at rollout name screens, buttons and messages exactly as the build shows them, and follow the content guide.
-- A stage that needs something the system lacks declares it in its own additions list: an interaction pattern at the wireframes (`design/wireframes/additions.md`), a component, pattern or token at the prototype (`design/prototype/additions.md`, with tokens in `design/prototype/tokens.json`). The Head of Design approves or fails each one when it audits that stage. The factory rules give the format.
+- A stage that needs something the system lacks declares it in its own additions list: an interaction pattern at the wireframes (`design/wireframes/additions.md`), a component, pattern or token at the prototype (`design/prototype/additions.md`, with tokens in `design/prototype/tokens.json`). The Head of Design approves or fails each one when it audits that stage. The workshop rules give the format.
 
 ## Promoting what a solution proved
 

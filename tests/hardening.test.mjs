@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
+  WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
   workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
   confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, sprintHandIn, sprintCheck, passSprints,
 } from './helpers.mjs';
@@ -39,7 +39,7 @@ test('audits recorded at the same moment are all kept', async () => {
   const agents = ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'];
   for (const a of agents) ws.write(`demo/reports/wireframes/${a}-r1.md`, REPORT('wireframes', a));
   const codes = await Promise.all(agents.map((a) => new Promise((done) => {
-    spawn(process.execPath, [FACTORY, 'audit', 'demo', 'wireframes', '--agent', a, '--report', `reports/wireframes/${a}-r1.md`], { cwd: ws.dir, env: ws.env }).on('exit', done);
+    spawn(process.execPath, [WORKSHOP, 'audit', 'demo', 'wireframes', '--agent', a, '--report', `reports/wireframes/${a}-r1.md`], { cwd: ws.dir, env: ws.env }).on('exit', done);
   })));
   assert.deepEqual(codes, [0, 0, 0, 0]);
   assert.equal(nextOf(ws, 'demo').action, 'confirm', 'no audit was lost');
@@ -371,7 +371,7 @@ test('every step is saved to git, marked while it is not confirmed, and only wha
   }
   // What the user wrote was saved the moment it was sent, word for word.
   assert.ok(saved.some((t) => /^The user wrote \(message \d+\)$/.test(t)));
-  const words = tracked().filter((f) => f.startsWith('factory/user-words/'));
+  const words = tracked().filter((f) => f.startsWith('workshop/user-words/'));
   assert.equal(words.length, 1);
   assert.match(fs.readFileSync(path.join(ws.dir, words[0]), 'utf8'), /## \d\d:\d\d:\d\d UTC, message \d+\n\nI looked at it\. Yes, confirmed\.\n/);
   assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, words[0]) } })), 'nobody edits the record of the user\'s words');
@@ -381,12 +381,12 @@ test('every step is saved to git, marked while it is not confirmed, and only wha
   confirmTasks(ws, 'demo');
   assert.equal(log()[0], 'Demo: tasks confirmed by Tester');
   const first = tracked();
-  assert.ok(first.includes('factory/demo/spec.json') && first.includes('factory/demo/state.json') && first.includes('factory/demo/locks/spec/manifest.json'));
-  assert.ok(first.some((f) => f.startsWith('factory/design-system/versions/')), 'the published system is in the commit');
-  assert.ok(!first.includes('factory/.messages.json') && !first.includes('factory/.turn'), 'the signed record that confirmations are checked against stays on this machine');
+  assert.ok(first.includes('workshop/demo/spec.json') && first.includes('workshop/demo/state.json') && first.includes('workshop/demo/locks/spec/manifest.json'));
+  assert.ok(first.some((f) => f.startsWith('workshop/design-system/versions/')), 'the published system is in the commit');
+  assert.ok(!first.includes('workshop/.messages.json') && !first.includes('workshop/.turn'), 'the signed record that confirmations are checked against stays on this machine');
   assert.ok(!first.includes('other.txt') && !first.includes('unrelated.txt'), 'the user\'s own staged work is not swept in');
   assert.equal(git('diff', '--cached', '--name-only').stdout.trim(), 'other.txt\nunrelated.txt', 'and stays staged');
-  assert.equal(git('status', '--porcelain', '--', 'factory/demo').stdout.trim(), '', 'the solution is clean after the commit');
+  assert.equal(git('status', '--porcelain', '--', 'workshop/demo').stdout.trim(), '', 'the solution is clean after the commit');
 
   // Switched off, or refused by git: the confirmation stands either way.
   ws.must('begin', 'demo', 'wireframes');
@@ -396,7 +396,7 @@ test('every step is saved to git, marked while it is not confirmed, and only wha
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'wireframes', a);
   ws.say('Yes, confirmed.');
   const before = log().length;
-  const off = spawnSync(process.execPath, [FACTORY, 'confirm', 'demo', 'wireframes', '--by', 'Tester', '--words', 'Yes, confirmed.'], { cwd: ws.dir, encoding: 'utf8', env: { ...ws.env, ATELIER_COMMIT: 'off' } });
+  const off = spawnSync(process.execPath, [WORKSHOP, 'confirm', 'demo', 'wireframes', '--by', 'Tester', '--words', 'Yes, confirmed.'], { cwd: ws.dir, encoding: 'utf8', env: { ...ws.env, ATELIER_COMMIT: 'off' } });
   assert.equal(off.status, 0, off.stdout + off.stderr);
   assert.doesNotMatch(off.stdout, /ommitted/);
   assert.equal(log().length, before);
@@ -467,7 +467,7 @@ test('a confirmed stage is pushed, and a push that fails is said plainly', () =>
   // Another machine goes on from what was pushed: the state came with it.
   const other = path.join(path.dirname(remote), 'second-machine');
   spawnSync('git', ['clone', '-q', '-b', 'work', remote, other]);
-  const there = spawnSync(process.execPath, [FACTORY, 'next', 'demo', '--json'], { cwd: other, encoding: 'utf8', env: ws.env });
+  const there = spawnSync(process.execPath, [WORKSHOP, 'next', 'demo', '--json'], { cwd: other, encoding: 'utf8', env: ws.env });
   assert.equal(there.status, 0, there.stdout + there.stderr);
   assert.equal(JSON.parse(there.stdout).stage, 'design-direction');
 
@@ -491,14 +491,14 @@ test('a confirmed stage is pushed, and a push that fails is said plainly', () =>
 
 test('in a cloud session: started above the repository, on a new machine, with the user\'s words in an envelope', () => {
   const { ws, above } = cloned();
-  const from = (args) => spawnSync(process.execPath, [FACTORY, ...args], { cwd: above, encoding: 'utf8', env: ws.env });
+  const from = (args) => spawnSync(process.execPath, [WORKSHOP, ...args], { cwd: above, encoding: 'utf8', env: ws.env });
   const prompt = (text) => spawnSync(process.execPath, [GUARD, 'prompt'], { cwd: above, input: JSON.stringify({ cwd: above, prompt: text }), encoding: 'utf8', env: ws.env });
 
   // The workspace is made inside the repository, not beside it, and found again from above.
   let r = from(['init', 'demo', '--name', 'Demo']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(fs.existsSync(path.join(ws.root, 'demo', 'state.json')));
-  assert.ok(!fs.existsSync(path.join(above, 'factory')));
+  assert.ok(!fs.existsSync(path.join(above, 'workshop')));
   assert.equal(JSON.parse(from(['next', 'demo', '--json']).stdout).stage, 'spec');
 
   ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'notes', '01.md') } });

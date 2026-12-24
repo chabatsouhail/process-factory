@@ -2,7 +2,7 @@
 
 A stage is a phase of the work. The user sees its title (Business Analysis, Wireframing); files and commands use its id (`spec`, `wireframes`). Each section below starts with the id.
 
-All paths are inside the solution folder `factory/<slug>/` unless stated. A stage is complete when its files exist, say what this page asks, and trace to the spec.
+All paths are inside the solution folder `workshop/<slug>/` unless stated. A stage is complete when its files exist, say what this page asks, and trace to the spec.
 
 ## spec: Business Analysis (steps 1 and 2: process research, user research)
 
@@ -28,8 +28,8 @@ The rules for interaction and content are set once, here, before any screen is d
 `design/direction/system/` (this solution's own copy of the rules of the shared design system)
 - `begin` puts it there: the rules of the latest published version, or an empty template when the workspace has none yet. The first design direction of a workspace builds version 1 in it. Later directions reuse it and extend it only with what other solutions would reuse.
 - `system.json` (version, the name as shown and the tone with their sources, interface languages, changelog), `patterns.md`, `content-guide.md`.
-- The name as shown to users and the tone of voice are the user's, from the Brand section of `factory/profile.md` or the notes. The logo, the colours and the typefaces are not asked for at this stage.
-- A copy that differs from every published version is a new version: set `version` to the latest published number plus one and add a changelog line. The orchestrator publishes it to `factory/design-system/versions/` when the user confirms this stage, and not before. Nobody edits the published versions.
+- The name as shown to users and the tone of voice are the user's, from the Brand section of `workshop/profile.md` or the notes. The logo, the colours and the typefaces are not asked for at this stage.
+- A copy that differs from every published version is a new version: set `version` to the latest published number plus one and add a changelog line. The orchestrator publishes it to `workshop/design-system/versions/` when the user confirms this stage, and not before. Nobody edits the published versions.
 
 `design/direction/`
 - `interaction.md`: interaction principles per human actor and device, from the work context in the spec.
@@ -54,7 +54,7 @@ Maker: the UX Designer (`solution-designer`). Auditors: the Design QA Analyst (`
 
 `design/information-architecture.md`
 - The platform restated from the spec with what it means for layout: screen size, input, connectivity.
-- The structure of the application: areas, screens, and the navigation between them, named in the business's vocabulary from the glossary and following the content guide. Flows follow the interaction principles of the direction.
+- The structure of the application: areas, screens, and the navigation between them, named in the user's vocabulary from the glossary and following the content guide. Flows follow the interaction principles of the direction.
 - A table mapping every task to its home screen and the number of steps to reach it from the actor's starting point. The most frequent task of each actor is reachable in the fewest steps.
 - What each role sees and does not see, from the rules of kind permission.
 
@@ -67,9 +67,9 @@ Maker: the UX Designer (`solution-designer`). Auditors: the Design QA Analyst (`
 - Each screen shows placement, controls and states: empty, loading, filled, error, and the entity state it displays, using the interaction patterns of the design system. Controls are named plainly and consistently (table, form field, status badge, primary button), because the visual design system stage styles exactly the components these screens use.
 - `design/wireframes/messages.json`: the wording of every message of the catalog, one text per message and per interface language, following the content guides and saying what the catalog entry says it must. This file is the one source of every message's words for the prototype, the code and the operator guides. The orchestrator refuses the stage while a message lacks its wording in any language.
 - Every exception path has a screen or a visible state on a screen. Every system rule that can refuse an action shows its message, worded exactly as in `messages.json`, marked `data-message="MSG-01"` where it appears.
-- `design/wireframes/additions.md`, only if a screen needs an interaction pattern the direction lacks: see "What the direction did not foresee" in the factory rules. Components need no declaration here: they get their look in the next stage.
+- `design/wireframes/additions.md`, only if a screen needs an interaction pattern the direction lacks: see "What the direction did not foresee" in the workshop rules. Components need no declaration here: they get their look in the next stage.
 - Layout fits the platform and devices in the spec. Labels use the interface language in the spec.
-- Sample data is realistic for the business. No lorem ipsum.
+- Sample data is realistic for what the product is for. No lorem ipsum.
 
 ## visual-system: Visual Design (the look for steps 6 to 8)
 
@@ -82,7 +82,7 @@ The look is made here, after the wireframes and before the prototype, so that it
 - The visual direction: how the look is applied in this solution (density, hierarchy, light and dark), and any solution-only additions with the reason they stay out of the shared system. Solution-only tokens in `design/visual/tokens.json`, if any.
 
 `design/visual/system/` (this solution's own copy of the look of the shared design system)
-- `begin` puts it there: the look of the latest published version, or an empty template when the workspace has no look yet. The first visual design system stage of a workspace builds the look, from the brand facts the user gave in the Brand section of `factory/profile.md` or in the notes. Later ones reuse it and add only the components their wireframes use and the system lacks.
+- `begin` puts it there: the look of the latest published version, or an empty template when the workspace has no look yet. The first visual design system stage of a workspace builds the look, from the brand facts the user gave in the Brand section of `workshop/profile.md` or in the notes. Later ones reuse it and add only the components their wireframes use and the system lacks.
 - `look.json` (version, the logo, the colours and the typefaces with their sources, changelog), `tokens.json`, `components.md`, `preview/index.html`, and `assets/` for a logo.
 - A copy that differs from every published version is a new version, numbered and published as at the design direction. The rules of the system are carried into that version unchanged.
 - `design/visual/system-lock.json` is the pin for the look, written by the orchestrator at submit. Do not write it.
@@ -98,7 +98,7 @@ On a solution whose look was made in its design direction, before this stage exi
 Maker: the UI Designer (`ui-designer`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`).
 
 `design/prototype/`: a clickable prototype in plain HTML, CSS and a little JavaScript, no build step, opened by double click. `index.html` is the entry, with a way to choose the actor.
-- `design/prototype/tokens.css` is written by `factory.mjs generate <slug>` from the look of the solution's design system, the solution-only tokens of the visual design system stage and `design/prototype/tokens.json` if the prototype added any. Every screen links it and takes every colour, type size and spacing from it. Nobody edits it, and the orchestrator refuses a prototype whose copy differs.
+- `design/prototype/tokens.css` is written by `workshop.mjs generate <slug>` from the look of the solution's design system, the solution-only tokens of the visual design system stage and `design/prototype/tokens.json` if the prototype added any. Every screen links it and takes every colour, type size and spacing from it. Nobody edits it, and the orchestrator refuses a prototype whose copy differs.
 - The real visual layer: hierarchy, type, colour, components, taken only from the look of the solution's design system (`design/visual/system/`), the solution-only additions of `design/visual/visual.md`, and what `design/prototype/additions.md` declares. Contrast and touch targets meet what the system sets for each device.
 - Messages are worded exactly as in `design/wireframes/messages.json`.
 - Each task can be walked from start to done with sample data, including its exception paths. State changes are simulated in the page. One file per screen with a `<title>` that names it, nothing fetched from the network: the user clicks through the prototype on the review page and comments on it.
@@ -115,7 +115,7 @@ The UX Researcher walks every task as each actor and reports where an operator w
 Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (`architecture-auditor`), the Domain Expert (`domain-guardian`).
 
 `architecture/architecture.md`
-- The stack and hosting, taken from the spec or the factory profile when given, otherwise proposed with reasons and alternatives. What the platform or framework already provides and will be configured, and what will be written.
+- The stack and hosting, taken from the spec or the workshop profile when given, otherwise proposed with reasons and alternatives. What the platform or framework already provides and will be configured, and what will be written.
 - Components and how they talk. Integration with existing systems named in the spec.
 - For each workflow step: the operation that realizes it, who may call it, which rules it enforces, which record it writes.
 - State machines for each lifecycle entity, exactly the transitions of the spec.
@@ -158,7 +158,7 @@ Maker: the Solution Architect (`architect`). Auditors: the Principal Architect (
 }
 ```
 
-- `code_paths` and `test_paths` are folders in the project, outside `factory/`. Folder names used for generated files (`build`, `dist`, `vendor`, `coverage`, `node_modules` and the like) are not read by the factory and are refused as code or test paths.
+- `code_paths` and `test_paths` are folders in the project, outside `workshop/`. Folder names used for generated files (`build`, `dist`, `vendor`, `coverage`, `node_modules` and the like) are not read by the workshop and are refused as code or test paths.
 - `project_files` lists every single file outside the code and test folders that the product needs to be installed, tested and started: the package manifest and its lock file, a build or container file at the top of the project. They are locked, saved and exported with the build like the code. **The product is what the plan names and nothing else**: the orchestrator runs the tests, tries an edition and exports from a clean copy that holds only the code folders, the test folders and these files, so a file the product needs and the plan does not name makes the tests fail there. Never list a file that holds a secret, a local settings file, or a folder.
 - `not_secrets` is almost always left out. The orchestrator refuses to save, copy or export a file in the product that looks like a secret (a private key, a key store, a credentials file, a token in the text). A file that looks like one and is none, such as a key made only for the tests, is listed here with the reason, and the user is shown the list before every export.
 - `extensions` has one entry per extension of the spec: a code folder inside a code path and a tests folder inside a test path, below their top, used by nothing else. Leave the list out when the spec has no extension. An extension that keeps no data of its own says so in its entry, with the reason: `"stores_no_data": "It only prints labels from the core's records"`. Every other extension needs the data-survival test described under "What is built". A slice covers the core or one extension, never a mix, so that each is built and checked on its own. The deployment guide and the generated files belong to the shared code.
@@ -196,7 +196,7 @@ A build that is reworked or reopened for a defect keeps the sprints it passed: t
 
 - Code in `code_paths`, tests in `test_paths`, from the confirmed architecture. Nothing the spec does not ask for.
 - Every system rule, transition and exception is named by id in the code where it is enforced and in a test that proves it. The orchestrator refuses a sprint pass and a build pass otherwise.
-- The screens follow the confirmed prototype and the solution's design system. `factory.mjs generate <slug>` writes the tokens to `tokens_path` and the message wording to `messages_path`. No screen hard-codes a colour, type size or spacing, and no message is typed into the code: the code reads it from the messages file by its `MSG-` id. The orchestrator refuses a sprint or a build whose two files differ from what it generates.
+- The screens follow the confirmed prototype and the solution's design system. `workshop.mjs generate <slug>` writes the tokens to `tokens_path` and the message wording to `messages_path`. No screen hard-codes a colour, type size or spacing, and no message is typed into the code: the code reads it from the messages file by its `MSG-` id. The orchestrator refuses a sprint or a build whose two files differ from what it generates.
 - Every message id is used in the code where its rule or exception is enforced. The orchestrator refuses a build pass while a message id appears nowhere in the code outside the generated file, unless everything the message covers is listed under `not_in_code`. The Head of Design checks the screens against the prototype and the system.
 - **An extension keeps its data.** Switching an extension off hides it and never deletes what it stored. For every extension that keeps data, a test in that extension's tests folder proves it, with exactly this title: `<X-id> keeps its data when it is switched off and on again` (for example `X-01 keeps its data when it is switched off and on again`). It stores something through the extension, runs the product without the extension, runs it with the extension again, and finds what it stored. The orchestrator refuses the build without it, unless the plan says the extension stores no data.
 - **No secret in the product.** A password, key or token is read from the local settings, which are never saved, copied or exported, and the deployment guide names it. The orchestrator refuses a sprint, a build, a trial copy and an export that hold a file which looks like a secret.
@@ -224,11 +224,11 @@ When a confirmed build is reopened, the confirmed release stays in `locks/build/
 
 ## rollout: Rollout and Adoption (steps 11, 12 and 13: selective deployment, hypercare, full deployment)
 
-Maker: the Implementation Manager (`rollout-planner`). Auditors: the Release Manager (`release-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`). The factory prepares the rollout. The user carries it out.
+Maker: the Implementation Manager (`rollout-planner`). Auditors: the Release Manager (`release-auditor`), the Head of Design (`design-lead`), the Domain Expert (`domain-guardian`). The workshop prepares the rollout. The user carries it out.
 
 `rollout/rollout-plan.md`
-- The go-live checklist, first: every step from the confirmed build to a running system on the real hosting, in order, taken from the deployment guide. Each step is marked ready, or the user's own to do (an account to open, a domain, a credential, a payment, a decision). The factory deploys nothing to real hosting itself.
-- Selective deployment: the limited scope proposed for going live with real operators doing real work (which site, team, shift or product line, and why), entry conditions, data to load, the accounts and roles to create, training per actor from the tasks, the fallback if it must be stopped.
+- The go-live checklist, first: every step from the confirmed build to a running system on the real hosting, in order, taken from the deployment guide. Each step is marked ready, or the user's own to do (an account to open, a domain, a credential, a payment, a decision). The workshop deploys nothing to real hosting itself.
+- Selective deployment: the limited scope proposed for going live with real operators doing real work (which people, place, team or period, and why; for a product with one user, that person for a first period of real use), entry conditions, data to load, the accounts and roles to create, training per actor from the tasks, the fallback if it must be stopped.
 - How each success measure of the goal and each outcome measure will be read during the pilot, with its starting value to collect before go-live.
 
 `rollout/guides/<actor-name>.md`
@@ -237,9 +237,9 @@ Maker: the Implementation Manager (`rollout-planner`). Auditors: the Release Man
 - Training per actor uses these guides. The orchestrator refuses to submit the rollout while a human actor has no guide. The Head of Design audits the wording and screen references; the Release Manager audits coverage.
 
 `rollout/hypercare.md`
-- The intensive support period: who is on the floor and when, how operators report a problem, how fast each kind of problem is answered, the daily review, and exit criteria.
+- The intensive support period: who gives support and when, how operators report a problem, how fast each kind of problem is answered, the daily review, and exit criteria.
 - A learning log template: each learning in the operator's or the user's own words, with where and when it was seen. The user brings the log to `/atelier:build`, where each learning is sorted (core, setting, extension, usability problem or defect) and becomes a change.
 
 `rollout/full-deployment.md`
 - The conditions that the selective deployment must have proven before committing everywhere, the order of the wider rollout, and the support model after it.
-- The next client: what a new client is asked about how they work, which settings they must give a value, and which extensions exist for them to choose from, each named with what it adds, and which editions exist already.
+- The next client, when the product is meant for more than one: what a new client is asked about how they work, which settings they must give a value, and which extensions exist for them to choose from, each named with what it adds, and which editions exist already.

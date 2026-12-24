@@ -20,9 +20,11 @@ export const EDITIONS_DIRNAME = 'editions';
 // given extensions, and no other edition may take its name.
 export const BASE = 'base';
 export const BASE_NAME = 'Base';
-export const EXPORT_MARKER = '.factory-export.json';
+export const EXPORT_MARKER = '.workshop-export.json';
+export const EXPORT_MARKERS = [EXPORT_MARKER, '.factory-export.json']; // the second is what exports made before version 0.14 hold
 // The mark of a copy that "run" made for trying. It is never a delivery.
-export const RUN_MARKER = '.factory-run.json';
+export const RUN_MARKER = '.workshop-run.json';
+export const RUN_MARKERS = [RUN_MARKER, '.factory-run.json'];
 const EDITION_KEYS = ['edition', 'name', 'for', 'extensions', 'settings', 'notes'];
 
 const slash = (p) => p.split(path.sep).join('/');
@@ -99,7 +101,7 @@ function gitFiles(projectDir) {
 // `missing`. A copy holds what the build plan names and nothing else: the
 // files under its code and test folders, and the single files it lists under
 // "project_files". Whatever else lies in the project (another product, a
-// key, a tool's settings, the factory's own folder) is never part of it.
+// key, a tool's settings, the workshop's own folder) is never part of it.
 // Left out as well: local settings files, logs, databases, what the plan
 // lists under "ignore_paths", and the folders of the missing extensions.
 // `secrets` names the files that look like a key, a token or a password
@@ -122,7 +124,7 @@ export function productFiles(projectDir, rootDir, plan, missing = []) {
   for (const rel of [...new Set([...listed, ...single])].sort()) {
     if (!single.has(rel) && !under(dirs, rel)) continue;
     const abs = path.resolve(projectDir, rel);
-    if (isInside(rootDir, abs) || isRuntimeFile(abs) || under(out, rel) || under(ignored, rel) || rel === EXPORT_MARKER || rel === RUN_MARKER) continue;
+    if (isInside(rootDir, abs) || isRuntimeFile(abs) || under(out, rel) || under(ignored, rel) || EXPORT_MARKERS.includes(rel) || RUN_MARKERS.includes(rel)) continue;
     let st;
     try { st = fs.statSync(abs); } catch { continue; }
     if (!st.isFile()) continue;
@@ -136,7 +138,7 @@ export function productFiles(projectDir, rootDir, plan, missing = []) {
 
 export const secretLines = (secrets) => secrets.map((x) => `${x.rel} (${x.why})`);
 
-// Every file under a folder, also those the factory does not read elsewhere
+// Every file under a folder, also those the workshop does not read elsewhere
 // (a folder named build or dist is part of a copy if the product holds it).
 export function allFiles(dir) {
   const out = [];
@@ -153,12 +155,12 @@ export function allFiles(dir) {
 
 // The fingerprint of every file of a folder, without the export marker.
 export function fileDigests(dir) {
-  return Object.fromEntries(allFiles(dir).map((f) => slash(path.relative(dir, f))).filter((rel) => rel !== EXPORT_MARKER).map((rel) => [rel, sha256(fs.readFileSync(path.join(dir, rel)))]));
+  return Object.fromEntries(allFiles(dir).map((f) => slash(path.relative(dir, f))).filter((rel) => !EXPORT_MARKERS.includes(rel)).map((rel) => [rel, sha256(fs.readFileSync(path.join(dir, rel)))]));
 }
 
 // One fingerprint of a folder's files, without the export marker.
 export function treeDigest(dir) {
-  return sha256(allFiles(dir).map((f) => slash(path.relative(dir, f))).filter((rel) => rel !== EXPORT_MARKER).map((rel) => `${rel}\0${sha256(fs.readFileSync(path.join(dir, rel)))}`).join('\n'));
+  return sha256(allFiles(dir).map((f) => slash(path.relative(dir, f))).filter((rel) => !EXPORT_MARKERS.includes(rel)).map((rel) => `${rel}\0${sha256(fs.readFileSync(path.join(dir, rel)))}`).join('\n'));
 }
 
 // Copies the product into `dest` without the extensions named in `missing`.
@@ -237,10 +239,10 @@ export function targetProblem({ target, projectDir, product, edition, release })
   const hasCommits = repository && git(dir, ['rev-parse', '--verify', '-q', 'HEAD']).status === 0;
   const present = allFiles(dir).map((f) => slash(path.relative(dir, f)));
   if (!present.length) return hasCommits ? { problem: `${place} has a history but no files and no record of an earlier export. Nothing was written. Tell the user.` } : { dir, repository, present, update: false };
-  if (exists(path.join(dir, RUN_MARKER))) return { problem: `${place} is a copy that "run" made for trying, not a delivery. Nothing was written. A copy for trying and an export are kept apart: name another folder.` };
+  if (RUN_MARKERS.some((m) => exists(path.join(dir, m)))) return { problem: `${place} is a copy that "run" made for trying, not a delivery. Nothing was written. A copy for trying and an export are kept apart: name another folder.` };
   let before = null;
-  try { before = readJson(path.join(dir, EXPORT_MARKER)); } catch { before = null; }
-  if (!before) return { problem: `${place} holds something else: ${present.length} file(s) (${present.slice(0, 5).join(', ')}${present.length > 5 ? ', …' : ''}) and no record of an earlier export from the factory. Nothing was written. An export goes to an empty place, or to one that holds an earlier export of the same product in the same edition.` };
+  try { before = readJson(path.join(dir, EXPORT_MARKERS.find((m) => exists(path.join(dir, m))) || EXPORT_MARKER)); } catch { before = null; }
+  if (!before) return { problem: `${place} holds something else: ${present.length} file(s) (${present.slice(0, 5).join(', ')}${present.length > 5 ? ', …' : ''}) and no record of an earlier export from the workshop. Nothing was written. An export goes to an empty place, or to one that holds an earlier export of the same product in the same edition.` };
   if (before.product !== product || before.edition !== edition) return { problem: `${place} holds an export of product "${before.product}", edition "${before.edition}", not of "${product}", edition "${edition}". Nothing was written. Each edition has a place of its own.` };
   if (before.content && treeDigest(dir) !== before.content) {
     const now = fileDigests(dir);

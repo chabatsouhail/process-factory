@@ -1,6 +1,6 @@
 ---
 name: process-spec
-description: "The method for turning what a person says about their business process into a complete, machine-checkable process spec. It covers the product goal, the eight-part process model (entity, workflow, events, actors, rules, records, outcome, exceptions), how to ask about vague or missing domain knowledge instead of guessing, and the spec.json format with its gap checker. Use it when writing, reviewing or revising a process spec, or when modelling a business process before designing software for it."
+description: "The method for turning what a person says about their idea, and the process it serves, into a complete, machine-checkable process spec. It covers the product goal, the eight-part process model (entity, workflow, events, actors, rules, records, outcome, exceptions), how to ask about vague or missing domain knowledge instead of guessing, and the spec.json format with its gap checker. Use it when writing, reviewing or revising a process spec, or when modelling a business process before designing software for it."
 ---
 
 # Process spec: from what people say to a model software can be built from
@@ -12,6 +12,13 @@ A solution succeeds or fails on two things that no agent can supply: **the produ
 ## What a process is
 
 > A PROCESS is one or more ACTORS executing a WORKFLOW that acts on and uses ENTITY instances, in response to and producing EVENTS, governed by RULES, toward an intended OUTCOME, with possible EXCEPTIONS, while leaving persistent evidence through RECORDS.
+
+Every piece of software serves a process, and the model fits any size of it. In a to-do list the entity is the task, which is open, done or dropped; the actor is the person who keeps the list; the workflow is noting a task, picking the next one and ticking it off; time brings the due date; the outcome is that nothing is forgotten. A company's leave requests fill the same eight parts with more roles, more rules and more evidence. So:
+
+- **Model the process that is there, at its own size.** One actor, one entity and a handful of rules is a complete model when that is the process. Never add a role, an approval, a permission or a report to make it look like a company.
+- **A record is whatever must still be there later**, whether an auditor asks for it or the person only wants their note back tomorrow.
+- **The actor may be the user themselves**, or anyone who picks up the product. "Where they work" then means where and when they use it: on the sofa, on the train, between two calls.
+- Speak of a company, staff, clients or a site only when the user did.
 
 Entities persist through states and have lifecycles. Events happen. Workflows coordinate the actions and decisions that cause or respond to those events and to entity state transitions. Records preserve the evidence.
 
@@ -38,13 +45,13 @@ The user does not fill in a form. They talk about what they want in whatever ord
 2. Sort what they said into the goal and the eight parts. Use their vocabulary for names. Add a glossary entry when a term could be misread.
 3. For each entity, draw the lifecycle: the initial state, every state after it, what causes each transition, and where it ends.
 4. Walk each workflow step and ask of it: who does it, to what, under which rules, leaving which record, and what can go wrong here.
-5. Decide the platform from the user research: where each actor stands when they do the work, on what device, under what pressure. Take the stack and hosting from what the user said or from the factory profile. Leave them open if neither says.
-6. Mark each rule as core (true for every client), config (true with a setting whose value varies by company) or extension (part of an optional piece that some clients do without). Standardize the invariant, configure the variation. An extension is named after what it does, never after a client, is listed under `extensions`, and everything that belongs to it says so. The core never depends on it. When a core feature must be left out for some clients, it moves into an extension of its own; `check` lists what in the core would break, and that list goes to the user. The format reference has the rules.
+5. Decide the platform from the user research: where each actor stands when they do the work, on what device, under what pressure. Take the stack and hosting from what the user said or from the workshop profile. Leave them open if neither says.
+6. Mark each rule as core (true for every client), config (true with a setting whose value varies by client) or extension (part of an optional piece that some clients do without). Standardize the invariant, configure the variation. An extension is named after what it does, never after a client, is listed under `extensions`, and everything that belongs to it says so. The core never depends on it. When a core feature must be left out for some clients, it moves into an extension of its own; `check` lists what in the core would break, and that list goes to the user. The format reference has the rules.
 7. List what you could not ground.
 
 ## What to do with a gap
 
-When knowledge is missing, vague or contradictory, do not fill it with what is usual in the industry, what the law probably says or what similar software does. Choose one of two honest forms.
+When knowledge is missing, vague or contradictory, do not fill it with what is usual elsewhere, what the law probably says or what similar software does. Choose one of two honest forms.
 
 - **Assumption**: you can state a specific, likely answer. Write it as an assumption linked to the ids it affects, with `confirmed: false`. The user sees it as "I assumed X. Right?".
 - **Open question**: you cannot state a likely answer, or the candidates differ in a way that changes the design. Write the question, linked to the ids it affects. Mark it `blocking: false` only when the build would be the same whatever the answer.
@@ -59,7 +66,7 @@ Probe where processes usually break, because users describe the normal path and 
 - What happens at the limits: zero, maximum, duplicate, partial, overlapping, out of order?
 - What does time do: deadlines, reminders, expiry, period closing?
 - Who is allowed to see and do what, and who must never?
-- What must be provable to an auditor, a customer or a court later?
+- What must be kept or provable later, for the person themselves or for anyone else?
 
 ## Asking well
 
@@ -80,11 +87,11 @@ The spec is `spec.json` in the solution folder. Read [reference/spec-format.md](
 The gap checker is deterministic and decides whether a spec may go to audit:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" check <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>
 ```
 
 - `GAP` lines are holes in the model: an entity with no lifecycle, a state nothing leads out of, a rule nothing enforces, an exception with no handling, a workflow nothing starts.
 - `ASK USER` lines are points only the user can settle: the unconfirmed goal, unconfirmed assumptions, unanswered blocking questions.
 - `WARNING` lines are for judgement: vague wording, a workflow with no exception, an outcome with no measure.
 
-A clean check is necessary and not sufficient. The checker cannot tell whether the model is true to the business. That is what the user's confirmation, the Lead Business Analyst and the Domain Expert are for.
+A clean check is necessary and not sufficient. The checker cannot tell whether the model is true to the process as the user knows it. That is what the user's confirmation, the Lead Business Analyst and the Domain Expert are for.

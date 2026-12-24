@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FACTORY = path.join(PLUGIN, 'scripts', 'factory.mjs');
+const WORKSHOP = path.join(PLUGIN, 'scripts', 'workshop.mjs');
 const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
 const EXAMPLE_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-spec.json');
 
@@ -20,12 +20,12 @@ function workspace(under = os.tmpdir()) {
   // A product's own tests, run by the orchestrator, are not a part of this test run.
   delete env.NODE_TEST_CONTEXT;
   const run = (...args) => {
-    const r = spawnSync(process.execPath, [FACTORY, ...args], { cwd: dir, encoding: 'utf8', env });
+    const r = spawnSync(process.execPath, [WORKSHOP, ...args], { cwd: dir, encoding: 'utf8', env });
     return { ok: r.status === 0, out: r.stdout + r.stderr };
   };
   const must = (...args) => {
     const r = run(...args);
-    assert.ok(r.ok, `factory ${args.join(' ')} failed:\n${r.out}`);
+    assert.ok(r.ok, `workshop ${args.join(' ')} failed:\n${r.out}`);
     return r.out;
   };
   const guard = (mode, input) => {
@@ -34,7 +34,7 @@ function workspace(under = os.tmpdir()) {
   };
   // The user writes a message.
   const say = (prompt) => guard('prompt', { prompt });
-  const root = path.join(dir, 'factory');
+  const root = path.join(dir, 'workshop');
   const write = (rel, content) => {
     const file = path.join(root, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -276,7 +276,7 @@ function passSprints(ws, slug = 'demo') {
 
 export {
   SPRINT_REPORT, BUILDER_REPORT, mustProve, sprintHandIn, sprintCheck, passSprints,
-  PLUGIN, FACTORY, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
+  PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
 };

@@ -24,7 +24,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 
 ```json
 {
-  "factory_spec": 1,
+  "workshop_spec": 1,
   "version": 1,
   "solution": {},
   "goal": {},
@@ -51,7 +51,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 
 | Field | Meaning |
 | --- | --- |
-| problem | The problem in the business today |
+| problem | The problem as it is today |
 | statement | What the product must achieve |
 | success_measures | List: how anyone will know it is achieved |
 | confirmed_words | The user's own words confirming the goal. Empty until they confirm. Only the Project Manager (the lead conversation) fills it. |
@@ -67,7 +67,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | hosting | Where it runs, or "open" |
 | ui_language | Language or languages of the interface |
 | constraints | Anything fixed up front: a client's hosting, offline use, an existing system to integrate |
-| source | Where these decisions came from: the user, the factory profile, or a recommendation from the research |
+| source | Where these decisions came from: the user, the workshop profile, or a recommendation from the research |
 
 A platform or stack the user named is a constraint. A recommended one is an assumption until the user confirms it, so add a matching assumption.
 
@@ -137,7 +137,7 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 ## config
 
-`{ "id", "name", "description", "default", "used_by": [] }`. The configurable variation: settings that differ between companies without changing the core. `default` is the standard value; an edition's own value is kept in that edition's record, not here. A setting that only an extension uses names it (`"extension": "X-01"`).
+`{ "id", "name", "description", "default", "used_by": [] }`. The configurable variation: settings that differ between clients without changing the core. `default` is the standard value; an edition's own value is kept in that edition's record, not here. A setting that only an extension uses names it (`"extension": "X-01"`).
 
 ## extensions
 
@@ -168,7 +168,7 @@ When answered, put the user's answer in `answer` and work it into the model.
 
 ## glossary
 
-`{ "term", "definition" }`. The user's vocabulary, so every later agent names things the way the business does.
+`{ "term", "definition" }`. The user's vocabulary, so every later agent names things the way the user does.
 
 ## Where an item comes from (imported products only)
 

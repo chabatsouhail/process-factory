@@ -1,11 +1,15 @@
 ---
-name: factory-rules
-description: "The working rules of the atelier pipeline that every maker and auditor agent follows. It covers the nine stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a factory workspace (a folder named factory with a spec.json per solution)."
+name: workshop-rules
+description: "The working rules of the atelier pipeline that every maker and auditor agent follows. It covers the nine stages and their order, the workspace layout, traceability ids, how a process spec maps onto software, how audits are graded, how domain questions are raised, and what an agent reports back. Use it whenever doing or checking work on a solution inside a workshop workspace (a folder named workshop with a spec.json per solution)."
 ---
 
-# Factory rules
+# Workshop rules
 
-The factory turns a process spec into a working solution through nine stages. One orchestrator script owns the order. Makers do the work of a stage, auditors check it with a clean slate, and the user confirms last. These rules bind every agent.
+The workshop turns a process spec into a working solution through nine stages. One orchestrator script owns the order. Makers do the work of a stage, auditors check it with a clean slate, and the user confirms last. These rules bind every agent.
+
+The product can be any software solution, from a notepad for one person to a system for a whole company. What these documents call the *domain* is whatever the product is about, and a *domain fact* is a fact about how its process works that only the user knows. An *operator* is anyone who uses the product, a *client* is anyone it is made for. Read each rule at the size of the product: with one user and no roles there are no permissions between roles to check, and a pilot is a few days of real use. Nothing is skipped, and nothing is invented to fill a page.
+
+In a product that was started before version 0.14 the `workshop/` folder is called `factory/`. It keeps that name: read `workshop/` in every document as the folder that is there.
 
 ## The nine stages
 
@@ -33,14 +37,14 @@ Each stage runs the same cycle: **work, submit, audit, user confirmation**. A fa
 
 **Paper, then proof.** In phases 1 to 7 every rule and exception is checked on paper: auditors read it and walk it by hand. From phase 8 on each one is proven by a test that runs. Never tell the user that something was tested when it was read.
 
-A run goes all the way: through all nine stages, until the finished product is ready to deploy. Every stage hands the next one what it needs for that, and the build ends with a product that someone who was not there can put on its hosting from the written guide. The factory itself never deploys to real hosting, opens accounts or spends money. Those steps are the user's.
+A run goes all the way: through all nine stages, until the finished product is ready to deploy. Every stage hands the next one what it needs for that, and the build ends with a product that someone who was not there can put on its hosting from the written guide. The workshop itself never deploys to real hosting, opens accounts or spends money. Those steps are the user's.
 
 What each stage must produce is in [reference/stages.md](reference/stages.md). How audits are graded and reported is in [reference/audit-standard.md](reference/audit-standard.md). Read the section for your stage before you start.
 
 ## The orchestrator decides
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" <command>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" <command>
 ```
 
 Only the Project Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `reopen`, `prove`, `import`, `take-version`, `keep-pin`, `answer`, `restore`, `review`, `save`, `sync`, `branch`, `edition`, `strike`, `unchecked` and `accept-state`. Agents never run them and never edit `state.json`. The orchestrator signs its state files, and the hooks refuse a shell command that writes to them, to the record of the user's messages, to the locks, to the proofs or to the orchestrator's switches: a refusal is reported, never worked around. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `changes`, `sprint <slug>` (the board), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens and the message wording into their work.
@@ -48,7 +52,7 @@ Only the Project Manager (the lead conversation) runs the commands that move the
 Every maker, and every auditor that has a shell, starts with:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" verify <slug> --stage <your stage>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" verify <slug> --stage <your stage>
 ```
 
 **The auditors that only read have no shell.** The Lead Business Analyst, the Domain Expert, the Design QA Analyst, the Principal Architect and the Release Manager run no command. At every hand-in the orchestrator writes a brief for the round, `reports/<stage>/brief-r<round>.md` (for a sprint, `reports/build/sprints/<slice>/brief-r<round>.md`): whether the earlier phases are confirmed and unchanged, the gap checker, the trace, the design system, the change that is running, where the solution stands, and the fingerprint of what was handed in. They start by reading it, and nobody edits it.
@@ -58,7 +62,7 @@ If `verify` refuses, or the brief says NOT IN ORDER, stop and report the refusal
 ## Workspace
 
 ```
-factory/
+workshop/
   profile.md                 standing technology defaults and brand facts for every solution
   workspace.json             the branch every session saves to. The orchestrator's. Hands off.
   user-words/                everything the user wrote, word for word, one file per day, kept by
@@ -66,7 +70,7 @@ factory/
   design-system/versions/    the published versions of the shared design system (v1, v2, ...).
                              Written only by the orchestrator. Nobody edits them.
   <slug>/
-    notes/                   the user's words about the business, verbatim, their answers to
+    notes/                   the user's words about the process, verbatim, their answers to
                              questions, and the results of tests with real users
                              (usability-results-<date>.md)
     spec.json                the process spec, source of truth
@@ -110,7 +114,7 @@ factory/
     state.json               the orchestrator's own record. Hands off.
 ```
 
-The code itself lives in the project, outside `factory/`, in the folders the build plan names.
+The code itself lives in the project, outside `workshop/`, in the folders the build plan names.
 
 ## What the user sees: the review page
 
@@ -122,13 +126,13 @@ When the audits of a phase pass, and after every sprint, the orchestrator writes
 
 ## Nothing is lost
 
-The orchestrator commits and pushes the work after every command that moves it: each hand-in, each audit, each sprint, each confirmation. A save of work the user has not confirmed says so in its title. Every session saves to one branch per product, so a new session finds everything, confirmed or not. The user's own words are saved the moment they are sent. No agent runs git for the factory's files, and none needs to.
+The orchestrator commits and pushes the work after every command that moves it: each hand-in, each audit, each sprint, each confirmation. A save of work the user has not confirmed says so in its title. Every session saves to one branch per product, so a new session finds everything, confirmed or not. The user's own words are saved the moment they are sent. No agent runs git for the workshop's files, and none needs to.
 
 ## The goal and the domain come first
 
 Read the product goal in `spec.json` before anything else and hold your work against it. A screen, table, feature or rollout step that does not serve the goal does not belong. One that the goal needs and is missing is a gap.
 
-**Never guess domain knowledge and never ignore it.** The spec and the user's notes are the only sources of domain facts. When your stage needs a business fact they do not contain, or contains two that disagree, or one that is too vague to build from:
+**Never guess domain knowledge and never ignore it.** The spec and the user's notes are the only sources of domain facts. When your stage needs a domain fact they do not contain, or contains two that disagree, or one that is too vague to build from:
 
 1. Do not decide it yourself, and do not fall back on what is common practice.
 2. Carry on with everything that does not depend on it.
@@ -151,7 +155,7 @@ Every later artifact points back to the spec ids it realizes, written literally 
 - Code names the rule, transition or exception it implements in a comment at the point of enforcement, and reads each message from the generated messages file by its id, so the id stands where the message is used. Tests name what they prove in the test title.
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" trace <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>
 ```
 
 shows what is not yet traced anywhere. An id in a file that the spec does not define is an error in the file.
@@ -198,7 +202,7 @@ For you as an agent this means: when your stage runs again in a change, your tas
 
 ## Importing an existing product
 
-A product built without the factory is recorded as found, in five steps, before it is changed: `survey`, `process-found`, `design-found`, `architecture-found`, `rollout-found`. When your task message names one of these stages, read [reference/import.md](reference/import.md) before anything else and follow it. In short: you record what is there and change no file of the product; every fact read from the code names its file and line; what looks wrong is listed as "intended or bug?" and never fixed; a secret is named, never copied.
+A product built without the workshop is recorded as found, in five steps, before it is changed: `survey`, `process-found`, `design-found`, `architecture-found`, `rollout-found`. When your task message names one of these stages, read [reference/import.md](reference/import.md) before anything else and follow it. In short: you record what is there and change no file of the product; every fact read from the code names its file and line; what looks wrong is listed as "intended or bug?" and never fixed; a secret is named, never copied.
 
 After an import the product's nine stages stand confirmed "as found". What a change touches gets a slice of its own and is held to every standard of this document. What it does not touch stays as found: the trace does not ask old screens for messages, or old code for ids, until a change reaches them. The safety-net tests of the import are part of the product's tests and must pass after every change.
 
@@ -206,13 +210,13 @@ After an import the product's nine stages stand confirmed "as found". What a cha
 
 The Head of Design sets the rules in two stages, on top of a design system shared by every solution in the workspace (the `design-system` skill). The **design direction**, right after the spec, sets the interaction and content rules: tasks and wireframes depend on them. The **visual design system** stage, after the wireframes, makes the look: it styles the components those screens really use. Every later stage follows both: tasks and screens use the patterns and words, the wireframes word every message of the catalog, the prototype and the code take their tokens from a generated file, the code reads every message from a generated file, and the operator guides name screens exactly as the build shows them.
 
-**The system you read is your solution's own copy**: the rules in `design/direction/system/`, the look in `design/visual/system/`. It is the version this solution is designed against, whatever has been published since. Never read `factory/design-system/versions/` for your work.
+**The system you read is your solution's own copy**: the rules in `design/direction/system/`, the look in `design/visual/system/`. It is the version this solution is designed against, whatever has been published since. Never read `workshop/design-system/versions/` for your work.
 
-**Nothing is retyped.** `factory.mjs generate <slug>` writes `design/prototype/tokens.css` at the prototype stage, and the files the build plan names under `tokens_path` and `messages_path` at the build stage. The orchestrator refuses a prototype, a sprint or a build whose copy differs from what it generates. Nobody edits those files by hand: change the tokens or the wording at their source, then generate again.
+**Nothing is retyped.** `workshop.mjs generate <slug>` writes `design/prototype/tokens.css` at the prototype stage, and the files the build plan names under `tokens_path` and `messages_path` at the build stage. The orchestrator refuses a prototype, a sprint or a build whose copy differs from what it generates. Nobody edits those files by hand: change the tokens or the wording at their source, then generate again.
 
 **What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the screens that use it, why nothing in the system serves, and whether another solution would plausibly reuse it. A token added at the prototype goes in `design/prototype/tokens.json`. The Head of Design approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution. It can be promoted into the shared system later, as a change to the stage that owns that part of the system. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
 
-Brand facts (name, logo, colours, typefaces, tone) are the user's, like business facts. Nobody guesses one. The name and the tone are settled at the design direction; the logo, the colours and the typefaces at the visual design system stage.
+Brand facts (name, logo, colours, typefaces, tone) are the user's, like domain facts. Nobody guesses one. The name and the tone are settled at the design direction; the logo, the colours and the typefaces at the visual design system stage.
 
 ## Design for the user and the work
 

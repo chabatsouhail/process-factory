@@ -21,7 +21,7 @@ const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch
 const readData = (file) => { try { return readJson(file); } catch { return null; } };
 const list = (v) => (Array.isArray(v) ? v : []);
 
-// ---------- markdown, as far as the factory's own files use it ----------
+// ---------- markdown, as far as the workshop's own files use it ----------
 
 function inline(text) {
   let t = esc(text);
@@ -469,8 +469,8 @@ function stageTabs(ctx, spec, names) {
       return [
         tabPlain('What was found', block('Survey', `<p>${esc(survey.summary || '')}</p>${facts([['Verdict', survey.verdict === 'import' ? 'This product can be imported.' : survey.verdict === 'blocked' ? `<span class="warn">It cannot be imported as it is: ${esc(list(survey.blockers).join('; '))}</span>` : ''], ['Built with', esc(survey.stack)], ['Code in', esc(list(survey.code_paths).join(', '))], ['Its own tests in', esc(list(survey.test_paths).join(', ') || 'none')], ['Data', esc(survey.data)], ['Starts here', survey.can_start ? 'yes' : `no: ${esc(survey.cannot_reason || '')}`], ['Tests can run here', survey.can_run_tests ? 'yes' : `no: ${esc(survey.cannot_reason || '')}`], ['Safety-net tests will go in', `<code>${esc(survey.net_path)}</code> (the only place of the product that gains files)`], ['Estimated cost', survey.estimate ? `${esc(survey.estimate.agent_runs)} agent runs. ${esc(survey.estimate.note || '')}` : '']])}`)
           + block('Processes', `<h3>Processes it carries out</h3><ul>${list(survey.processes).map((x) => `<li>${esc(typeof x === 'string' ? x : x.name || JSON.stringify(x))}</li>`).join('')}</ul>`)
-          + block('Secrets', `<h3>Secrets it needs</h3><p class="muted">Named only. No secret is copied into the factory's files.</p>${table(['Secret', 'Kept in'], list(survey.secrets).map((x) => [esc(x.name), esc(x.where)]), 'It needs none.')}`)),
-        tabPlain('What the factory ran itself', block('Runs', `<p>The survey's claims were checked by running the product's own commands, not taken on trust.</p>${table(['What', 'Command', 'Result', 'Took'], ran, 'Nothing was run.')}${check.product_untouched ? '<p class="fixed">After the runs, every file of the product was compared with its fingerprint from before the import: nothing changed.</p>' : ''}`)),
+          + block('Secrets', `<h3>Secrets it needs</h3><p class="muted">Named only. No secret is copied into the workshop's files.</p>${table(['Secret', 'Kept in'], list(survey.secrets).map((x) => [esc(x.name), esc(x.where)]), 'It needs none.')}`)),
+        tabPlain('What the workshop ran itself', block('Runs', `<p>The survey's claims were checked by running the product's own commands, not taken on trust.</p>${table(['What', 'Command', 'Result', 'Took'], ran, 'Nothing was run.')}${check.product_untouched ? '<p class="fixed">After the runs, every file of the product was compared with its fingerprint from before the import: nothing changed.</p>' : ''}`)),
         tabDoc('The survey in full', file(`${IMPORT_DIRNAME}/survey.md`)),
       ];
     }
@@ -491,7 +491,7 @@ function stageTabs(ctx, spec, names) {
       tabPlain('Technology in plain words', block('Technology', facts([['Stack', esc(plan.stack)], ['Set up with', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run with', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Tested with', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Code in', esc(list(plan.code_paths).join(', '))], ['Tests in', esc(list(plan.test_paths).join(', '))]]))),
       tabCards('Architecture as found', cardsFromDoc(file('architecture/architecture.md'))),
       tabDoc('Data model', file('architecture/data-model.md')),
-      tabDoc('Where it falls short of the factory\'s standards', file('architecture/standards.md')),
+      tabDoc('Where it falls short of the workshop\'s standards', file('architecture/standards.md')),
       tabPlain('Safety net', block('Proof', `<p>These tests hold the product's behaviour as it is today. They pass on the untouched code, and must pass again after every later change.</p>${proofHtml(solutionDir, spec, names, trace)}`)),
     ];
     case 'rollout-found': return [tabDoc('How it runs today', file('rollout/as-found.md'))];
@@ -538,9 +538,9 @@ function checksTab(ctx) {
   const before = stageIndex(stageId) < stageIndex('build');
   const honest = importStep
     ? (stageId === 'survey'
-      ? 'No agent audits the survey. The factory checked it itself: it ran the product\'s own commands and compared every file of the product with its fingerprint from before.'
+      ? 'No agent audits the survey. The workshop checked it itself: it ran the product\'s own commands and compared every file of the product with its fingerprint from before.'
       : stageId === 'architecture-found'
-        ? 'The safety-net tests were run on the untouched product, and the factory ran the test command itself as well. Before and after this step, every file of the product was compared with its fingerprint from before the import.'
+        ? 'The safety-net tests were run on the untouched product, and the workshop ran the test command itself as well. Before and after this step, every file of the product was compared with its fingerprint from before the import.'
         : 'This step describes the product as it stands. The auditors checked the description against the code and the screens. Before and after it, every file of the product was compared with its fingerprint from before the import: nothing was changed.')
     : stageId === 'build'
     ? 'From this phase on, edge cases are tested for real: every rule, state change and exception the system must enforce names the test that proves it, and those tests are run.'
@@ -739,9 +739,9 @@ export function renderReview(ctx) {
   <div class="eyebrow">${esc(name)} · ${importStep ? 'Import step' : 'Phase'} ${stageIndex(stageId) + 1} of ${total}</div>
   <h1>${esc(stage.title)}</h1>
   <p><span class="status ${status.cls}">${esc(status.text)}</span></p>
-  <p class="muted">${importStep ? 'Recorded' : 'Built'} by the ${esc(makers.join(' and the '))}. Checked by ${stage.auditors.length ? `the ${esc(stage.auditors.map(roleTitle).join(', the '))}` : 'the factory itself, by running the product'}. You, the ${esc(USER_ROLE)}, confirm last.</p>
+  <p class="muted">${importStep ? 'Recorded' : 'Built'} by the ${esc(makers.join(' and the '))}. Checked by ${stage.auditors.length ? `the ${esc(stage.auditors.map(roleTitle).join(', the '))}` : 'the workshop itself, by running the product'}. You, the ${esc(USER_ROLE)}, confirm last.</p>
 </header>
-<p class="howto">This page was made by the factory from the files of this phase as they stand, on ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC. To comment, press Comment beside anything, then “Copy my comments” below and paste them into the chat: they are kept as your words and go back to the ${esc(makers.join(' and the '))}. Writing in the chat directly works just as well. Your comments are kept in this browser only until you paste them into the chat: nothing reaches the factory before that, and another browser or device does not have them.</p>
+<p class="howto">This page was made by the workshop from the files of this phase as they stand, on ${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC. To comment, press Comment beside anything, then “Copy my comments” below and paste them into the chat: they are kept as your words and go back to the ${esc(makers.join(' and the '))}. Writing in the chat directly works just as well. Your comments are kept in this browser only until you paste them into the chat: nothing reaches the workshop before that, and another browser or device does not have them.</p>
 <nav class="tabs" role="tablist"><div class="in"></div></nav>
 <main>
 ${tabs.map((t) => `<div class="tab" data-label="${esc(t.label)}"${t.wide ? ' data-wide="1"' : ''} hidden>\n${t.html}\n</div>`).join('\n')}
@@ -769,7 +769,7 @@ export function renderReviewIndex({ solutionDir, slug, state }) {
   }).join('\n');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(name)}: review pages</title><style>${STYLE}</style></head>
-<body><header class="top"><div class="eyebrow">Review pages</div><h1>${esc(name)}</h1><p class="muted">One page per phase, made by the factory from the files of that phase when its audits pass, and again when you confirm it.</p></header>
+<body><header class="top"><div class="eyebrow">Review pages</div><h1>${esc(name)}</h1><p class="muted">One page per phase, made by the workshop from the files of that phase when its audits pass, and again when you confirm it.</p></header>
 <main><ul class="phases">${rows}</ul></main></body></html>
 `;
 }

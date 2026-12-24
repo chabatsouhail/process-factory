@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
+  ROOT_NAMES, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS,
 } from './lib.mjs';
@@ -110,7 +110,7 @@ function onEdit(input) {
   if (!raw) return;
   const target = path.resolve(input.cwd || process.cwd(), raw);
   const root = findRoot(path.dirname(target)) || findRoot(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
-  if (!root || !exists(path.join(root, ROOT_MARKER))) return;
+  if (!root) return;
 
   // The first file edit in a workspace starts the user-message counter. From
   // then on the orchestrator knows the hooks are running, and a stage can be
@@ -123,12 +123,12 @@ function onEdit(input) {
     const base = path.basename(target);
     const segments = path.relative(root, target).split(path.sep);
     const inLocks = segments[1] === LOCKS_DIRNAME;
-    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || base === ROOT_MARKER || base === LOCK_FILE || inLocks || (segments.length === 1 && base === WORKSPACE_FILE)) {
-      deny('This file belongs to the atelier orchestrator. Change stages only through scripts/factory.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
+    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || ROOT_NAMES.some((n) => n.marker === base) || base === LOCK_FILE || inLocks || (segments.length === 1 && base === WORKSPACE_FILE)) {
+      deny('This file belongs to the atelier orchestrator. Change stages only through scripts/workshop.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
       return;
     }
     if (segments[1] === REVIEW_DIRNAME) {
-      deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/factory.mjs review <slug> <stage>');
+      deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/workshop.mjs review <slug> <stage>');
       return;
     }
     if ((segments[1] === IMPORT_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json' || (segments[1] === 'reports' && /^brief-r\d+\.md$/.test(base))) {
@@ -136,11 +136,11 @@ function onEdit(input) {
       return;
     }
     if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {
-      deny('This belongs to the orchestrator: the edition chosen for trying, the copy made to try it, and the exports. A copy is made again each time, so an edit there is lost and never reaches the product. Change the product in its own code, through the build, and the choice with: node scripts/factory.mjs run <slug> --edition <name>');
+      deny('This belongs to the orchestrator: the edition chosen for trying, the copy made to try it, and the exports. A copy is made again each time, so an edit there is lost and never reaches the product. Change the product in its own code, through the build, and the choice with: node scripts/workshop.mjs run <slug> --edition <name>');
       return;
     }
     if (segments[0] === WORDS_DIRNAME) {
-      deny('This folder holds what the user wrote, word for word, kept by the hook the moment each message arrived. Nobody edits it. What the user says about the business also goes, verbatim, in the solution\'s notes/ folder.');
+      deny('This folder holds what the user wrote, word for word, kept by the hook the moment each message arrived. Nobody edits it. What the user says about the process and the people in it also goes, verbatim, in the solution\'s notes/ folder.');
       return;
     }
   }
@@ -160,7 +160,7 @@ function onEdit(input) {
     try { state = loadState(solutionDir); } catch {
       // A damaged state file: this solution stays closed, the others stay guarded.
       if (isInside(solutionDir, target)) {
-        deny(`The state file of ${slug} cannot be read, so its stages cannot be checked and its files stay closed. Tell the user. The orchestrator says how to put the state back: node scripts/factory.mjs status ${slug}`);
+        deny(`The state file of ${slug} cannot be read, so its stages cannot be checked and its files stay closed. Tell the user. The orchestrator says how to put the state back: node scripts/workshop.mjs status ${slug}`);
         return;
       }
       continue;
@@ -193,11 +193,11 @@ function onEdit(input) {
         if (inSpecTests(art, target) && open && open.index === i && ['in_progress', 'submitted', 'ready'].includes(st.status)) continue;
       }
       if (open && i === open.index && open.reason === 'drift') {
-        deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To see what changed and put it back as confirmed, run: node scripts/factory.mjs restore ${slug} ${id} . To change the stage properly, run: node scripts/factory.mjs reopen ${slug} ${id} --reason "..." .`);
+        deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To see what changed and put it back as confirmed, run: node scripts/workshop.mjs restore ${slug} ${id} . To change the stage properly, run: node scripts/workshop.mjs reopen ${slug} ${id} --reason "..." .`);
         return;
       }
       if (st.status === 'confirmed' && stageValidity(root, solutionDir, state, i).valid) {
-        deny(`Stage "${id}" of ${slug} was confirmed by the user and is locked. To change it, run: node scripts/factory.mjs reopen ${slug} ${id} --reason "..." . Every later stage then runs again with its audits.`);
+        deny(`Stage "${id}" of ${slug} was confirmed by the user and is locked. To change it, run: node scripts/workshop.mjs reopen ${slug} ${id} --reason "..." . Every later stage then runs again with its audits.`);
         return;
       }
       if (open && i > open.index) {
@@ -205,7 +205,7 @@ function onEdit(input) {
         return;
       }
       if (open && i === open.index && st.status !== 'in_progress') {
-        deny(`Stage "${id}" of ${slug} is ${st.status.replace('_', ' ')}. Run: node scripts/factory.mjs begin ${slug} ${id} before changing its files.`);
+        deny(`Stage "${id}" of ${slug} is ${st.status.replace('_', ' ')}. Run: node scripts/workshop.mjs begin ${slug} ${id} before changing its files.`);
         return;
       }
     }
@@ -221,7 +221,7 @@ const OWN_RECORDS = [
   [/\bstate\.json\b/, 'a state file'],
   [/\.messages\.json\b|(?:^|[\s\/"'=])\.turn\b/, 'the record of the user\'s messages'],
   [new RegExp(`\\b${WORDS_DIRNAME}\\/`), 'the user\'s words'],
-  [new RegExp(`\\b${LOCKS_DIRNAME}\\/(?:${STAGE_NAMES})\\b|\\b${ROOT_DIRNAME}\\/[\\w-]+\\/${LOCKS_DIRNAME}\\b`), 'the copy of what the user confirmed'],
+  [new RegExp(`\\b${LOCKS_DIRNAME}\\/(?:${STAGE_NAMES})\\b|\\b(?:${ROOT_NAMES.map((n) => n.dir).join('|')})\\/[\\w-]+\\/${LOCKS_DIRNAME}\\b`), 'the copy of what the user confirmed'],
   [/\.claude\/atelier\b|\bATELIER_HOME\b/, 'the keys that sign the records'],
   [/\brun-proof\.json\b|\bbaseline\.json\b|\bexports\.json\b|\bbrief-r\d+\.md\b/, 'a record the orchestrator wrote of what it ran or checked'],
   [/\bATELIER_(?:RUN|COMMIT|PUSH|RUN_TIMEOUT)\s*=/, 'a switch of the orchestrator'],
@@ -235,7 +235,7 @@ function onBash(input) {
   // Reading is harmless: a command that only reads, and sends nothing into a file, may name them.
   const readOnly = /^\s*(?:cat|head|tail|less|wc|ls|stat|file|grep|rg|jq|diff|git\s+(?:diff|log|show|status|ls-files|blame))\b/.test(command) && !/[>;&|`$]|\btee\b/.test(command);
   if (readOnly && hit[1] !== 'the keys that sign the records' && hit[1] !== 'a switch of the orchestrator') return;
-  deny(`This command names ${hit[1]}, which belongs to the Atelier orchestrator. No shell command writes, moves, deletes or copies it, and its switches are the user's to set. To see where a product stands: node scripts/factory.mjs status <slug> --json (or changes, questions, sprint). To change a stage: begin, submit, audit, confirm, reopen, restore. Run the orchestrator's command on its own, without naming these files.`);
+  deny(`This command names ${hit[1]}, which belongs to the Atelier orchestrator. No shell command writes, moves, deletes or copies it, and its switches are the user's to set. To see where a product stands: node scripts/workshop.mjs status <slug> --json (or changes, questions, sprint). To change a stage: begin, submit, audit, confirm, reopen, restore. Run the orchestrator's command on its own, without naming these files.`);
 }
 
 try {

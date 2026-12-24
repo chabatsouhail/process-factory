@@ -1,6 +1,6 @@
 # Design system file formats
 
-Paths under `factory/` unless stated.
+Paths under `workshop/` unless stated.
 
 ## The design system, in two parts
 
@@ -44,7 +44,7 @@ Every solution has its own copy of the system, in two folders. The stage that ow
 ```
 
 - `version` is a whole number: the version of the shared system in which this part last changed. When the copy differs from the published version it started from, set it to the latest published number plus one and add a changelog line with that number, the solution and a summary. The orchestrator refuses any other number. One line of numbers covers both parts, so the first look of a workspace is normally version 2.
-- Every brand fact has a `value` and a `source`: `name` and `tone` in `system.json`, `logo`, `colours` and `typefaces` in `look.json`. The source is `profile.md`, a notes file given from the factory folder (`<slug>/notes/<file>`), or `assumption`. An assumption carries `confirmed_words`: the user's own reply, exactly. A value may be "none" when the user said so (no logo, for example).
+- Every brand fact has a `value` and a `source`: `name` and `tone` in `system.json`, `logo`, `colours` and `typefaces` in `look.json`. The source is `profile.md`, a notes file given from the workshop folder (`<slug>/notes/<file>`), or `assumption`. An assumption carries `confirmed_words`: the user's own reply, exactly. A value may be "none" when the user said so (no logo, for example).
 - Asset files such as the logo live in `assets/` inside the look, and the logo's value is its path from there.
 
 ### `tokens.json` (look)

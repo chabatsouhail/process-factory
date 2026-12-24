@@ -97,11 +97,11 @@ test('run: the chosen edition is remembered, copied exactly, tested, and a trial
   const copy = path.join(ws.root, 'demo/run/product');
   assert.ok(fs.existsSync(path.join(copy, 'app/extensions/labels/index.js')) && fs.existsSync(path.join(copy, 'app/extensions/archive/index.js')));
   assert.ok(!fs.existsSync(path.join(copy, 'app/extensions/paper')) && !fs.existsSync(path.join(copy, 'tests/extensions/paper')), 'an extension the edition leaves out is not in the copy');
-  assert.ok(!fs.existsSync(path.join(copy, 'factory')), 'nor is the factory\'s folder');
+  assert.ok(!fs.existsSync(path.join(copy, 'workshop')), 'nor is the workshop\'s folder');
   assert.equal(JSON.parse(fs.readFileSync(path.join(copy, 'app/settings.json'), 'utf8')).settings['C-01'], 7, 'the copy holds the edition\'s own value');
   assert.equal(JSON.parse(fs.readFileSync(path.join(ws.dir, 'app/settings.json'), 'utf8')).settings['C-01'], 3, 'and the product keeps the standard one');
   assert.doesNotMatch(fs.readFileSync(path.join(copy, 'app/messages.json'), 'utf8'), /MSG-12/, 'the wording of a message that only an absent extension uses stays behind');
-  assert.equal(git(ws.dir, 'check-ignore', '-q', 'factory/demo/run/product/app/main.js').status, 0, 'the copy is not offered to git');
+  assert.equal(git(ws.dir, 'check-ignore', '-q', 'workshop/demo/run/product/app/main.js').status, 0, 'the copy is not offered to git');
   // A trial with one extension more or less: refused when the spec rules it out, and never written to the edition.
   assert.match(ws.run('run', 'demo', '--on', 'X-03').out, /REFUSED[^]*cannot be used together/);
   assert.match(ws.run('run', 'demo', '--off', 'X-01').out, /REFUSED[^]*needs Carrier labels/);
@@ -171,11 +171,11 @@ test('export: shown first, on the user\'s word, tested, clean, and a destination
   assert.match(ws.must(...to('--by', 'Tester', '--words', 'Yes, export it there.')), /release 1, tests passed in a copy\. It was empty: this is its first export\. Exported as commit [0-9a-f]{7,}/);
   // What left: the edition and nothing else.
   const files = git(repo, 'ls-files').stdout.trim().split('\n');
-  assert.ok(files.includes('app/main.js') && files.includes('app/extensions/labels/index.js') && files.includes('.factory-export.json'));
-  assert.ok(!files.some((f) => f.startsWith('factory/') || f.includes('paper') || f.endsWith('.env')), files.join(', '));
+  assert.ok(files.includes('app/main.js') && files.includes('app/extensions/labels/index.js') && files.includes('.workshop-export.json'));
+  assert.ok(!files.some((f) => f.startsWith('workshop/') || f.includes('paper') || f.endsWith('.env')), files.join(', '));
   const everything = files.map((f) => fs.readFileSync(path.join(repo, f), 'utf8')).join('\n');
   assert.deepEqual(everything.match(/Basic|Secret Client|hunter2|\bX-03|R-23|private|Paper forms/g), null, 'no other edition, no unused extension, nothing private');
-  const marker = JSON.parse(fs.readFileSync(path.join(repo, '.factory-export.json'), 'utf8'));
+  const marker = JSON.parse(fs.readFileSync(path.join(repo, '.workshop-export.json'), 'utf8'));
   assert.deepEqual([marker.product, marker.edition, marker.release, marker.extensions, marker.settings['C-01']], ['demo', 'pro', 1, ['X-01', 'X-02'], 7]);
   assert.equal(git(repo, 'rev-list', '--count', 'HEAD').stdout.trim(), '1', 'none of the product\'s history went along');
   assert.equal(ws.read('demo/exports.json')[0].release, 1);
@@ -202,8 +202,8 @@ test('export: shown first, on the user\'s word, tested, clean, and a destination
   yes(ws);
   assert.match(ws.run('export', 'demo', '--edition', 'base', '--to', repo, '--by', 'Tester', '--words', 'Yes, export it there.').out, /holds an export of product "demo", edition "pro", not of "demo", edition "base"/);
   // A destination that is ahead of this project stops it.
-  const m = JSON.parse(fs.readFileSync(path.join(repo, '.factory-export.json'), 'utf8'));
-  fs.writeFileSync(path.join(repo, '.factory-export.json'), JSON.stringify({ ...m, release: 9 }, null, 2));
+  const m = JSON.parse(fs.readFileSync(path.join(repo, '.workshop-export.json'), 'utf8'));
+  fs.writeFileSync(path.join(repo, '.workshop-export.json'), JSON.stringify({ ...m, release: 9 }, null, 2));
   git(repo, 'commit', '-qam', 'ahead');
   assert.match(again().out, /holds release 9 of this edition, which is newer than release 2 of this project/);
 });
@@ -214,7 +214,7 @@ test('export to a folder follows the same rules, and a trial copy and a delivery
   const folder = path.join(outside('delivery'), 'base');
   const run = (target) => { ws.must('export', 'demo', '--edition', 'base'); yes(ws); return ws.run('export', 'demo', '--edition', 'base', '--to', target, '--by', 'Tester', '--words', 'Yes, export it there.'); };
   assert.match(run(folder).out, /It was empty: this is its first export\. Exported to the folder /);
-  assert.ok(fs.existsSync(path.join(folder, 'app/main.js')) && !fs.existsSync(path.join(folder, 'app/extensions')) && !fs.existsSync(path.join(folder, 'factory')));
+  assert.ok(fs.existsSync(path.join(folder, 'app/main.js')) && !fs.existsSync(path.join(folder, 'app/extensions')) && !fs.existsSync(path.join(folder, 'workshop')));
   assert.match(run(folder).out, /already holds exactly this/);
   fs.writeFileSync(path.join(folder, 'extra.txt'), 'x');
   assert.match(run(folder).out, /changed by hand after the last export was put there: extra\.txt \(added\)/);

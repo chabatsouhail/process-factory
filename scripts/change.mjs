@@ -12,7 +12,7 @@
 export const ID_PATTERN = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
 const ID_ONE = /^(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}$/;
 // Keys of a JSON file that change by themselves and say nothing about the work.
-const IGNORED_KEYS = new Set(['version', 'factory_spec', '_note']);
+const IGNORED_KEYS = new Set(['version', 'workshop_spec', 'factory_spec', '_note']);
 const MAX_DIFF_CELLS = 6000000;
 
 export const idsIn = (text) => [...new Set(String(text).match(ID_PATTERN) || [])];
@@ -24,7 +24,7 @@ function stable(node) {
 }
 
 // Takes every numbered item out of a JSON value: an object with an "id" that
-// is a factory id, or the value under a key that is one. Returns what is left,
+// is a workshop id, or the value under a key that is one. Returns what is left,
 // with each item replaced by a mark, and fills `items` with id -> content.
 function strip(node, items, top = false) {
   if (Array.isArray(node)) {

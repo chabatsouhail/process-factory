@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import {
-  PLUGIN, FACTORY, GUARD, FILLER, REPORT, ALL_COVERS, msgId,
+  PLUGIN, WORKSHOP, GUARD, FILLER, REPORT, ALL_COVERS, msgId,
   workspace, record, passAndConfirm, confirmSpec, confirmDirection, confirmVisual, writeTexts, nextOf, denied,
   toBuild, writeProof, mustProve, sprintHandIn, sprintCheck, SPRINT_REPORT, BUILDER_REPORT,
 } from './helpers.mjs';
@@ -42,7 +42,7 @@ test('every role of the pipeline has its agent, its title and a model that fits 
     assert.doesNotMatch(frontmatter(file).tools, /Bash/, `${id} only reads`);
     const text = fs.readFileSync(file, 'utf8');
     assert.match(text, /brief-r<round>\.md/);
-    assert.doesNotMatch(text, /factory\.mjs/);
+    assert.doesNotMatch(text, /workshop\.mjs/);
   }
   // Every auditor is told that its first report of a round stands.
   for (const id of new Set(STAGES.flatMap((s) => s.auditors))) assert.match(fs.readFileSync(path.join(PLUGIN, 'agents', `${id}.md`), 'utf8'), /Your first report of a round stands/, id);
@@ -62,7 +62,7 @@ test('every role of the pipeline has its agent, its title and a model that fits 
   const version = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version;
   assert.match(fs.readFileSync(path.join(PLUGIN, 'README.md'), 'utf8'), new RegExp(`\\b${version.replace(/\./g, '\\.')}\\b`));
   // The guides name every phase by the title the user sees.
-  for (const doc of ['README.md', 'skills/build/SKILL.md', 'skills/factory-rules/SKILL.md']) {
+  for (const doc of ['README.md', 'skills/build/SKILL.md', 'skills/workshop-rules/SKILL.md']) {
     const text = fs.readFileSync(path.join(PLUGIN, doc), 'utf8');
     for (const s of STAGES) assert.ok(text.includes(s.title), `${doc} never names the phase "${s.title}"`);
   }
@@ -146,7 +146,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
 
   // The user gets a note that asks for nothing, and the next sprint starts by itself.
   assert.match(passed, /Sprint 1 of 2 \(slice SL-01 "open a case"\) passed: 1 of 2 sprints done\./);
-  assert.match(passed, /Tell the user now, in a short note that asks for nothing[\s\S]*builder-r2\.md[\s\S]*factory\/demo\/review\/build\/index\.html[\s\S]*Do not wait for a reply: the next sprint starts by itself\. Next: Sprint 2 of 2/);
+  assert.match(passed, /Tell the user now, in a short note that asks for nothing[\s\S]*builder-r2\.md[\s\S]*workshop\/demo\/review\/build\/index\.html[\s\S]*Do not wait for a reply: the next sprint starts by itself\. Next: Sprint 2 of 2/);
   let html = page(ws, 'build');
   assert.match(html, /1 of 2 sprints done/);
   assert.match(html, /You can now open a case and see it move to its next state/, 'what works now is on the page, from the engineer\'s note');
@@ -185,7 +185,7 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   for (const a of next.waiting) record(ws, 'demo', 'build', a);
   next = nextOf(ws, 'demo');
   assert.equal(next.action, 'confirm');
-  assert.equal(next.review_page, 'factory/demo/review/build/index.html');
+  assert.equal(next.review_page, 'workshop/demo/review/build/index.html');
   html = page(ws, 'build');
   assert.match(html, /2 of 2 sprints done/);
   assert.match(html, /Every auditor has passed this phase\. It waits for your confirmation\./);
@@ -269,7 +269,7 @@ test('every phase gets a review page made from its files, and nobody edits it', 
   }
   let next = nextOf(ws, 'demo');
   assert.equal(next.action, 'confirm');
-  assert.equal(next.review_page, 'factory/demo/review/tasks/index.html');
+  assert.equal(next.review_page, 'workshop/demo/review/tasks/index.html');
   assert.match(next.instruction, /review page/);
   html = page(ws, 'tasks');
   for (const t of ['TK-01 Open a case', 'TK-02 Close a case', 'TK-03 Find a case']) assert.ok(html.includes(`data-title="${t}`), `no card for ${t}`);
@@ -297,7 +297,7 @@ test('every phase gets a review page made from its files, and nobody edits it', 
   assert.ok(html.includes('Wording of MSG-01.'), 'the wording of every message is listed');
 
   // The page of any phase can be written again, and all of them are listed.
-  assert.match(ws.must('review', 'demo', 'spec'), /Wrote factory\/demo\/review\/spec\/index\.html/);
+  assert.match(ws.must('review', 'demo', 'spec'), /Wrote workshop\/demo\/review\/spec\/index\.html/);
   const index = fs.readFileSync(path.join(ws.root, 'demo/review/index.html'), 'utf8');
   assert.match(index, /<a href="wireframes\/index\.html">Wireframing<\/a>/);
   assert.match(index, /Rollout and Adoption <span class="pill ">not started/);
@@ -339,10 +339,10 @@ function product() {
     identity(dir);
     g(dir, 'checkout', '-q', '-b', `claude/${name}`);
     const env = { ...process.env, ATELIER_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-')) };
-    const run = (...args) => { const r = spawnSync(process.execPath, [FACTORY, ...args], { cwd: home, encoding: 'utf8', env }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
-    const must = (...args) => { const r = run(...args); assert.ok(r.ok, `factory ${args.join(' ')} failed:\n${r.out}`); return r.out; };
+    const run = (...args) => { const r = spawnSync(process.execPath, [WORKSHOP, ...args], { cwd: home, encoding: 'utf8', env }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
+    const must = (...args) => { const r = run(...args); assert.ok(r.ok, `workshop ${args.join(' ')} failed:\n${r.out}`); return r.out; };
     const say = (prompt) => spawnSync(process.execPath, [GUARD, 'prompt'], { cwd: home, input: JSON.stringify({ cwd: home, prompt }), encoding: 'utf8', env });
-    const root = path.join(dir, 'factory');
+    const root = path.join(dir, 'workshop');
     const write = (rel, content) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content, null, 2)); };
     const read = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
     const guard = (mode, input) => spawnSync(process.execPath, [GUARD, mode], { cwd: home, input: JSON.stringify({ cwd: home, ...input }), encoding: 'utf8', env }).stdout;
@@ -377,7 +377,7 @@ test('one branch per product: every session saves there, unconfirmed work includ
   const b = session('thread-b');
   const synced = b.must('sync');
   assert.match(synced, /up to date with origin, branch main/);
-  assert.match(synced, /This copy has branch "claude\/thread-b" checked out\. The factory saves to "main" all the same/);
+  assert.match(synced, /This copy has branch "claude\/thread-b" checked out\. The workshop saves to "main" all the same/);
   assert.match(synced, /demo: Phase 1 of 9, Business Analysis, in progress \(work the user has not confirmed yet; it carries on from here\)\. Run: next demo/);
   assert.ok(fs.existsSync(path.join(b.root, 'demo/notes/01.md')));
   assert.match(fs.readFileSync(path.join(b.root, 'user-words', fs.readdirSync(path.join(b.root, 'user-words'))[0]), 'utf8'), /The clinic loses a referral a week\. That is what it must fix\./);
@@ -391,7 +391,7 @@ test('one branch per product: every session saves there, unconfirmed work includ
   assert.ok(on('claude/thread-a').length > 0, 'the work is on the server either way');
   const clash = a.run('sync');
   assert.ok(!clash.ok);
-  assert.match(clash.out, /each hold work the other lacks: two sessions worked on the product at once\. The factory does not merge them by itself\. Tell the user\./);
+  assert.match(clash.out, /each hold work the other lacks: two sessions worked on the product at once\. The workshop does not merge them by itself\. Tell the user\./);
 
   // Behind without work of its own, a session just takes what is new.
   const c = session('thread-c');
@@ -446,7 +446,7 @@ test('a phase that gains an auditor while it waits for the user is audited by th
   assert.ok(!ws.run('confirm', 'demo', 'tasks', '--by', 'Tester', '--words', 'Yes, confirmed.').ok);
 });
 
-test('the names the user sees are the professional ones, everywhere the factory speaks', () => {
+test('the names the user sees are the professional ones, everywhere the workshop speaks', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
   const next = nextOf(ws, 'demo');

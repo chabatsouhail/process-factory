@@ -1,10 +1,10 @@
 # Atelier
 
-A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
+A workshop that takes a software solution from idea to finished project, built on the Process Approach Model. Every piece of software serves a process that someone goes through: keeping a to-do list is one, and running a company's leave requests is another. You talk freely about what you want. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
 
-A product that exists keeps changing, and the factory is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
+A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: eight skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.13.0.
+It is a Claude Code plugin: eight skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.14.0.
 
 ## How it works
 
@@ -52,14 +52,14 @@ Thirteen things are enforced by a script and hooks, not left to the model's good
 - **An import changes nothing of the product.** The orchestrator lists every file with its fingerprint before the first step and compares before and after every step. The hooks refuse edits to the product from the first minute.
 - **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a phase whose copy differs.
 - **The review page is the work itself.** The orchestrator makes the page of each phase from that phase's files and from the auditors' reports. No agent writes it, and the hooks let nobody edit it.
-- **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you take a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
-- **No question about your business gets lost.** Every domain question an agent raises in a report is kept in a register. A phase cannot be confirmed while one is open, and only your own reply closes it. A point the Project Manager closes without asking you is shown to you with its reason when you confirm.
-- **Nothing is lost.** When the project is a git repository, the orchestrator commits and pushes the work after every step: each hand-in, each audit, each sprint, each confirmation. Work you have not confirmed is saved too and says so in its title. What you write is saved the moment you send it. Only the factory's own paths are committed, never a local settings file, never what else you have staged, and nothing is ever forced.
-- **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed phase. When a confirmed file changes outside the factory it names the files and, if you say so, restores them exactly.
+- **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `workshop/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you take a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
+- **No question about your solution gets lost.** Every domain question an agent raises in a report is kept in a register. A phase cannot be confirmed while one is open, and only your own reply closes it. A point the Project Manager closes without asking you is shown to you with its reason when you confirm.
+- **Nothing is lost.** When the project is a git repository, the orchestrator commits and pushes the work after every step: each hand-in, each audit, each sprint, each confirmation. Work you have not confirmed is saved too and says so in its title. What you write is saved the moment you send it. Only the workshop's own paths are committed, never a local settings file, never what else you have staged, and nothing is ever forced.
+- **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed phase. When a confirmed file changes outside the workshop it names the files and, if you say so, restores them exactly.
 
 ### A review page for every phase
 
-You are not only told what was made. When the audits of a phase pass, the factory writes one page for it, a single file that opens in any browser, and you judge the phase there:
+You are not only told what was made. When the audits of a phase pass, the workshop writes one page for it, a single file that opens in any browser, and you judge the phase there:
 
 | Phase | What you can do on its page |
 | --- | --- |
@@ -75,7 +75,7 @@ You are not only told what was made. When the audits of a phase pass, the factor
 
 Every page also has a tab **How it was checked**: what each auditor checked, in its own words, what was sent back and that it was fixed, and the questions the team raised. It says honestly how edge cases were checked. In phases 1 to 7 they are checked on paper, by auditors who read every rule and walk every path by hand, because there is no product to run yet. From phase 8 on, each one is proven by a test that runs.
 
-To **comment**, press Comment beside anything on the page, then "Copy my comments" and paste them into the chat. They are kept as your words and go back to the maker of the phase; the auditors check the result again and the page is written again. Writing in the chat directly works just as well. The pages stay in the project, in `factory/<solution>/review/`.
+To **comment**, press Comment beside anything on the page, then "Copy my comments" and paste them into the chat. They are kept as your words and go back to the maker of the phase; the auditors check the result again and the page is written again. Writing in the chat directly works just as well. The pages stay in the project, in `workshop/<solution>/review/`.
 
 ### Phase 8 runs in sprints
 
@@ -89,42 +89,42 @@ Phases 1 to 7 and 9 are each one piece of work. The build is different: a fault 
 ### Nothing is lost: how the work is saved
 
 - **After every step.** Each hand-in, audit, sprint and confirmation is committed and pushed by the orchestrator. A save of work you have not confirmed says "(not confirmed)" in its title; a confirmation is titled with the phase and who confirmed it.
-- **Your words, at once.** Every message you send is appended, word for word, to `factory/user-words/<date>.md` and saved before any agent has run.
-- **One branch per product.** Every session saves to the same branch, whatever branch its own copy has checked out: the repository's default branch, or the one you name with `node scripts/factory.mjs branch <name>`. A new session or a new thread starts by bringing that branch in, and carries on from where the work stands, confirmed or not. A save pushes the commits of the copy it is made in, so keep a session's copy to the product: other work committed there goes to the product's branch with it.
-- **When a session may not push to that branch**, the work is pushed to the session's own branch instead and you are told, so that it is on the server either way. Two sessions that both changed the product are never merged by the factory: you are told, and nothing goes on until it is settled.
+- **Your words, at once.** Every message you send is appended, word for word, to `workshop/user-words/<date>.md` and saved before any agent has run.
+- **One branch per product.** Every session saves to the same branch, whatever branch its own copy has checked out: the repository's default branch, or the one you name with `node scripts/workshop.mjs branch <name>`. A new session or a new thread starts by bringing that branch in, and carries on from where the work stands, confirmed or not. A save pushes the commits of the copy it is made in, so keep a session's copy to the product: other work committed there goes to the product's branch with it.
+- **When a session may not push to that branch**, the work is pushed to the session's own branch instead and you are told, so that it is on the server either way. Two sessions that both changed the product are never merged by the workshop: you are told, and nothing goes on until it is settled.
 - Set `ATELIER_PUSH=off` to keep the commits local, or `ATELIER_COMMIT=off` to switch both off.
 
 ### A run goes all the way
 
-The Project Manager does not stop between phases or between sprints. It pauses only for your confirmation of a phase, for a question about your business, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every phase stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
+The Project Manager does not stop between phases or between sprints. It pauses only for your confirmation of a phase, for a question about your solution, or for a step that is yours alone. A failed audit or an upstream change is not a stop: the work is redone and the run continues. Where every phase stands is kept in the project, not in the conversation, so a new session picks up exactly where the last one ended.
 
 The run ends when all nine phases are confirmed and the product is **ready to deploy**:
 
 - The build is not accepted without a deployment guide, documented settings with no secret in the code, a database created from migrations, a command for reference data and the first administrator, and a setup that works from a clean copy. The QA Engineer proves that setup in a clean copy, and the Release Manager follows the guide once more at the end.
 - The rollout plan opens with a go-live checklist: every step from the confirmed build to a running system, each marked ready or yours to do.
 - Every person who works with the solution gets an operator guide in their language, naming screens, buttons and messages exactly as the build shows them.
-- The factory never deploys to real hosting, opens accounts or spends money. Going live is your step.
+- The workshop never deploys to real hosting, opens accounts or spends money. Going live is your step.
 
 ### The goal and the domain come first
 
-The product goal and the domain knowledge make or break a solution, so the factory treats them differently from everything else:
+The product goal and the domain knowledge make or break a solution, so the workshop treats them differently from everything else:
 
-- Everything you say about the business is saved word for word in `notes/`. That is the only source of domain facts for every agent.
+- Everything you say about the solution and the process it serves is saved word for word in `notes/`. That is the only source of domain facts for every agent.
 - Every fact in the spec is something you stated, or an assumption you confirmed in your own words, or an open question. An unconfirmed assumption or an unanswered blocking question stops the spec from going to audit.
 - The spec opens with the goal: the problem, what the solution must achieve and how success is measured. It needs your confirmation in your own words.
 - The **Domain Expert** audits every phase for three things: the work serves the goal, no domain fact was guessed, and nothing you said was ignored.
 - The **UX Researcher** speaks for the people who will use the product, at every phase where their work takes shape: it reads what you said about them in `notes/` and the results of any test you ran with real users, and holds the design and the built product against both.
-- No agent may decide a business fact. At any phase, makers and auditors report domain questions and the Project Manager puts them to you in plain words, a few at a time. An answer that changes how the business works reopens the spec.
+- No agent may decide a domain fact. At any phase, makers and auditors report domain questions and the Project Manager puts them to you in plain words, a few at a time. An answer that changes how the process works reopens the spec.
 
 ### Design system and Head of Design
 
-Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is the logo, colours, typefaces, design tokens, styled components, and a preview page that renders them. The **Head of Design** owns both, separately from the UX Designer who draws the screens and the UI Designer who builds the prototype. The system is kept as published versions in `factory/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
+Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is the logo, colours, typefaces, design tokens, styled components, and a preview page that renders them. The **Head of Design** owns both, separately from the UX Designer who draws the screens and the UI Designer who builds the prototype. The system is kept as published versions in `workshop/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
 
 - In the **design direction** stage, right after the spec, the Head of Design sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. No colour or component is decided here. In the first solution of a workspace this stage publishes version 1 of the design system: its rules.
 - In the **visual design system** stage, after the wireframes and before the prototype, the Head of Design makes the look. By then it is known which components the screens really use (tables, forms, status badges), so it styles those and nothing else. In the first solution of a workspace this stage publishes version 2: the same rules, plus the look.
 - The UX Designer draws the tasks and the wireframes inside those rules, and the UI Designer applies the look to them in the prototype. The Head of Design audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the Head of Design approves it there.
 - The Head of Design changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
-- **Brand facts are yours**, like business facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
+- **Brand facts are yours**, like domain facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
 - A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: take it or keep the older version, which the solution still holds in full. Taking a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
 
 ### Changes, extensions and editions
@@ -148,7 +148,7 @@ A product is never finished. Whatever comes after the first release, you say it 
 
 **Run.** `/atelier:run` asks which edition you want to try and remembers it until you change it. It makes a copy of exactly that edition, tests it, and tells you what you are running and how to start it. Say "run locally" to have the edition in a folder on your computer: the folder is remembered and brought up to date after every confirmed change made through the build. If the project already lives on your computer, it runs from there. Only if you ask, an extension can be turned on or off for one trial, which changes no edition. Files you changed by hand in a trial folder are listed before they are overwritten.
 
-**Export.** `/atelier:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Before you are asked, you see every file the export will hold. Only a product whose phases are all confirmed is exported, only an edition you agreed to in your own words, and only after its tests pass in a copy of that edition. The export holds the product and nothing else from the project: the code folders, the test folders and the single files the build plan names. A file that looks like a secret (a private key, a credentials file, a token in a text) stops the export. It holds none of the factory's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
+**Export.** `/atelier:export` asks which edition, shows you exactly what it holds, and after your yes puts its source code into a repository or a folder of its own that you added to the project and named. Before you are asked, you see every file the export will hold. Only a product whose phases are all confirmed is exported, only an edition you agreed to in your own words, and only after its tests pass in a copy of that edition. The export holds the product and nothing else from the project: the code folders, the test folders and the single files the build plan names. A file that looks like a secret (a private key, a credentials file, a token in a text) stops the export. It holds none of the workshop's notes and reports, no other edition or its name, no unused extension, no local settings file and no history of the main repository.
 
 | The destination holds | What export does |
 | --- | --- |
@@ -165,11 +165,11 @@ After each change `changes <slug>` shows what changed, which phases ran again an
 
 ### A product that was built elsewhere
 
-`/atelier:import` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the import adds the `factory/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the factory built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the factory's standards only where a change touches it. A clean import is about 17 agent runs, 20 to 25 with rework.
+`/atelier:import` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the import adds the `workshop/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the workshop built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the workshop's standards only where a change touches it. A clean import is about 17 agent runs, 20 to 25 with rework.
 
 ### Technology
 
-The platform (web, mobile, desktop) is part of the spec and follows from where and on what device people do the work. The stack and hosting are fixed at the latest in the architecture stage. What you always use (for example your usual stack, your host, the interface languages) is written once in `factory/profile.md`, which every agent reads and every solution inherits. A constraint you state for one solution goes in its spec.
+The platform (web, mobile, desktop) is part of the spec and follows from where and on what device people do the work. The stack and hosting are fixed at the latest in the architecture stage. What you always use (for example your usual stack, your host, the interface languages) is written once in `workshop/profile.md`, which every agent reads and every solution inherits. A constraint you state for one solution goes in its spec.
 
 ## Install
 
@@ -212,11 +212,11 @@ and say what you want, in any order. Add more whenever it comes to mind. You nev
 | `/atelier:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
 | `/atelier:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
 | `/atelier:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
-| `/atelier:import` | Bring a product that was built without the factory under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
+| `/atelier:import` | Bring a product that was built without the workshop under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
-The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
+The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/workshop.mjs`. Allow it for the project.
 
-What you will be asked for: answers to questions about your business and your brand, and a yes at the end of each phase. What you get at each confirmation: the review page of the phase, a short plain summary of what was made and what to try, how it was checked and how many rounds it took. During the build you also get a short note after each sprint, which asks for nothing.
+What you will be asked for: answers to questions about your solution and your brand, and a yes at the end of each phase. What you get at each confirmation: the review page of the phase, a short plain summary of what was made and what to try, how it was checked and how many rounds it took. During the build you also get a short note after each sprint, which asks for nothing.
 
 ## What each part does
 
@@ -227,10 +227,10 @@ skills/
   run/                         trying an edition, also in a folder on your computer
   export/                      delivering an edition's source code to a repository or folder of its own
   status/                      plain status report
-  import/                      importing a product that was built without the factory
+  import/                      importing a product that was built without the workshop
   process-spec/                how to write the process spec: method, format, a worked example
   design-system/               the shared design system and the design direction: method and file formats
-  factory-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
+  workshop-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
 agents/                        the file name is the agent's id; its title is what you see
   spec-writer                  Business Analyst: turns your notes into the spec; never invents a fact
   design-lead                  Head of Design: owns the design system; makes the UX and content guidelines and the visual design; audits screens, code and guides
@@ -248,29 +248,29 @@ agents/                        the file name is the agent's id; its title is wha
   code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, server-side enforcement, security, error handling
   release-auditor              Release Manager: the last check of the whole chain: ready to deploy, ready for operators
 scripts/
-  factory.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, import, traceability
+  workshop.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, import, traceability
   change.mjs                   compares two versions of a phase's files and names what changed, id by id
   import.mjs                   the orchestrator's own checks during an import: untouched files, the survey, origins
   editions.mjs                 the editions, the product copied as one edition, and exporting it
   review.mjs                   makes the review page of each phase from its files
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
   spec.mjs                     the spec gap checker and the spec.md generator
-  guard.mjs                    the hook script: locks and phase order for file edits, shell commands that would write to the factory's records, counts your messages and saves your words
+  guard.mjs                    the hook script: locks and phase order for file edits, shell commands that would write to the workshop's records, counts your messages and saves your words
   lib.mjs                      shared code: the phases, the roles and their titles
 hooks/hooks.json               wires guard.mjs into Claude Code
 tests/                         tests of the orchestrator and the guard: node --test tests/*.test.mjs
 ```
 
-In your project, the factory keeps its work in one folder:
+In your project, the workshop keeps its work in one folder:
 
 ```
-factory/
+workshop/
   profile.md                   your standing technology defaults and your brand facts
   workspace.json               the branch every session saves to (owned by the orchestrator)
   user-words/                  everything you wrote, word for word, one file per day
   design-system/versions/      the published versions of the shared design system; written only by the orchestrator
   <solution>/
-    notes/                     your words about the business, verbatim, and the results of tests with real users
+    notes/                     your words about the solution, verbatim, and the results of tests with real users
     spec.json, spec.md         the process spec and its readable version
     editions/                  one small record per edition: the extensions it includes, the settings that differ
     run.json, exports.json     the edition chosen for trying, and the record of every export
@@ -290,21 +290,22 @@ factory/
     state.json                 where every phase and every sprint stands (owned by the orchestrator)
 ```
 
-The code itself is written in your project, outside `factory/`, in the folders the build plan names.
+The code itself is written in your project, outside `workshop/`, in the folders the build plan names.
 
 ## Updating the plugin
 
-- **Version 0.13 renames the command `adopt`** to `import`: `/atelier:import` brings in a product that was built without the factory. The steps are the same. The record of an import is in `factory/<slug>/import/`. A product brought in with `adopt` (versions 0.9 to 0.12) is not carried over: take it away with the version that made it, then import it again.
+- **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
+- **Version 0.13 renames the command `adopt`** to `import`: `/atelier:import` brings in a product that was built without the workshop. The steps are the same. The record of an import is in `workshop/<slug>/import/`. A product brought in with `adopt` (versions 0.9 to 0.12) is not carried over: take it away with the version that made it, then import it again.
 - **Version 0.12 renames the plugin** to `atelier`. The name went from `process-factory` to `startup` in version 0.10, and now to `atelier`. The commands are now `/atelier:build`, `/atelier:run`, `/atelier:export`, `/atelier:import` (called `adopt` in version 0.12) and `/atelier:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under an old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `ATELIER_PUSH`, `ATELIER_COMMIT`, `ATELIER_RUN`, `ATELIER_RUN_TIMEOUT`, `ATELIER_PROVE_BUDGET` and `ATELIER_HOME`, and the key that signs your messages moves to `~/.claude/atelier/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
 - **Version 0.11 closes the 21 findings of the audit of version 0.10.** What you will notice:
   - **The tests of every build are run by the orchestrator, in a clean copy.** Before the QA Engineer's pass counts, `prove` installs and tests the product in a folder that holds only what the build plan names. A product with extensions is run several times (whole, core alone, each extension, each edition). This takes as long as the tests take; on a large product it runs in parts and goes on where it stopped.
   - **The build plan names the whole product.** Files at the top of the project that the product needs (`package.json`, a lock file) are listed under `project_files`. They are locked, saved and exported with the build. A product built before this version gets them at its next change, which reopens the architecture.
-  - **No secret leaves.** A file that looks like a secret is never saved to git by the factory, never copied for a trial and never exported, and the build is refused while one lies in the code.
+  - **No secret leaves.** A file that looks like a secret is never saved to git by the workshop, never copied for a trial and never exported, and the build is refused while one lies in the code.
   - **A change follows the spec down to the code.** A change to an entity, an actor, an outcome or a workflow now reruns every phase that holds something depending on it, not only the phases whose files spell the same id. More phases run again after such a change than before.
   - **An edition is yours to agree to.** A new or changed edition is shown to you and recorded with your words (`edition`), then tested (`prove`), at any time, also on a finished product. Until both are done, the status says so and the edition cannot be exported.
   - **Your words are checked, or the record says they were not.** If the hooks do not run in a session, a confirmation is refused instead of being taken on trust. You can switch the check off (`unchecked on`); every confirmation made that way is marked. A long reply can be quoted by its number (`--message`), and a message you want gone from the record is removed with `strike` (earlier saves in the repository's history still hold it).
   - **Quotations in the notes are checked.** A line that starts with `>` in `notes/` must be something you wrote; anything else is written as plain text with its source.
-  - **The state file is signed.** A state file changed by anything but the orchestrator closes its solution until you say what to do, and the hooks refuse shell commands that write to the factory's records. The auditors that only read no longer have a shell: they read a brief the orchestrator writes at every hand-in.
+  - **The state file is signed.** A state file changed by anything but the orchestrator closes its solution until you say what to do, and the hooks refuse shell commands that write to the workshop's records. The auditors that only read no longer have a shell: they read a brief the orchestrator writes at every hand-in.
   - **Every extension that keeps data** needs a test that proves the data is still there after the extension was switched off and on again.
   - A local folder used for trying is brought up to date after every sprint, marked as not confirmed yet.
 - **From version 0.8 to 0.9** the command `start` became `build`, and the command `learn` is gone: say the same things to `/atelier:build`. What you confirmed stands. A product whose spec has settings gets a settings file named in its build plan at its first change after the update, so that change reopens the architecture. The "Reusable catalog" heading in `profile.md` is no longer used and can be deleted. The orchestrator's command for taking a newer design system version is now `take-version`.
@@ -337,26 +338,26 @@ The Project Manager runs on whatever model your session uses. It coordinates man
 
 When a phase or a sprint keeps failing, the Project Manager raises the maker's effort one level on the second failed round and moves it one model tier up on the third (or raises effort once more when the maker is already on the top tier). To change any agent for good, edit the `model` and `effort` lines at the top of its file.
 
-A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. A change costs what it touches: the reopened phase, each later phase the orchestrator cannot show untouched, and in the build only the sprints whose slices hold something that changed, plus the audit of the whole product. That thoroughness is the point of the factory, and it uses a correspondingly large amount of your plan's limits.
+A clean run dispatches a maker and two to four auditors for each of the eight phases outside the build, 33 agent runs, and for the build three per sprint (the Software Engineer and its two checkers) plus the five auditors of the whole product. With a build plan of six slices that is 56 agent runs, more when work is sent back. A rework round dispatches the maker and only the auditors who must look again. A change costs what it touches: the reopened phase, each later phase the orchestrator cannot show untouched, and in the build only the sprints whose slices hold something that changed, plus the audit of the whole product. That thoroughness is the point of the workshop, and it uses a correspondingly large amount of your plan's limits.
 
 ## What stays with you
 
-- The domain knowledge. The factory asks; it does not know your business.
+- The domain knowledge. The workshop asks; it does not know how the process works for you.
 - The brand facts: name, logo, colours, typefaces, tone.
 - The confirmations. One per phase, on its review page.
 - The usability test with real operators. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
-- Going live and the rollout itself. The factory leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and bring back what they teach through `/atelier:build`.
+- Going live and the rollout itself. The workshop leaves the product ready to deploy and prepares the go-live checklist, the pilot, hypercare and full deployment plans. You deploy and carry them out, and bring back what they teach through `/atelier:build`.
 
 ## Good to know
 
-- The hooks stop Claude Code's file tools from editing locked or not-yet-open stages, and refuse shell commands that write to the factory's own records (the state files, the record of your messages, the locks, the proofs). A shell command could still change a file of a phase; the orchestrator notices that through its file digests, names the files, and refuses to go on until you choose: `restore <slug> <stage>` puts them back as you confirmed them, reopening the stage keeps the change.
+- The hooks stop Claude Code's file tools from editing locked or not-yet-open stages, and refuse shell commands that write to the workshop's own records (the state files, the record of your messages, the locks, the proofs). A shell command could still change a file of a phase; the orchestrator notices that through its file digests, names the files, and refuses to go on until you choose: `restore <slug> <stage>` puts them back as you confirmed them, reopening the stage keeps the change.
 - You can open Claude Code in the project folder or up to three folders above it. Your messages are counted either way, and the orchestrator's commands find the project from there.
-- **In a claude.ai project** (a cloud session on a GitHub repository) each thread works on a machine of its own, which is given back after a while, and usually on a branch of its own. That is what saving after every step to one branch per product is for: a new thread brings that branch in with `sync` and carries on, unconfirmed work included, and a thread that ends mid-phase loses at most the agent run that was under way. If the thread is not allowed to push to the product's branch, the work goes to the thread's own branch and you are told: bring that branch into the product's branch before another thread goes on. The signed record of your messages and its key stay on the machine and are never pushed, so on a new machine the factory asks for your confirmation again where it was waiting for one. Your message reaches a thread inside an envelope with words of other sessions: only your own part is kept as yours. All of this has been tested with the scripts and with real git repositories, not yet in a live project thread.
-- The copies of confirmed phases live in `factory/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that phase. The history is in git: every step is one commit, named after the solution and what happened, and every confirmation is a commit named after the solution, the phase and who confirmed it. The commits use your own git name. Saving never holds the work back: if the project is not a git repository, or git refuses, or the push fails, the orchestrator says so plainly and carries on, and the next save pushes what was left behind.
-- The review pages are made for reading in a browser. Comments you note on a page are kept in that browser until you copy them into the chat; they reach the factory only when you paste them.
-- What you write is kept twice. `factory/user-words/` holds it word for word, for people to read, and is saved to git. `factory/.messages.json` holds the last 500 messages, signed, so that confirmations can be checked; `factory/.gitignore` keeps that file, the counter and the lock out of git. Solutions created before version 0.5 do not have that file: add it, or keep those files out of your commits yourself.
-- The key that signs your messages is in `~/.claude/atelier/` (or the folder named in `ATELIER_HOME`). It stops a file written into the project from passing as your message. It does not stop a program that deliberately reads the key from your home folder: the factory guards against shortcuts, not against an attacker on your machine. On another machine the key differs, so a confirmation there needs a message written there.
-- Claude Code can start a turn on its own, for example when a background task ends. The factory leaves out the ones it can recognize, and never accepts a confirmation in the turn in which the audits passed. This has been tested with the scripts, not yet in a live run.
+- **In a claude.ai project** (a cloud session on a GitHub repository) each thread works on a machine of its own, which is given back after a while, and usually on a branch of its own. That is what saving after every step to one branch per product is for: a new thread brings that branch in with `sync` and carries on, unconfirmed work included, and a thread that ends mid-phase loses at most the agent run that was under way. If the thread is not allowed to push to the product's branch, the work goes to the thread's own branch and you are told: bring that branch into the product's branch before another thread goes on. The signed record of your messages and its key stay on the machine and are never pushed, so on a new machine the workshop asks for your confirmation again where it was waiting for one. Your message reaches a thread inside an envelope with words of other sessions: only your own part is kept as yours. All of this has been tested with the scripts and with real git repositories, not yet in a live project thread.
+- The copies of confirmed phases live in `workshop/<slug>/locks/`. They are not a history: each confirmation replaces the copy of that phase. The history is in git: every step is one commit, named after the solution and what happened, and every confirmation is a commit named after the solution, the phase and who confirmed it. The commits use your own git name. Saving never holds the work back: if the project is not a git repository, or git refuses, or the push fails, the orchestrator says so plainly and carries on, and the next save pushes what was left behind.
+- The review pages are made for reading in a browser. Comments you note on a page are kept in that browser until you copy them into the chat; they reach the workshop only when you paste them.
+- What you write is kept twice. `workshop/user-words/` holds it word for word, for people to read, and is saved to git. `workshop/.messages.json` holds the last 500 messages, signed, so that confirmations can be checked; `workshop/.gitignore` keeps that file, the counter and the lock out of git. Solutions created before version 0.5 do not have that file: add it, or keep those files out of your commits yourself.
+- The key that signs your messages is in `~/.claude/atelier/` (or the folder named in `ATELIER_HOME`). It stops a file written into the project from passing as your message. It does not stop a program that deliberately reads the key from your home folder: the workshop guards against shortcuts, not against an attacker on your machine. On another machine the key differs, so a confirmation there needs a message written there.
+- Claude Code can start a turn on its own, for example when a background task ends. The workshop leaves out the ones it can recognize, and never accepts a confirmation in the turn in which the audits passed. This has been tested with the scripts, not yet in a live run.
 - If one solution's state file is damaged, that solution is closed and the others carry on. The state from before the last change is kept beside it as `state.json.bak`.
 - Several commands can run at the same moment: the orchestrator makes them take turns, so no audit is lost.
 - After go-live, the solution's own settings file (`.env`), its logs and a local database file are outside the build lock, so installing and using the product does not count as a change. Source files stay locked.
@@ -368,6 +369,6 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 - The QA Engineer keeps its own tests in a `spec-tests/` folder inside the test folder. They stay in the project as the regression suite, and are locked with the build once you confirm it.
 - Files that running the tests leaves inside the code or test folders would count as a change to the audited build. Common cache folders are ignored already, and a folder named `build`, `dist`, `vendor` or `coverage` at the top of a code or test folder; anything else is listed under `ignore_paths` in the build plan.
 - Two solutions in one project never share a code or test folder. The orchestrator refuses an architecture whose folders overlap another solution's.
-- The orchestrator can be run by hand: `node scripts/factory.mjs` prints its commands, and `node scripts/factory.mjs status` shows every solution in the current project.
-- `node scripts/factory.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
+- The orchestrator can be run by hand: `node scripts/workshop.mjs` prints its commands, and `node scripts/workshop.mjs status` shows every solution in the current project.
+- `node scripts/workshop.mjs system` lists the published design system versions and which version each solution is on, for its rules and for its look.
 - The manifest has no author. Add your name under `author` in `.claude-plugin/plugin.json`, and the owner name in `.claude-plugin/marketplace.json`, before you publish it.

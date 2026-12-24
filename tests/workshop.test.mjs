@@ -1,0 +1,68 @@
+// The workshop takes any software solution, and a product that was started
+// when its folder still had the earlier name carries on in it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { workspace, nextOf } from './helpers.mjs';
+import { product, gitInit } from './product.mjs';
+import { checkSpec, emptySpec } from '../scripts/spec.mjs';
+
+test('a to-do list for one person is a complete process, with no company in it', () => {
+  const spec = {
+    ...emptySpec('To-do list', 'todo'),
+    solution: { name: 'Todo', slug: 'todo', summary: 'Keeps the things one person wants to do.', current_process: 'Paper notes that get lost.', target_process: 'The person writes and ticks off; the list keeps everything.', out_of_scope: [] },
+    goal: { problem: 'Notes get lost.', statement: 'Nothing I note is forgotten.', success_measures: ['No task missed in a week'], confirmed_words: 'Yes, that is it.' },
+    technology: { platform: 'mobile', platform_reason: 'The phone is always at hand', devices: ['phone'], stack: 'open', hosting: 'open', ui_language: 'en', constraints: [], source: 'the user' },
+    outcomes: [{ id: 'O-01', statement: 'Every noted task is done or dropped on purpose', measures: ['Open tasks past their day'] }],
+    actors: [{ id: 'A-01', name: 'Me', kind: 'human', goals: ['Forget nothing'], work_context: 'On the phone, between other things' }],
+    entities: [{
+      id: 'E-01', name: 'Task', attributes: [{ name: 'text', type: 'text', required: true }],
+      states: [{ name: 'open', initial: true }, { name: 'done', final: true }],
+      transitions: [{ id: 'T-01', from: 'open', to: 'done', by: 'S-02' }],
+    }],
+    events: [{ id: 'EV-01', name: 'Something to do comes to mind', kind: 'user' }],
+    workflows: [{
+      id: 'W-01', name: 'Keep the list', outcome: 'O-01', trigger: 'EV-01',
+      steps: [
+        { id: 'S-01', name: 'Note it', actor: 'A-01', action: 'Writes the task down', entity: 'E-01', next: ['S-02'] },
+        { id: 'S-02', name: 'Tick it off', actor: 'A-01', action: 'Marks the task as done', entity: 'E-01', transition: 'T-01', next: [] },
+      ],
+    }],
+  };
+  const { errors, blockers } = checkSpec(spec);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(blockers, []);
+  // The name may be Todo; a fact may not.
+  assert.ok(checkSpec({ ...spec, goal: { ...spec.goal, problem: 'todo' } }).errors.some((e) => /Placeholder/.test(e.message)));
+});
+
+test('a product started under the earlier folder name carries on in that folder', () => {
+  const ws = workspace();
+  gitInit(ws.dir);
+  product(ws, { until: 'rollout' });
+  const old = path.join(ws.dir, 'factory');
+  fs.renameSync(ws.root, old);
+  fs.renameSync(path.join(old, '.workshop-root'), path.join(old, '.factory-root'));
+  assert.equal(nextOf(ws, 'demo').action, 'done');
+  // The hooks guard it like any other.
+  const denied = (out) => /"permissionDecision":\s*"deny"/.test(out);
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(old, 'demo/state.json') } })));
+  assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(old, '.factory-root') } })));
+  assert.ok(denied(ws.guard('bash', { tool_input: { command: 'rm -rf factory/demo/locks' } })));
+  // What the user writes and what comes next land in the same folder.
+  const said = () => fs.readdirSync(path.join(old, 'user-words')).map((f) => fs.readFileSync(path.join(old, 'user-words', f), 'utf8')).join('\n');
+  ws.say('One more thought about the old folder.');
+  assert.match(said(), /One more thought about the old folder\./);
+  assert.match(ws.must('init', 'second', '--name', 'Second'), /kept word for word in factory\/user-words\//);
+  assert.ok(fs.existsSync(path.join(old, 'second/state.json')) && !fs.existsSync(ws.root), 'no second folder is made beside it');
+  // An export made at that time is known again, and holds the same thing.
+  const to = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-old-')), 'base');
+  const send = () => { ws.must('export', 'demo', '--edition', 'base'); ws.say('Yes, export it there.'); return ws.run('export', 'demo', '--edition', 'base', '--to', to, '--by', 'Tester', '--words', 'Yes, export it there.').out; };
+  assert.match(send(), /this is its first export/);
+  assert.ok(!fs.existsSync(path.join(to, 'factory')));
+  fs.renameSync(path.join(to, '.workshop-export.json'), path.join(to, '.factory-export.json'));
+  assert.match(send(), /already holds exactly this/);
+  assert.match(ws.run('run', 'demo', '--copy', '--to', to).out, /holds an export, which is a delivery/);
+});

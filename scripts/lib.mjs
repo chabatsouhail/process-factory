@@ -4,8 +4,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 
-export const ROOT_DIRNAME = 'factory';
-export const ROOT_MARKER = '.factory-root';
+// The folder of a workspace and the marker file in it. A workspace made before
+// version 0.14 has the names of that time and keeps them, with all it holds.
+export const ROOT_DIRNAME = 'workshop';
+export const ROOT_MARKER = '.workshop-root';
+export const ROOT_NAMES = [{ dir: ROOT_DIRNAME, marker: ROOT_MARKER }, { dir: 'factory', marker: '.factory-root' }];
+export const markerOf = (rootDir) => ROOT_NAMES.map((n) => n.marker).find((m) => exists(path.join(rootDir, m))) || null;
+export const isWorkspace = (rootDir) => ROOT_NAMES.some((n) => n.dir === path.basename(rootDir) && exists(path.join(rootDir, n.marker)));
 export const TURN_FILE = '.turn';
 // What the user wrote, message by message, kept by the prompt hook. A
 // confirmation must quote one of these.
@@ -197,7 +202,7 @@ export const whoAll = (ids) => ids.map(who).join(', ');
 // found": what it is, how it works, how it looks, how it is built and how it
 // is run today. Nothing of the product is changed. When the last step is
 // confirmed, the nine phases above stand confirmed as found, and the product
-// goes on like one the factory built.
+// goes on like one the workshop built.
 export const IMPORT_STEPS = [
   {
     id: 'survey',
@@ -270,7 +275,7 @@ export const makersOf = (stage) => (Array.isArray(stage.makers) && stage.makers.
 export const phaseName = (id) => `${IMPORT_IDS.includes(id) ? 'Import step' : 'Phase'} ${stageIndex(id) + 1} of ${pipelineHolding(id).length}, ${stageDef(id).title}`;
 export const phaseWord = (id) => (IMPORT_IDS.includes(id) ? 'import step' : 'phase');
 
-// Folders the factory does not read. The first list is never read, wherever
+// Folders the workshop does not read. The first list is never read, wherever
 // it sits. The second holds names that are also ordinary words (a module for
 // insurance coverage, a build of a product): inside the code and test paths
 // of a build they are skipped only at the top of a path, where tools put
@@ -407,13 +412,13 @@ export function exists(p) {
   try { fs.accessSync(p); return true; } catch { return false; }
 }
 
-// Find the factory root: walk up from `start` looking for factory/.factory-root.
+// Find the workspace: walk up from `start` looking for its folder with its marker.
 export function findRoot(start) {
   let dir = path.resolve(start || process.cwd());
   for (;;) {
-    const candidate = path.join(dir, ROOT_DIRNAME);
-    if (exists(path.join(candidate, ROOT_MARKER))) return candidate;
-    if (exists(path.join(dir, ROOT_MARKER)) && path.basename(dir) === ROOT_DIRNAME) return dir;
+    const candidate = ROOT_NAMES.map((n) => path.join(dir, n.dir)).find(isWorkspace);
+    if (candidate) return candidate;
+    if (isWorkspace(dir)) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -435,7 +440,7 @@ export function rootsFor(cwd) {
       if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules') continue;
       if (++seen > 3000) return;
       const p = path.join(dir, d.name);
-      if (d.name === ROOT_DIRNAME && exists(path.join(p, ROOT_MARKER))) { out.push(p); continue; }
+      if (isWorkspace(p)) { out.push(p); continue; }
       if (depth < 3) walk(p, depth + 1);
     }
   };
@@ -570,7 +575,7 @@ export function loadState(solutionDir, { verify = true } = {}) {
   if (!exists(file)) return null;
   let state;
   try { state = readJson(file); } catch (e) { throw new Damaged(`${file} cannot be read (${e.message})`); }
-  if (!state || typeof state !== 'object' || !state.stages || typeof state.stages !== 'object') throw new Damaged(`${file} is not a factory state file`);
+  if (!state || typeof state !== 'object' || !state.stages || typeof state.stages !== 'object') throw new Damaged(`${file} is not a workshop state file`);
   const sig = state._sig;
   delete state._sig;
   if (verify && exists(stateMarker(solutionDir))) {
