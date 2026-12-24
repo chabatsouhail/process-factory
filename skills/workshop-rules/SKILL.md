@@ -7,11 +7,73 @@ description: "The working rules of the atelier pipeline that every maker and aud
 
 The workshop turns a process spec into a working solution through nine stages. One orchestrator script owns the order. Makers do the work of a stage, auditors check it with a clean slate, and the user confirms last. These rules bind every agent.
 
-The product can be any software solution, from a notepad for one person to a system for a whole company. What these documents call the *domain* is whatever the product is about, and a *domain fact* is a fact about how its process works that only the user knows. An *operator* is anyone who uses the product, a *client* is anyone it is made for. An *interface* is any point where someone, or something, exchanges with the product: it does not have to be a screen. Read each rule at the size of the product: with one user and no roles there are no permissions between roles to check, and a pilot is a few days of real use. Nothing is skipped, and nothing is invented to fill a page.
+The product can be any software solution, from a notepad for one person to a system for a whole company. What these documents call the *domain* is whatever the product is about, and a *domain fact* is a fact about how its process works that only the user knows. An *operator* is anyone who uses the product, a *client* is anyone it is made for. An *interface* is any point where someone, or something, exchanges with the product: it does not have to be a screen. Every rule in these documents protects someone or something. Before you reduce one for a small product, answer three things in your report: who or what the rule protects, whether that person or thing exists in this product (name the actor, entity or record of the spec, or say that the spec has none), and what you did in its place. A rule whose object does not exist in this product is recorded as not applying, with that reason. A rule whose object exists is kept whole, however small the product.
 
 In a product that was started before version 0.14 the `workshop/` folder is called `factory/`. It keeps that name: read `workshop/` in every document as the folder that is there.
 
-## The nine stages
+## How to read a list [complete]
+
+Every list and every table in these documents carries one of two marks, in its heading or in the sentence that introduces it. A script checks that none is unmarked.
+
+| Mark | What the list is | What you do with it |
+| --- | --- | --- |
+| `[complete]` | All there is. It protects the user, or it is a format a script reads. | Do everything on it and add nothing to it. A case it does not cover is reported, never decided by you. |
+| `[starting points]` | Where the answer most often starts. A question stands before it, and the question is what binds you. | Answer the question for this product. Take from the list what applies, leave what does not, and add what this product needs that the list lacks. |
+
+An auditor checks a `[starting points]` list by its question, with evidence, and never by ticking its items. A product that needs something no list names is the normal case, and "the list did not mention it" is never a reason for leaving it out.
+
+Examples in these documents (a file name, a sample value, a product such as a to-do list or a leave request) show the form of an answer. They are never the answer for your product, and no product is limited to the kinds the examples show.
+
+## A question narrow enough to check [complete]
+
+A broad question checks nothing: "is it clear?" is answered yes by everyone. So every question you are asked here, and every question you write yourself, passes three tests. One that fails is broken into parts until each part passes.
+
+1. **It points to evidence.** The answer names a place, a count, a file, an id or a run, never an impression.
+2. **Two people would agree.** Two auditors reading the same work give the same answer.
+3. **A wrong answer is recognisable.** Anyone can say what failing it looks like.
+
+No part names a form, such as a screen or a server, unless the product is known to have that form. The broad question stays above its parts: it is what lets you see that a part is missing for this product, and add it.
+
+## The list of a phase [complete]
+
+What a phase must answer is the same for every product: its questions, given in `stages.md` and by the orchestrator. What it must produce is not the same. So the maker of phases 2 to 7 and 9 writes, **before making anything**, what this product needs from the phase, in `lists/<stage>.json`:
+
+```json
+{
+  "phase": "<stage id>",
+  "needs": [
+    { "need": "<what this product needs, in a plain sentence>", "answers": "<question id>", "in": ["<the file or folder of this phase that holds it>"] }
+  ],
+  "leaves_out": [
+    { "answers": "<question id>", "why": "<the reason, resting on an item of the spec or the user's words>" }
+  ],
+  "own_questions": [
+    { "id": "<short id>", "question": "<a question this product raises that the phase does not ask>?" }
+  ]
+}
+```
+
+The rules of the list:
+
+- Every question of the phase is answered by one or more needs, or left out with the reason. A question the orchestrator reads from a file of its own (marked "always answered" in `stages.md`) cannot be left out.
+- A need is this product's, in this product's words: name the actor, the task or the item of the spec it comes from. "A content guide" is a file name. "The words a night nurse reads at the bedside, in French and Arabic" is a need.
+- What the phase produces is exactly what the needs name. The file names of `stages.md` are where most products keep each answer; use them when they fit, and name another file inside the phase's folder when the product calls for one.
+- A need that answers none of the phase's questions comes with a question of the product's own, written narrow enough to check.
+- The orchestrator refuses a hand-in whose list leaves a question unanswered, names a file that is missing or empty, or names a file outside the phase. The auditors check that each need is the right one and truly answered. The user reads the list first on the review page.
+
+Phase 1 has no list: its answer is the eight-part model. Phase 8 has the build plan the user confirmed in phase 7, which names its folders, its slices and what is left out of the code and why.
+
+## What else this product needs [complete]
+
+No instruction can name what every product needs. So every report, of a maker and of an auditor, has one required section, `## What else this product needs`, answered from these three questions:
+
+1. Which sentence of the user's notes, or which item of the spec, does nothing in this phase's work answer?
+2. For each `[starting points]` list you worked from: what did this product need that the list did not name?
+3. Which narrow question should this phase have asked of this product, and did not?
+
+Each point names the need, its evidence (an id of the spec, a file, or the user's words in quotes), and what you did about it: handled in your work and where, raised as a domain question, or reported upstream. When all three questions come up empty, write "Nothing" and what you read to find that out. The orchestrator refuses a report without this section, one that says "Nothing" without the reason, and one whose points name no evidence. It is shown to the user on the review page.
+
+## The nine stages [complete]
 
 The stages follow the Process Approach Model: research, design, build, rollout. Before the design steps, a design direction sets the interaction and content rules every screen follows. After the wireframes, a visual design system stage gives the components those screens use their look.
 
@@ -37,11 +99,13 @@ Each stage runs the same cycle: **work, submit, audit, user confirmation**. A fa
 
 **The build runs in sprints** inside that cycle, one per slice of the confirmed build plan. The Software Engineer builds a slice, the QA Engineer and the Senior Software Engineer check it, and a fail is fixed before the next slice starts. The user gets a short note after each sprint and confirms nothing until the end. After the last sprint all five auditors of the build check the whole product once, and then the user confirms. The detail is in the build section of `stages.md`.
 
+**Each phase starts with its list.** Before the maker of phases 2 to 7 and 9 makes anything, it writes what this product needs from the phase: see "The list of a phase" above.
+
 **Paper, then proof.** In phases 1 to 7 every rule and exception is checked on paper: auditors read it and walk it by hand. From phase 8 on each one is proven by a test that runs. Never tell the user that something was tested when it was read.
 
 A run goes all the way: through all nine stages, until the finished product is ready to release. What that means depends on the kind of product, so the architecture decides it for this one (the `release` part of the build plan), and the build ends with a product that someone who was not there can release from the written guide. The workshop itself never puts a product where its users reach it, opens accounts or spends money. Those steps are the user's.
 
-## The interface, and the three phases that design it
+## The interface, and the three phases that design it [complete]
 
 An interface is any point where someone, or something, exchanges with the product. A screen is one; so is a line typed in a terminal, a spoken sentence, a file dropped in a folder, a message another program sends. Those four are illustrations and not a complete list: no list of kinds of interface is kept anywhere in the workshop, because any list would leave a product out.
 
@@ -81,7 +145,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" verify <slug> --stage <your st
 
 If `verify` refuses, or the brief says NOT IN ORDER, stop and report the refusal. Do not work around it. A confirmed stage is locked: its files are never edited. A change to a confirmed stage goes through `reopen`, which only the Product Manager (the lead conversation) runs.
 
-## Workspace
+## Workspace [complete]
+
+The files below marked "usual" are where most products keep that answer. A product keeps it there or in another file of the same phase, as its list says. Every other name is fixed: a script reads it.
 
 ```
 workshop/
@@ -106,18 +172,20 @@ workshop/
     run/                     the copy the orchestrator makes for trying. Hands off.
     import/                only for a product that was imported: the survey, and the
                              orchestrator's own records (baseline.json, *-check.json). Hands off those.
-    design/direction/        interaction.md, content-guide.md, messages.json (which messages exist),
-                             interface.json (what the interface is, and the form phases 4 to 6 take)
+    lists/<stage>.json       the list of each phase: what this product needs from it
+    design/direction/        messages.json (which messages exist), interface.json (what the
+                             interface is, and the form phases 4 to 6 take); usual: interaction.md,
+                             content-guide.md
     design/direction/system/ this solution's own copy of the rules of the design system:
                              system.json, patterns.md, content-guide.md. The Head of Design changes
                              them here, in the design direction. system-lock.json beside it is the
                              pin, written by the orchestrator.
     design/tasks.md
-    design/information-architecture.md
+    design/information-architecture.md   usual; design/tasks/ for anything else of phase 3
     design/wireframes/       phase 4 in the form interface.json names (for screens: low-fidelity
                              pages, index.html first); messages.json (the wording of every message);
                              additions.md if anything was added
-    design/visual/           visual.md (component inventory, visual direction), tokens.json if needed
+    design/visual/           usual: visual.md (what is styled and where it is used); tokens.json if needed
     design/visual/system/    this solution's own copy of the look of the design system: look.json,
                              tokens.json, components.md, preview/, assets/. The Head of Design changes
                              it here, in the visual design system stage. system-lock.json beside it
@@ -125,12 +193,11 @@ workshop/
     design/prototype/        phase 6 in the form interface.json names (for screens: a clickable
                              prototype, index.html first; tokens.css, generated); additions.md and
                              tokens.json if anything was added
-    design/usability-test.md
-    architecture/architecture.md
-    architecture/data-model.md
+    design/usability-test.md usual
     architecture/build-plan.json
-    rollout/rollout-plan.md, hypercare.md, full-deployment.md
-    rollout/guides/          help for the people who use the product, one guide per human actor
+    architecture/            usual: architecture.md, data-model.md
+    rollout/                 usual: rollout-plan.md, hypercare.md, full-deployment.md, and guides/
+                             (help for the people who use the product)
     reports/<stage>/         maker notes and audit reports, one file per agent per round
     reports/build/sprints/<slice>/   the same for each sprint of the build
     reports/build/proof.json the QA Engineer's record of its last run of the tests
@@ -145,9 +212,9 @@ The code itself lives in the project, outside `workshop/`, in the folders the bu
 
 ## What the user sees: the review page
 
-When the audits of a phase pass, and after every sprint, the orchestrator writes one page the user opens to judge the phase for themselves: the work in a form they can explore (the process step by step, the tasks one by one with their edge cases, the wireframes and the prototype to click through, each rule with the test that proves it), what every auditor checked, and what was sent back and fixed. It is made from your files and reports as they are, and nothing in it is retyped. So:
+When the audits of a phase pass, and after every sprint, the orchestrator writes one page the user opens to judge the phase for themselves: the work in a form they can explore (the process step by step, the tasks one by one with their edge cases, the wireframes and the prototype to click through, each rule with the test that proves it), what every auditor checked, and what was sent back and fixed. It is made from your files and reports as they are, and nothing in it is retyped. Three rules follow [complete]:
 
-- Write for it. A maker's "For the user" section and an auditor's "Checked" and "For the user" sections are shown to the user word for word.
+- Write for it. A maker's "For the user" section, an auditor's "Checked" and "For the user" sections, the list of the phase and every "What else this product needs" section are shown to the user word for word.
 - Keep to the formats of `stages.md` (a heading per task, a title per screen, links between screens): the page is built from them.
 - Never edit a page. To change what it shows, change the work.
 
@@ -159,7 +226,7 @@ The orchestrator commits and pushes the work after every command that moves it: 
 
 Read the product goal in `spec.json` before anything else and hold your work against it. A screen, table, feature or rollout step that does not serve the goal does not belong. One that the goal needs and is missing is a gap.
 
-**Never guess domain knowledge and never ignore it.** The spec and the user's notes are the only sources of domain facts. When your stage needs a domain fact they do not contain, or contains two that disagree, or one that is too vague to build from:
+**Never guess domain knowledge and never ignore it.** The spec and the user's notes are the only sources of domain facts. When your stage needs a domain fact they do not contain, or contains two that disagree, or one that is too vague to build from, do these three things [complete]:
 
 1. Do not decide it yourself, and do not fall back on what is common practice.
 2. Carry on with everything that does not depend on it.
@@ -169,17 +236,18 @@ The Product Manager (the lead conversation) puts the question to the user. An an
 
 Choices inside your own craft are yours: a layout, a table index, a library. Record a notable one under "Decisions" with its reason.
 
-## Traceability
+## Traceability [complete]
 
-Every later artifact points back to the spec ids it realizes, written literally (`R-03`, `EX-02`, `T-04`) so the trace script can find them.
+Every later artifact points back to the spec ids it realizes, written literally (`R-03`, `EX-02`, `T-04`) so the trace script can find them. The forms of the ids are fixed, because a script reads them. Where an id is written depends on the form of the product: the lines below say what must carry it, and give the mark used when the form is HTML screens.
 
 - Tasks get ids `TK-01`, `TK-02` and name the steps and exceptions they cover.
 - Messages in the catalog get ids `MSG-01`, `MSG-02` and name the rules and exceptions they speak for. Their wording lives in one file, `design/wireframes/messages.json`, by the same ids.
 - Wireframe and prototype screens name the tasks they serve, in a `data-task="TK-01"` attribute on the main element. Wireframes also carry a visible caption naming the task. Each message shown on a screen carries `data-message="MSG-01"`.
-- The guides for the people who use the product name their actor id, the tasks they explain and the messages they explain.
+- The help for the people who use the product names their actor id, the tasks it explains and the messages it explains.
 - Architecture documents name the entities, rules, transitions, records and exceptions they realize.
-- Build slices get ids `SL-01` and list what they cover.
-- Code names the rule, transition or exception it implements in a comment at the point of enforcement, and reads each message from the generated messages file by its id, so the id stands where the message is used. Tests name what they prove in the test title.
+- Risks get ids `RK-01`, `RK-02` in the build plan. Build slices get ids `SL-01` and list what they cover, risks included.
+- Code names the rule, transition, exception or risk it implements at the point of enforcement, and reads each message from the generated messages file by its id, so the id stands where the message is used. Tests name what they prove in the test title.
+- An id counts as being in the code only where it stands in a file that does something. A product that keeps rules in a settings or data file names that file in the build plan (`rules_in`), and an id in it counts.
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>
@@ -189,22 +257,24 @@ shows what is not yet traced anywhere. An id in a file that the spec does not de
 
 ## From spec to software
 
-| In the spec | Becomes |
-| --- | --- |
-| Entities and records | Tables and stored documents |
-| Entity states and transitions | A state machine enforced on the server. No transition outside the spec is possible. |
-| Workflow steps | Operations (endpoints, actions, tools) and the screens that reach them |
-| Rules enforced by the system | Server-side validation and permission checks, each with a test |
-| Rules enforced by people | Guidance on the screen at the moment of decision, and a record of the decision |
-| Events | State changes, notifications and scheduled jobs |
-| Actors | Roles and permissions for people, service accounts and jobs for the rest |
-| Records | Append-only evidence written in the same transaction as the action |
-| Exceptions | Real alternate paths with their own screens, states and tests |
-| Config | Settings with defaults, changeable without code |
+For each part of the spec, one question decides what is built: **what must be true of the running product, and where can no path around it exist?** The second column is what must be true in every product. The third is the form it most often takes in a product that keeps its data on a server and shows screens: `[starting points]` for the Solution Architect, who chooses the form for this product and says where each rule is enforced.
+
+| In the spec | What must be true of the product | Where the answer often starts |
+| --- | --- | --- |
+| Entities and records | What they hold is kept, and found again | Tables, stored documents, files |
+| Entity states and transitions | No change of state outside the spec is possible, by any path into the product | A state machine at the one place every change passes through |
+| Workflow steps | Each step can be carried out by its actor and by nobody else | Operations (endpoints, commands, actions, tools) and the places that reach them |
+| Rules enforced by the system | The rule holds whatever the actor does, and a test proves it | A check at the place that cannot be bypassed, not only where the person types |
+| Rules enforced by people | The person has the rule in front of them when they decide, and the decision is kept | Guidance at the moment of decision, and a record |
+| Events | What the spec says follows the event does follow | State changes, notifications, scheduled jobs |
+| Actors | Each actor can do what the spec gives them and nothing more | Roles and permissions for people, accounts and jobs for the rest |
+| Records | The evidence cannot be lost or changed apart from the action it proves | Written together with the action, never edited after |
+| Exceptions | The alternate path exists, is reachable from where it arises, and is tested | Its own place, state and test |
+| Config | The value can be changed without changing code | Settings with standard values |
 
 Variability is one question: **who gets what?** **Core** is what everyone who gets the product gets, built once. A **setting** (`config`) is the same behaviour for everyone, with a value that may differ from one to the next and a standard value for the rest. An **extension** is an optional part that some get and others do without; it lives apart, so the product works without it. Standardize the invariant, configure the variation, and make an extension only of what some must be able to do without. A product for one person has a core and nothing else until the user says that someone gets something different. Configure what the platform or framework already does before writing new code.
 
-## Extensions and editions
+## Extensions and editions [complete]
 
 One product can be given to different people in different shapes. What differs between them is held in two ways only: setting values, and extensions. An **edition** names one answer to "who gets what".
 
@@ -216,9 +286,9 @@ One product can be given to different people in different shapes. What differs b
 - **An edition is a named list of extensions and setting values**: what one group of those who get the product gets. The group may be one client, several, a plan such as "Basic", or the user's own second copy with different settings. Each has one record, `editions/<id>.json`. The Product Manager writes it from the user's words. Agents read it and never edit it. The edition **Base** exists in every product and is the core alone with the standard settings; no other edition may take that name.
 - **Settings reach the code through one generated file.** The build plan names it (`settings_path`). The orchestrator writes it with the standard value of every setting, and writes an edition's values into a copy made for that edition. The code reads settings from that file and nowhere else, and nobody edits it by hand.
 
-## A change reruns what it touches
+## A change reruns what it touches [complete]
 
-When a confirmed stage is reopened, a **change** starts. After the user confirms the reopened stage again, the orchestrator compares its files with the confirmed copy it kept, item by item, and collects the ids that were added, changed or removed. Then it looks at each later stage, in order:
+A change is sorted by one question: **which is the earliest phase it affects?** That phase is reopened, whatever sort of change it is (a new rule, a new language, a new look, a move to another host, a law that changed, a defect). When a confirmed stage is reopened, a **change** starts. After the user confirms the reopened stage again, the orchestrator compares its files with the confirmed copy it kept, item by item, and collects the ids that were added, changed or removed. Then it looks at each later stage, in order:
 
 - A stage **keeps its confirmation** only when all of this holds: its files are byte for byte what the user confirmed; none of them names an id that changed; nothing that was added is missing from it (the trace); and the orchestrator's own checks on it still pass (the build plan against the spec, the generated files, the separation of extensions, the design system pin). The orchestrator records the evidence, and the user is told.
 - The first stage that fails one of these **runs again in full**: maker, every auditor, the user's confirmation. What it changes is added to the change, and the stages after it are looked at the same way.
@@ -241,15 +311,23 @@ The Head of Design sets the rules in two stages, on top of a design system share
 
 **Nothing is retyped.** `workshop.mjs generate <slug>` writes `design/prototype/tokens.css` at the prototype stage, and the files the build plan names under `tokens_path` and `messages_path` at the build stage. The orchestrator refuses a prototype, a sprint or a build whose copy differs from what it generates. Nobody edits those files by hand: change the tokens or the wording at their source, then generate again.
 
-**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the screens that use it, why nothing in the system serves, and whether another solution would plausibly reuse it. A token added at the prototype goes in `design/prototype/tokens.json`. The Head of Design approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution. It can be promoted into the shared system later, as a change to the stage that owns that part of the system. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
+**What the direction did not foresee.** The direction is set before any screen exists, so a screen can need an interaction pattern it lacks, and a prototype can need a component, pattern or token the system lacks. Do not invent it silently, and do not send the stage back upstream for it. Declare it in the additions list of your own stage, `design/wireframes/additions.md` (patterns) or `design/prototype/additions.md` (components, patterns, tokens): what it is, the places that use it, which pattern or component of the system comes closest and what it lacks for this case, and whether it names this product's own subject (an entity, an actor or a word of this spec). One that does stays with the solution. One that does not may be shared. A token added at the prototype goes in `design/prototype/tokens.json`. The Head of Design approves each addition in its audit of that stage, or fails it. An approved addition stays with the solution. It can be promoted into the shared system later, as a change to the stage that owns that part of the system. Components the wireframes use need no declaration: the visual design system stage reads the wireframes and styles them. Two things are never additions: a new message (the catalog is the design direction's, so that is upstream) and a change to something the system already defines.
 
-Brand facts (name, logo, colours, typefaces, tone) are the user's, like domain facts. Nobody guesses one. The name and the tone are settled at the design direction; the logo, the colours and the typefaces at the visual design system stage.
+Brand facts are the user's, like domain facts. Nobody guesses one. The name and the tone are settled at the design direction. What makes the product recognisable as the user's is settled at the visual design system stage, and is this product's own answer: a logo, colours and typefaces are where it most often starts, and a product without a picture has others.
 
 ## Design for the user and the work
 
-Usability and operational outcome count as much as functionality. Design for the actor's real work context from the spec: the device they hold, the minutes they have, the interruptions, the language they read. A task finds its home without hunting. The most frequent task takes the fewest steps. The screen shows the state of the entity and what can be done next. Errors say what happened and what to do, in the user's words. Exceptions are reachable from where they arise.
+Usability and operational outcome count as much as functionality. Design for the actor's real work context from the spec: where they are, what they use the product on, how long they have, what interrupts them, the language they read. Five things are checked in every product, each with its evidence [complete]:
 
-## What a maker reports back
+| What is checked | The evidence |
+| --- | --- |
+| Each task is reached from the actor's starting point in a counted number of actions, under the name the glossary gives it. | The count per task, and the name beside the glossary's |
+| The most frequent task of each actor takes the fewest actions to reach. | The ranked tasks beside their counts |
+| At every point the person can tell what state the thing in front of them is in, and what they can do next. | Each place, with the state it shows and the actions it offers |
+| A refusal says what happened and what to do, in words of the glossary. | The message, word for word |
+| An exception is reached from the place where it arises. | The place it arises and the place it is handled, with the action that joins them |
+
+## What a maker reports back [complete]
 
 End your work with a report, also saved as `reports/<stage>/<agent>-r<round>.md`. For a sprint of the build, the Software Engineer saves it as `reports/build/sprints/<slice>/builder-r<round>.md`.
 
@@ -259,7 +337,8 @@ End your work with a report, also saved as `reports/<stage>/<agent>-r<round>.md`
 4. **Domain questions**: what only the user can answer, or "none".
 5. **Upstream problems**: anything in a confirmed stage that looks wrong, with the id and the reason, or "none". You do not fix it. You report it.
 6. **For the user**: three to six plain sentences, shown to the user as you wrote them, on the review page and by the Product Manager (the lead conversation). Say what there is to look at and what to try. For a sprint: what works now, how to start the product and try it, and what a later sprint still brings.
+7. **What else this product needs**: see the section of that name above. Required in every report.
 
-Use exactly these headings (`## For the user`, `## Decisions`, `## Domain questions`): the orchestrator reads the report by them.
+Use exactly these headings (`## For the user`, `## Decisions`, `## Domain questions`, `## What else this product needs`): the orchestrator reads the report by them, and refuses a hand-in without the report or without the last section.
 
 When you rework after a failed audit, answer every finding in the audit report by id: fixed and where, or why it does not apply.

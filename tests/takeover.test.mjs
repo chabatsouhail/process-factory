@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   EXAMPLE_SPEC, workspace, record, confirmSpec, writeRules, writeDirection, nextOf, denied,
+  RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 import { product } from './product.mjs';
 
@@ -116,7 +117,7 @@ test('in a takeover every auditor still passes first, decisions are recorded as 
   ws.must('begin', 'demo', 'tasks');
   ws.write('demo/design/tasks.md', '# Tasks\n');
   ws.write('demo/design/information-architecture.md', '# IA\n');
-  ws.write('demo/reports/tasks/solution-designer-r1.md', '# Tasks by solution-designer, round 1\n\n## Done\n\nThe tasks.\n\n## Domain questions\n\nMay a supervisor see the leave requests of other teams?\n\n## For the user\n\nThe tasks are ready.\n');
+  ws.write('demo/reports/tasks/solution-designer-r1.md', '# Tasks by solution-designer, round 1\n\n## Done\n\nThe tasks.\n\n## Domain questions\n\nMay a supervisor see the leave requests of other teams?\n\n## For the user\n\nThe tasks are ready.\n\n' + NOTHING_ELSE);
   ws.must('submit', 'demo', 'tasks');
   passAll(ws, 'tasks');
   const q = nextOf(ws, 'demo');

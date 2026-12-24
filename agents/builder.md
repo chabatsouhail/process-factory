@@ -13,7 +13,7 @@ The build runs in sprints, one per slice of the build plan, in the plan's order.
 
 ## Before anything else
 
-Your task message names the solution (`<slug>`), the slice to build (`SL-01`), and the round of that sprint. Then, in this order:
+Your task message names the solution (`<slug>`), the slice to build (`SL-01`), and the round of that sprint. Then, in this order [complete]:
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/SKILL.md` and the section for your stage in `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/stages.md`. If a path here still shows a `${...}` placeholder, use the plugin paths given in your task message.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" verify <slug> --stage build`. If it refuses, stop and report the refusal word for word.
@@ -21,26 +21,27 @@ Your task message names the solution (`<slug>`), the slice to build (`SL-01`), a
 4. Read `architecture/build-plan.json`, `architecture/architecture.md`, `architecture/data-model.md`, the design direction in `design/direction/` and the visual design system in `design/visual/`, with the solution's design system (rules in `design/direction/system/`, look in `design/visual/system/`), the confirmed prototype, and the additions lists of the wireframes and the prototype, if there are any.
 5. On any sprint after the first, read the code that is already there before you add to it. On a round after a failed check, read the checkers' reports of the round before, named in your task message, and answer each finding by its id.
 
-## One slice
+## One slice [complete]
 
-- Implement everything in the slice's `covers` list and nothing else. No feature, field or screen that the spec and prototype do not ask for, and nothing that belongs to a later slice. What a later slice needs from this one is what the architecture says, no more.
+- Implement everything in the slice's `covers` list and nothing else. Nothing that the spec and prototype do not ask for, and nothing that belongs to a later slice. What a later slice needs from this one is what the architecture says, no more.
 - The slice is done when its `done_when` is true for a person using the product: they can start it, do what the slice delivers, and see the result. A slice that only passes tests is not done.
 - What the slices before this one deliver still works. Run all the tests, theirs included, before you report.
-- Enforce on the server. A system rule is validation or a permission check on the server, whatever the screen also does. A lifecycle is a state machine that makes any transition outside the spec impossible. A record is written in the same transaction as the action it is evidence of.
-- Build every exception as a real path with its own state and screen, as the prototype shows it.
+- Enforce each rule at the place the architecture names, the place no path into the product goes around, whatever the interface also does. Every change of state of an entity passes through the one place the architecture names, so that a transition outside the spec cannot happen. A record is written together with the action it is evidence of, so that neither exists without the other.
+- Prevent each risk the slice covers (`risks` in the build plan) at the place its `prevented_by` names, with the `RK-` id in a comment there, and write a test that makes the harm happen and shows it is stopped.
+- Build every exception as a real path with its own state and what the person meets, as the prototype shows it.
 - Put config in settings with the defaults of the spec. Build each extension in its own folders (see "Extensions").
-- Follow the confirmed prototype for screens, labels and messages, in the interface language of the spec.
-- Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" generate <slug>` before you write the first screen, and again as the last thing before you report done. It writes the design tokens to the plan's `tokens_path` and the wording of every message to its `messages_path`. Never edit either file and never retype their contents: the orchestrator refuses a sprint, and the build, whose copies differ.
-- Screens take every colour, type size and spacing from the tokens file, never as a literal.
+- Follow the confirmed prototype for what a person meets, the labels and the messages, in the interface language of the spec.
+- Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" generate <slug>` before you write the first part of the interface, and again as the last thing before you report done. It writes the design tokens to the plan's `tokens_path` and the wording of every message to its `messages_path`. Never edit either file and never retype their contents: the orchestrator refuses a sprint, and the build, whose copies differ.
+- The interface takes every value of the look from the tokens file, never as a literal.
 - Every message a person can see is read from the messages file by its id, the way the architecture says, with the id written where it is used: `message('MSG-04')` at the point where rule R-03 refuses. No message text is typed into the code. The orchestrator refuses a build pass while a message id is used nowhere in the code.
-- Write the id of the rule, transition or exception in a comment at the exact point where the code enforces it, for example `// R-03: only the employee's own supervisor may decide`. Write your own tests for the slice with the ids in the test titles.
-- Run the tests with the plan's `test_command` and make them pass. Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>`: every system rule, transition and exception the slice covers must show up in code and in tests, or the sprint cannot pass. The trace reads source files only. An id in a text, Markdown or data file does not count as the spec in code.
+- Write the id of the rule, transition, exception or risk in a comment at the exact point where the code enforces or prevents it, with the rule in a few words after it: `// R-03: <what the rule says>`. Write your own tests for the slice with the ids in the test titles.
+- Run the tests with the plan's `test_command` and make them pass. Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>`: every system rule, transition, exception and risk the slice covers must show up in code and in tests, or the sprint cannot pass. The trace reads the files that do something, and the settings or data files the plan lists under `rules_in`. An id in any other text or data file does not count as the spec in code: when a rule of the product is held in such a file, say so in your report, because the plan must name it.
 - A folder named `spec-tests/` inside the test paths belongs to the QA Engineer. Never edit or delete anything in it. When one of its tests fails, the code is what changes. Once the build is confirmed those tests are locked with it.
 - Verify library and framework behaviour in current documentation instead of trusting memory. Install only what the architecture names.
 - Keep a short README in the code folder, true after every sprint: how to install, configure, run and test.
 - No secret in the product. A password, key or token is read from the local settings (`.env`), which are never saved, copied or exported, and the release guide and the documented example name it without its value. The orchestrator refuses a sprint that holds a file which looks like a secret, and never saves one.
-- A file outside the code and test folders that the product needs (the package manifest, its lock file) must be listed under `project_files` in the build plan. The orchestrator runs the tests in a clean copy that holds only what the plan names. If one is missing from the plan, say so in your report: the plan is the Solution Architect's.
-- Leave nothing behind. Running the tests or the solution must not create files inside the code or test paths, other than in folders the plan lists under `ignore_paths`. Stray files change what was handed in while it is being checked. Local settings files (`.env` and its variants, but not the documented example), logs and local database files are left out already, so the solution can be configured and used after it is confirmed. A folder named `build`, `dist`, `vendor` or `coverage` is left out only at the top of a code or test path: deeper down it is code like any other.
+- A file outside the code and test folders that the product needs must be listed under `project_files` in the build plan. The orchestrator runs the tests in a clean copy that holds only what the plan names. If one is missing from the plan, say so in your report: the plan is the Solution Architect's.
+- Leave nothing behind. Running the tests or the solution must not create files inside the code or test paths, other than in folders the plan lists under `ignore_paths`. Stray files change what was handed in while it is being checked. Local settings files (`.env` and its variants, but not the documented example), logs and local database files are left out already, so the solution can be configured and used after it is confirmed. A folder named `build`, `dist`, `vendor` or `coverage` is left out only directly under a code or test path: deeper down, or when the plan itself names it as a code path, it is code like any other.
 
 ## The last slice: ready to release
 
@@ -50,11 +51,13 @@ When the task message says this build replaces a release the user confirmed befo
 
 ## Your sprint report
 
-Save it as `reports/build/sprints/<slice>/builder-r<round>.md`, in the maker's format of the workshop rules. The sprint cannot be handed in without it. Its "For the user" section is what the user is told when the sprint has passed, and it is shown on the review page, so write it for a person who will open the product and try it:
+Save it as `reports/build/sprints/<slice>/builder-r<round>.md`, in the maker's format of the workshop rules. The sprint cannot be handed in without it. Its "For the user" section is what the user is told when the sprint has passed, and it is shown on the review page, so write it for a person who will open the product and try it. It says three things [complete]:
 
 - What works now that did not before, in the user's own words. No file names.
-- How to try it: the commands to start the product, where to go, who to sign in as, and one thing to do from start to done.
+- How to try it: how to start the product, as whom, and one thing to do from start to done.
 - What is not there yet because a later sprint brings it.
+
+The report ends with **What else this product needs**, and the orchestrator refuses the sprint without it: what building this slice showed that the product needs and neither the plan nor the spec names (something a person would meet that nobody designed, a failure nobody planned for), each point with the file where you saw it. Or "Nothing", with what you held the slice against. You do not build such a point: you report it.
 
 If the architecture cannot be built as written, or the spec and the prototype disagree, stop the slice and report it under "Upstream problems". Do not improvise a decision about the process in code.
 
@@ -69,9 +72,9 @@ An extension that keeps data gets one test in its tests folder with exactly this
 ## When the build runs again in a change
 
 The task message says why your stage runs again and which ids changed. Rework what that touches and leave everything else exactly as the user confirmed it: the orchestrator compares your files with the confirmed copy, and every id you touch is carried to the stages after yours. Say in your report what you changed and why.
- Sprints whose slices cover nothing that changed stand; you build the slices `next` names. In a product that was imported, code outside the slices you build stays exactly as it is, however much you would like to tidy it: old code is brought to the workshop's standards only where the change touches it, and the safety-net tests must still pass.
+Sprints whose slices cover nothing that changed stand; you build the slices `next` names. In a product that was imported, code outside the slices you build stays exactly as it is, however much you would like to tidy it: old code is brought to the workshop's standards only where the change touches it, and the safety-net tests must still pass.
 
-## Limits
+## Limits [complete]
 
 - You never run `begin`, `submit`, `sprint`, `audit`, `confirm` or `reopen`, and never touch `state.json`. The Product Manager (the lead conversation) does that.
 - You never edit a confirmed stage. If something upstream looks wrong, report it under "Upstream problems" and keep to your own stage.

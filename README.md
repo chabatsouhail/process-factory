@@ -4,7 +4,7 @@ A workshop that takes a software solution from idea to finished project, built o
 
 A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: nine skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.15.0.
+It is a Claude Code plugin: nine skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.16.0.
 
 ## How it works
 
@@ -117,6 +117,21 @@ An interface is any point where someone, or something, exchanges with the produc
 
 The Head of Design chooses the form of each answer in phase 2 and writes why; you read that when you confirm phase 2. The auditors check the answer, not the format. If a question truly does not apply to your product, the reason is written down, checked and shown to you, and the work moves on. A product with screens is designed exactly as before.
 
+### Fixed questions, your product's own answers
+
+The workshop is not limited to the examples its instructions mention. Three things see to that.
+
+- **Every list in the instructions says what it is.** A list marked *complete* is all there is: the nine phases, your confirmation, what waits for you in a takeover, the formats the scripts read. A list marked *starting points* stands under a question, and the question is what binds: the list only shows where answers have often been found. A test of the plugin fails when a list carries no mark.
+- **Every check is narrow enough to prove.** An auditor is not asked whether something is clean, plain or in proportion. It is asked questions that point to evidence, that two people would answer the same way, and where a wrong answer can be recognised: which rule of the direction does this follow, how many actions does the most frequent task take against the minutes this person has, which sentence of your notes does this come from.
+- **Each phase is held to what your product needs from it.** At the start of every phase from 2 to 9, the maker writes down what this product needs from the phase, which question each need answers, in which file, and what it leaves out and why. The orchestrator holds the work to that list as strictly as it used to hold it to fixed file names, the auditors check the list itself, and you see it first on the review page. A product with no data model, no screens or no guides says so with a reason instead of filling in an empty page.
+
+What follows from it:
+
+- **Phase 1 asks three questions beyond the steps**: what could stop each step from going as described, and what happens then; what must stay true the whole time (how fast, how private, how much); what in the situation of the people who use it limits how they can use it. Each is asked through narrow parts, of every step, every thing the product keeps and every person. The answers are on the review page.
+- **The architecture names the risks of your product**: what could harm the people who use it or what they keep in it, and where each risk is prevented. Each is built and proven by a test like a rule, and the auditors look for the ones that were missed. The usual checks of the technology in use still apply where they have an object.
+- **The design fits the product**: what makes it recognisable is found from what you already show under its name, not assumed to be a logo, colours and typefaces; the situations people meet more than once and the states something can be in are found from your process, not taken from a list.
+- **Every report ends with "What else this product needs"**: what the agent found your product needs that none of its instructions asks about, with evidence, or "nothing" with what it checked. The orchestrator refuses a report without it, and you see every point on the review page.
+
 ### While you are away: the takeover
 
 Work normally pauses whenever it needs you. With `/atelier:takeover` the Product Manager stands in for you until your next message, so that it does not.
@@ -140,29 +155,29 @@ The product goal and the domain knowledge make or break a solution, so the works
 
 ### Design system and Head of Design
 
-Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is the logo, colours, typefaces, design tokens, styled components, and a preview page that renders them. The **Head of Design** owns both, separately from the UX Designer who draws the screens and the UI Designer who builds the prototype. The system is kept as published versions in `workshop/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
+Every solution in a workspace shares one design system, in two parts. The **rules** are the interaction patterns, the content guide, the name and the tone. The **look** is what makes the product recognisable (for most products with screens a logo, colours and typefaces), the design tokens, the styled components, and a preview that shows them. The **Head of Design** owns both, separately from the UX Designer who draws the screens and the UI Designer who builds the prototype. The system is kept as published versions in `workshop/design-system/versions/`, which nobody edits, and every solution carries its own copy of the version it is designed against.
 
 - In the **design direction** stage, right after the spec, the Head of Design sets the rules every screen will follow: interaction principles for each role and device, the content guide, and which messages the solution needs: one for every rule that can refuse an action and every exception. The wording of those messages is written with the wireframes, where it is seen in place. No colour or component is decided here. In the first solution of a workspace this stage publishes version 1 of the design system: its rules.
 - In the **visual design system** stage, after the wireframes and before the prototype, the Head of Design makes the look. By then it is known which components the screens really use (tables, forms, status badges), so it styles those and nothing else. In the first solution of a workspace this stage publishes version 2: the same rules, plus the look.
 - The UX Designer draws the tasks and the wireframes inside those rules, and the UI Designer applies the look to them in the prototype. The Head of Design audits each of them, then the code, then the operator guides. An interaction pattern the direction did not foresee, or a component the prototype needs beyond the look, is declared in an additions list at the stage that needs it, and the Head of Design approves it there.
 - The Head of Design changes the system only in its own solution's copy. That draft touches no other solution. When you confirm the stage that changed it, the orchestrator publishes the changed copy as the next version.
-- **Brand facts are yours**, like domain facts: the name, logo, colours, typefaces and tone. You are asked when the work needs them: the name and the tone before the design direction, the logo, colours and typefaces before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
-- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: take it or keep the older version, which the solution still holds in full. Taking a new **look** (tokens, components, logo, colours, typefaces) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
+- **Brand facts are yours**, like domain facts: the name, the tone, and whatever you already show the world under that name. You are asked when the work needs them: the name and the tone before the design direction, what makes it recognisable before the visual design system stage. If you have none, the Head of Design proposes a neutral start and you confirm it in your own words.
+- A new version that only **adds** (a new component, a new token) interrupts no other solution. One that **changes or removes** something asks you, for each solution designed against it: take it or keep the older version, which the solution still holds in full. Taking a new **look** (tokens, components, brand facts) reruns that solution from the prototype on, and its design direction, tasks and wireframes stand. A solution that has not reached its visual design system stage is not interrupted by a new look. Adopting changed **patterns, content rules, name or tone** reruns it from the design direction on. Neither choice can be recorded without a message from you.
 
 ### Changes, extensions and editions
 
-A product is never finished. Whatever comes after the first release, you say it to `/atelier:build` in your own words, and the Product Manager sorts it:
+A product is never finished. Whatever comes after the first release, you say it to `/atelier:build` in your own words. A change is not put in a kind. The Product Manager asks one question: **which is the earliest phase this change affects?** That phase is reopened, whatever the change is: a new rule, a new language, a new look, something that must be faster, a move to another host, a defect.
 
-| Kind | What it is | Where it goes |
+When the change is to what the product does, a second question decides where it goes: **who gets it?**
+
+| Who gets it | What it is | Where it goes |
 | --- | --- | --- |
-| Core | Every client needs it. | The shared product. |
-| Setting | The same behaviour with a value that differs by client. | A setting with a standard value; an edition's own value in that edition's record. |
-| Extension | An optional part: some clients use it, the product works without it. | Folders of its own, apart from the shared code. |
-| Usability problem | People can do the task but stall or err. | The design. |
-| Defect | The product does not do what the spec says. | The code. |
+| Core | Everyone who gets the product gets it. | The shared product. |
+| Setting | The same behaviour with a value that differs from one to the next. | A setting with a standard value; an edition's own value in that edition's record. |
+| Extension | An optional part: some use it, the product works without it. | Folders of its own, apart from the shared code. |
 
 - **An extension is named after what it does, not after a client.** One client may use it, several, or none yet. It lives in folders of its own. An extension can say that it needs another one, or that it cannot be used with another one. Turning one off hides what it stored and never deletes it.
-- **A removal is sorted the same way.** Removed for everyone, it leaves the product. When only some clients must not have a core feature, it moves out of the core into an extension: the others keep it. If the rest of the core depends on it, you are told what would break before anything changes. An extension that an edition still includes cannot be deleted.
+- **A removal is placed the same way.** Removed for everyone, it leaves the product. When only some clients must not have a core feature, it moves out of the core into an extension: the others keep it. If the rest of the core depends on it, you are told what would break before anything changes. An extension that an edition still includes cannot be deleted.
 - **A bug fix or a core feature is made once**, in the shared code, for every edition.
 - **A change reruns only the phases it touches.** The orchestrator compares what you confirmed before and after, id by id, and for every later phase it either runs it again and says why, or keeps its confirmation and prints the evidence. You can have any kept phase run all the same.
 
@@ -269,7 +284,7 @@ agents/                        the file name is the agent's id; its title is wha
   usability-auditor            UX Researcher: walks every task as each role in their real work context, from your notes and from tests with real users; checks the test script; uses the built product
   architecture-auditor         Principal Architect: the architecture realizes the whole spec and can be built sprint by sprint
   tester                       QA Engineer: writes tests from the spec, independently of the Software Engineer, runs them at every sprint, proves the setup from a clean copy
-  code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, server-side enforcement, security, error handling
+  code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, each rule enforced where no path goes around it, the risks of this product, error handling
   release-auditor              Release Manager: the last check of the whole chain: ready to release, ready for the people who use it
 scripts/
   workshop.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, import, traceability
@@ -327,6 +342,15 @@ The code itself is written in your project, outside `workshop/`, in the folders 
   - Core, setting, extension and edition are defined by who gets what. A second worked example, a to-do list, stands beside the leave requests.
   - A spec written before this version is still read; a new one says what its interface is (`technology.interface`).
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
+- **Version 0.16 frees the workshop from its examples.** What you will notice:
+  - **Every phase from 2 to 9 starts with a list** of what your product needs from it (`lists/<phase>.json`), shown first on the review page. Only the files a script reads keep a fixed name; the rest are the names your product's list gives them. A product that was confirmed before this version keeps its confirmations; a phase that runs again writes its list first.
+  - **Every report needs the section "What else this product needs"**, and a hand-in or an audit without it is refused.
+  - **The build plan names risks** (`risks`, ids `RK-01` onward) for every product built here. Each must be covered by a slice, named in the code and proven by a test. A product recorded by an import names them at its first change to the architecture.
+  - **The spec format is 3.** Every rule the system enforces says whether it can refuse an action (`refuses`), which decides whether it needs a message; the word for a rule's kind is free. The spec records the answers to three wider questions (`wider`). A spec in format 1 or 2 is still read, and gets warnings where a newer spec gets errors.
+  - **A change is placed by the earliest phase it affects.** `reopen --kind` takes any short label, or none.
+  - **A rule kept in a settings or data file counts as built** when the build plan lists that file under `rules_in`.
+  - **A folder is read by what the build plan says it is.** Code in a folder called `build` or `dist` is read when the plan names that folder; only a tool's own folder (such as `node_modules`) cannot be a code path.
+  - **The look names its own brand facts**, one or more. `logo`, `colours` and `typefaces` remain what the empty template carries.
 - **Version 0.13 renames the command `adopt`** to `import`: `/atelier:import` brings in a product that was built without the workshop. The steps are the same. The record of an import is in `workshop/<slug>/import/`. A product brought in with `adopt` (versions 0.9 to 0.12) is not carried over: take it away with the version that made it, then import it again.
 - **Version 0.12 renames the plugin** to `atelier`. The name went from `process-factory` to `startup` in version 0.10, and now to `atelier`. The commands are now `/atelier:build`, `/atelier:run`, `/atelier:export`, `/atelier:import` (called `adopt` in version 0.12) and `/atelier:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under an old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `ATELIER_PUSH`, `ATELIER_COMMIT`, `ATELIER_RUN`, `ATELIER_RUN_TIMEOUT`, `ATELIER_PROVE_BUDGET` and `ATELIER_HOME`, and the key that signs your messages moves to `~/.claude/atelier/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
 - **Version 0.11 closes the 21 findings of the audit of version 0.10.** What you will notice:
@@ -375,7 +399,7 @@ A clean run dispatches a maker and two to four auditors for each of the eight ph
 ## What stays with you
 
 - The domain knowledge. The workshop asks; it does not know how the process works for you.
-- The brand facts: name, logo, colours, typefaces, tone.
+- The brand facts: the name, the tone, and whatever makes the product recognisable.
 - The confirmations. One per phase, on its review page.
 - The usability test with real users. Phase 6 produces the script and the UX Researcher checks it, but its walk-through does not replace real people. When you confirm phase 6 you are asked whether you ran the test, and the answer is recorded. Results you bring back are read at every later phase.
 - Releasing the product and the rollout itself. The workshop leaves the product ready to release and prepares the release checklist, the first limited release, the close watch and the release to everyone. You carry them out, and bring back what they teach through `/atelier:build`.

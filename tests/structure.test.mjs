@@ -12,6 +12,7 @@ import {
   PLUGIN, WORKSHOP, GUARD, FILLER, REPORT, ALL_COVERS, msgId,
   workspace, record, passAndConfirm, confirmSpec, confirmDirection, confirmVisual, writeTexts, nextOf, denied,
   toBuild, writeProof, mustProve, sprintHandIn, sprintCheck, SPRINT_REPORT, BUILDER_REPORT,
+  RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 import { STAGES, ROLES, SPRINT_CHECKERS, roleTitle } from '../scripts/lib.mjs';
 
@@ -210,7 +211,7 @@ test('a sprint that finds a fault in an earlier phase sends the work back there'
   const ids = toBuild(ws, 'demo', twoSlices);
   code(ws, ids);
   sprintHandIn(ws, 'demo');
-  ws.write('demo/reports/build/sprints/SL-01/code-reviewer-r1.md', `# Build sprint SL-01 audit by code-reviewer, round 1\n\nVerdict: upstream (target: architecture)\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The data model cannot hold what the slice needs\n${FILLER}\n`);
+  ws.write('demo/reports/build/sprints/SL-01/code-reviewer-r1.md', `# Build sprint SL-01 audit by code-reviewer, round 1\n\nVerdict: upstream (target: architecture)\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The data model cannot hold what the slice needs\n${FILLER}\n\n${NOTHING_ELSE}`);
   ws.must('sprint', 'demo', 'check', '--agent', 'code-reviewer', '--report', 'reports/build/sprints/SL-01/code-reviewer-r1.md');
   writeProof(ws, 'demo', mustProve(ws, 'demo'));
   assert.match(sprintCheck(ws, 'demo', 'tester').out, /Upstream change needed\. Stage "architecture" is reopened/);

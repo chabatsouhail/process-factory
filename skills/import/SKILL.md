@@ -12,7 +12,7 @@ Read `/atelier:build` for how the loop, the audits, the domain questions, the re
 
 ## What the user must know before you start
 
-Say this in a few plain sentences, then ask whether to go on:
+Say this in a few plain sentences, then ask whether to go on [complete]:
 
 - The import **changes no file of their product**. It adds a `workshop/` folder beside it and, in step 4, one folder of tests. The orchestrator compares the product before and after every step and refuses the step if anything differs.
 - It records the commit it starts from, and **one command takes it all away again** as long as no change has been made since.
@@ -20,7 +20,7 @@ Say this in a few plain sentences, then ask whether to go on:
 - They confirm **four times** after the survey: the process, the design, the architecture with the tests, and the rollout. (The survey itself they confirm to go on.)
 - Bugs it finds are **listed, not fixed**. Fixing one is their decision afterwards, as a change.
 
-## The five steps
+## The five steps [complete]
 
 | Step | The user sees | Stage id | Makers | Checked by |
 | --- | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Say this in a few plain sentences, then ask whether to go on:
 | 4 | Architecture as found and safety net | `architecture-found` | Solution Architect, then QA Engineer (`tester`) | Principal Architect (`architecture-auditor`), Senior Software Engineer, Domain Expert |
 | 5 | Rollout as found | `rollout-found` | Launch Manager (`rollout-planner`) | Release Manager (`release-auditor`) |
 
-## Run it
+## Run it [complete]
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" <command>
@@ -45,10 +45,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" <command>
 
 ## What you tell the user at each confirmation
 
-On top of what `/atelier:build` section 5 asks:
+On top of what `/atelier:build` section 5 asks [complete]:
 
 - **Process as found:** how many items were read from the code and how many come from their words (the review page shows them apart), and the list of "intended or bug?" questions. They may answer those now or later. Items read from the code stand without their confirmation: they are asked about each one the first time a change touches it.
-- **Design as found:** that nothing was redrawn, and where an operator stalls today according to the UX Researcher. Old screens keep their wording and colours until a change touches them.
+- **Design as found:** that nothing was redrawn, and where an operator stalls today according to the UX Researcher. What exists keeps its wording and its look until a change touches it.
 - **Architecture as found and safety net:** that the orchestrator itself ran the product's tests with the new ones on the untouched product and they pass, how many rules, state changes and exceptions the new tests hold, and what the product lacks against the workshop's standards (`architecture/standards.md`). Those gaps are closed only where a change touches them.
 - **Rollout as found:** how the product is run today and what is missing for the next change to go live safely.
 
@@ -68,7 +68,7 @@ import <slug> undo --by "<their name>" --words "<their reply, verbatim>"
 
 It removes `workshop/<slug>/` and the safety-net tests the import added, and says so. It is refused once a change has been made to the imported product, because the change builds on the record.
 
-## Never
+## Never [complete]
 
 - Never edit a file of the product during an import, and never let an agent fix what it finds.
 - Never copy the value of a secret into a note, a report or a file. Name it and say where it is kept.

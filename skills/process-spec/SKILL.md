@@ -13,7 +13,7 @@ A solution succeeds or fails on two things that no agent can supply: **the produ
 
 > A PROCESS is one or more ACTORS executing a WORKFLOW that acts on and uses ENTITY instances, in response to and producing EVENTS, governed by RULES, toward an intended OUTCOME, with possible EXCEPTIONS, while leaving persistent evidence through RECORDS.
 
-Every piece of software serves a process, and the model fits any size of it. In a to-do list the entity is the task, which is open, done or dropped; the actor is the person who keeps the list; the workflow is noting a task, picking the next one and ticking it off; time brings the due date; the outcome is that nothing is forgotten. A company's leave requests fill the same eight parts with more roles, more rules and more evidence. Both are worked out in full beside this page, and they are meant to be read together: [reference/example-todo.json](reference/example-todo.json), one person and one entity, and [reference/example-spec.json](reference/example-spec.json), several roles, approvals and settings. So:
+Every piece of software serves a process, and the model fits any size of it. In a to-do list the entity is the task, which is open, done or dropped; the actor is the person who keeps the list; the workflow is noting a task, picking the next one and ticking it off; time brings the due date; the outcome is that nothing is forgotten. A company's leave requests fill the same eight parts with more roles, more rules and more evidence. Both are worked out in full beside this page, and they are meant to be read together: [reference/example-todo.json](reference/example-todo.json), one person and one entity, and [reference/example-spec.json](reference/example-spec.json), several roles, approvals and settings. So, for every product [complete]:
 
 - **Model the process that is there, at its own size.** One actor, one entity and a handful of rules is a complete model when that is the process. Never add a role, an approval, a permission or a report to make it look like a company.
 - **A record is whatever must still be there later**, whether an auditor asks for it or the person only wants their note back tomorrow.
@@ -24,13 +24,15 @@ Entities persist through states and have lifecycles. Events happen. Workflows co
 
 Think entity first. Find the thing the work is about, follow it through its states, and the rest of the model hangs on it.
 
+The eight parts [complete]. The parts and their questions are fixed. The last column says what an answer is made of; where it names kinds of thing, they show what belongs there and are not all that can:
+
 | Part | The question it answers | What to capture |
 | --- | --- | --- |
 | Entity | What is involved? | Things that exist, persist and take part. Attributes, relationships, states, transitions. |
 | Workflow | How is the work coordinated? | The repeatable pattern of actions and decisions, step by step. |
 | Events | What happens? | What occurs before, during or because of the process, including time passing. |
-| Actors | Who makes things happen? | People, systems and scheduled jobs that act and decide. For people: goals, constraints, where and on what device they work. |
-| Rules | How is it governed? | Conditions, constraints, permissions, requirements, calculations, decision criteria. |
+| Actors | Who makes things happen? | Whoever and whatever acts and decides: people, other systems, jobs that run on time. For people: what they are trying to get done, what limits them, where and with what they use the product. |
+| Rules | How is it governed? | Everything that holds the work to something: what must be true, what is refused, who may do what, how a value is worked out, how a decision is made, what must stay true the whole time. |
 | Records | What persistent evidence remains? | What must be provable later, and for how long. |
 | Outcome | Why does the process exist? | The condition it is meant to produce, and how that is measured. |
 | Exceptions | What happens when normality breaks? | What goes wrong, who handles it, and where the entity ends up. |
@@ -41,20 +43,22 @@ Above the eight parts sits the **product goal**: the problem being solved, what 
 
 ## Working from rambling
 
-The user does not fill in a form. They talk about what they want in whatever order it comes. Your job is to do the structuring.
+The user does not fill in a form. They talk about what they want in whatever order it comes. Your job is to do the structuring, in these steps [complete]:
 
 1. Keep their words. The raw notes are saved verbatim and stay the source for every fact.
 2. Sort what they said into the goal and the eight parts. Use their vocabulary for names. Add a glossary entry when a term could be misread.
 3. For each entity, draw the lifecycle: the initial state, every state after it, what causes each transition, and where it ends.
 4. Walk each workflow step and ask of it: who does it, to what, under which rules, leaving which record, and what can go wrong here.
-5. Decide where the product runs from the user research: where each actor is when they use it, on what, under what pressure. Take the stack and hosting from what the user said or from the workshop profile. Leave them open if neither says.
-6. Decide whether the product has an interface, and what it is (the next section).
-7. Sort each rule by who gets it. **Core**: everyone who gets the product gets it. **Setting** (`config`): everyone gets the same behaviour, with a value that may differ from one to the next. **Extension**: an optional part that some get and others do without. Standardize the invariant, configure the variation. An extension is named after what it does, never after who asked for it, is listed under `extensions`, and everything that belongs to it says so. The core never depends on it. When a core feature must be left out for some, it moves into an extension of its own; `check` lists what in the core would break, and that list goes to the user. A product made for one person has a core and nothing else until the user says otherwise. The format reference has the rules.
-8. List what you could not ground.
+5. Ask the three questions beyond the steps (the section of that name), and work each answer into the model.
+6. Say of every rule the system enforces whether it can refuse an action: is there anything a person or another system can try that this rule stops? That answer is `refuses`, true or false. Call the kind of the rule by the product's own word.
+7. Decide where the product runs from the user research: where each actor is when they use it, with what, and what else they are doing. Take the stack and hosting from what the user said or from the workshop profile. Leave them open if neither says.
+8. Decide whether the product has an interface, and what it is (the section of that name).
+9. Sort each rule by who gets it. **Core**: everyone who gets the product gets it. **Setting** (`config`): everyone gets the same behaviour, with a value that may differ from one to the next. **Extension**: an optional part that some get and others do without. Standardize the invariant, configure the variation. An extension is named after what it does, never after who asked for it, is listed under `extensions`, and everything that belongs to it says so. The core never depends on it. When a core feature must be left out for some, it moves into an extension of its own; `check` lists what in the core would break, and that list goes to the user. A product made for one person has a core and nothing else until the user says otherwise. The format reference has the rules.
+10. List what you could not ground.
 
 ## Does the product have an interface?
 
-An interface is any point where someone, or something, exchanges with the product. It does not have to be a screen. Phase 1 decides it, in plain words, by asking:
+An interface is any point where someone, or something, exchanges with the product. It does not have to be a screen. Phase 1 decides it, in plain words, by asking these three things [complete]:
 
 - Does anyone or anything interact with this product?
 - Who or what?
@@ -64,32 +68,79 @@ The answer goes in `technology.interface`, in the user's words where they gave t
 
 ## What to do with a gap
 
-When knowledge is missing, vague or contradictory, do not fill it with what is usual elsewhere, what the law probably says or what similar software does. Choose one of two honest forms.
+When knowledge is missing, vague or contradictory, do not fill it with what is usual elsewhere, what the law probably says or what similar software does. Choose one of two honest forms [complete].
 
 - **Assumption**: you can state a specific, likely answer. Write it as an assumption linked to the ids it affects, with `confirmed: false`. The user sees it as "I assumed X. Right?".
 - **Open question**: you cannot state a likely answer, or the candidates differ in a way that changes the design. Write the question, linked to the ids it affects. Mark it `blocking: false` only when the build would be the same whatever the answer.
 
 Vague wording is a gap too. "Quickly", "usually", "if necessary", "etc." each hide a number, a condition or a list. Ask for it.
 
-Probe where processes usually break, because users describe the normal path and forget the rest:
+## Three questions beyond the steps
 
-- What if the person who must act is absent, late or refuses?
-- What if the data is wrong and someone notices afterwards? Who may correct it, and what trace remains?
-- Can it be cancelled or reversed, until when, and by whom?
-- What happens at the limits: zero, maximum, duplicate, partial, overlapping, out of order?
-- What does time do: deadlines, reminders, expiry, period closing?
-- Who is allowed to see and do what, and who must never?
-- What must be kept or provable later, for the person themselves or for anyone else?
+Users describe the normal path and forget the rest. So three questions are asked of every product, after the steps are written. Each is too broad to answer as it stands, so each is asked through its parts. A part is asked of one named thing in the spec (a step, something the product keeps, an actor), and its answer is something a later reader can check: an exception, a rule a tester can write a passing and a failing case for, or a line in an actor's work context that names where the user said it. Nothing is answered from what is usual: what the notes do not say is asked, as an assumption or an open question.
 
-And where a person keeps something of their own in the product, with nobody else to turn to:
+The three questions, and the parts of each, are for every product. The lists marked `[starting points]` under them are where answers have often been found; they are not the questions, and going through them does not answer the question.
 
-- What do they find the first time they open it, with nothing in it yet? Do they bring something in from how they managed before?
-- What can be undone, and for how long? What happens to what was removed?
-- What if the device is lost, broken or replaced?
-- Is the same thing used in two places, and what if it was changed in both?
-- How do they get what they put in out again, to keep it or to take it elsewhere?
+### 1. What could stop each step from going as described, and what happens then?
 
-Ask each where it fits the product, and leave it out where it plainly does not. An answer is a rule, an exception or a record like any other.
+Asked of every step of every workflow, one step at a time [complete]:
+
+- Who or what must act for this step to happen? What happens if they do not, or not in time?
+- What must be there before the step can be done (something entered earlier, another thing in the product, something outside it)? What happens if it is missing, or turns out to be wrong after the step is done?
+- Can the step be done twice, done in part, or done before the step that is written ahead of it? What happens then?
+- Once done, can it be taken back? Until when, by whom, and what remains of it?
+- Is there a moment after which the step is too late? What happens at that moment?
+
+Each thing found is an exception, with who handles it and where the entity ends up, or a rule. A step where a part finds nothing needs no line. Has every part been asked of every step? Where answers have often been found `[starting points]`:
+
+- The person who must act is absent, late or refuses.
+- A value at its limit: none, the most allowed, the same one twice, only part of it, two that overlap, out of order.
+- Wrong data that someone notices afterwards.
+- A deadline, a reminder, an expiry, the closing of a period.
+- The first time, with nothing in the product yet.
+- The same thing changed in two places.
+
+### 2. What must stay true the whole time?
+
+Some things are not a step: they hold across all of them. Each is found from a named thing in the spec and written as a rule that names what it applies to, with a value a test can hold it to [complete]:
+
+- For each entity and record: who may see it, and who must never? What must still be there later, for how long, and for whom?
+- For each thing a person puts into the product: how do they get it out again, to keep it or to take it elsewhere? What happens to it when the device, the account or the person is gone?
+- For the most frequent task of each actor: how long may it take before the person gives up or the work suffers? Take the number from their words, or ask for it.
+- How much will there be at once: how many of each entity, how many people at the same moment? Take the numbers from the notes, or ask.
+- Which of the people who use it cannot use it the way most do, and what must it do for them?
+- Is the product held to something from outside it (a law, a contract, a standard of its field)? Only the user says so: ask, never assume.
+
+Does each answer name the item of the spec it was found from, and a value? "Fast" and "secure" are not answers: "the list opens in under two seconds with 500 tasks in it" is. Where answers have often been found `[starting points]`:
+
+- How fast, and with how much in it.
+- Who may see what.
+- Working without a connection.
+- Nothing lost when something fails halfway.
+- Usable without sight, without a pointer, in another language.
+- A trace of who changed what.
+
+### 3. What in the situation of the people who use it limits how they can use it?
+
+Asked of every human actor, and written into that actor's work context and constraints, each line from the user's words [complete]:
+
+- Where are they when they use it, and what else are they doing at that moment?
+- What do they have in their hands to use it with, and what does that lack (a keyboard, a connection, a free hand, a quiet room)?
+- How long do they have each time, how often do they come to it, and can they be interrupted halfway?
+- What were they using before, and what will they expect to work the same way?
+- Who else is affected by what they do in it, or uses the same thing?
+
+Would a designer who reads only this actor's work context know what the product must not ask of that person? Where answers have often been found `[starting points]`:
+
+- A phone in one hand, on the move.
+- A shared device, or several devices of one person.
+- A few seconds between two other things.
+- Gloves, noise, bright light, no network.
+- Someone who uses it once a year and has forgotten how.
+
+### Where the answers are recorded
+
+`wider` in the spec says, for each of the three questions, which items hold its answer: the exceptions for the first, the rules for the second, the actors and rules for the third. Or `nothing`, with what was asked and why nothing was found. The gap checker refuses a spec that answers none of the three, and the user sees the three answers on the review page. The format reference has the fields.
 
 ## What is commonly known about the field
 
@@ -97,7 +148,7 @@ Every product has a field, also a small one: a to-do list has due dates, recurri
 
 ## Asking well
 
-Questions go to the user through the Product Manager (the lead conversation), never from a sub-agent directly. Write them so they are easy to answer:
+Questions go to the user through the Product Manager (the lead conversation), never from a sub-agent directly. Write them so they are easy to answer [complete]:
 
 - plain words and the user's own terms, no model jargon and no ids
 - one point per question, the most consequential first
@@ -111,11 +162,13 @@ The asking never stops at the spec. Any agent at any later stage that meets uncl
 
 The spec is `spec.json` in the solution folder. Read [reference/spec-format.md](reference/spec-format.md) for every field, and the two complete examples: [reference/example-todo.json](reference/example-todo.json) and [reference/example-spec.json](reference/example-spec.json). They are two illustrations of the method, not two kinds of product to choose between. `spec.md` is generated from it for reading and is never edited.
 
-The gap checker is deterministic and decides whether a spec may go to audit:
+The gap checker is deterministic and decides whether a spec may go to audit. Its lines are of three kinds:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>
 ```
+
+What each kind of line means [complete]:
 
 - `GAP` lines are holes in the model: an entity with no lifecycle, a state nothing leads out of, a rule nothing enforces, an exception with no handling, a workflow nothing starts.
 - `ASK USER` lines are points only the user can settle: the unconfirmed goal, unconfirmed assumptions, unanswered blocking questions.

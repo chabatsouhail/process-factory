@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, SCREENS, RELEASE, ALL_COVERS, msgId, record, handIn, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
+  RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 
 const EXTENSIONS = [
@@ -19,7 +20,7 @@ const EXT_RULE = { 'X-01': 'R-21', 'X-02': 'R-22', 'X-03': 'R-23' };
 function specWithExtensions() {
   const spec = JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
   spec.extensions = JSON.parse(JSON.stringify(EXTENSIONS));
-  for (const x of EXTENSIONS) spec.rules.push({ id: EXT_RULE[x.id], statement: `What ${x.name} checks.`, kind: 'validation', applies_to: ['S-01'], enforced_by: 'system', variability: 'extension', extension: x.id, source: 'HR officer' });
+  for (const x of EXTENSIONS) spec.rules.push({ id: EXT_RULE[x.id], statement: `What ${x.name} checks.`, kind: 'validation', refuses: true, applies_to: ['S-01'], enforced_by: 'system', variability: 'extension', extension: x.id, source: 'HR officer' });
   return spec;
 }
 
@@ -98,8 +99,9 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) if (!x.extension) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
+  ids.push(RISK.id);
   ws.write(`${slug}/architecture/build-plan.json`, {
-    stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md',
+    risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md',
     tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json',
     extensions: EXTENSIONS.map((x) => ({ id: x.id, code: `app/extensions/${FOLDER[x.id]}`, tests: `tests/extensions/${FOLDER[x.id]}` })),
     slices: [{ id: 'SL-01', name: 'core', covers: ids, depends_on: [], done_when: 'done' }, ...EXTENSIONS.map((x, i) => ({ id: `SL-0${i + 2}`, name: x.name, covers: [EXT_RULE[x.id]], depends_on: ['SL-01'], done_when: 'done' }))],

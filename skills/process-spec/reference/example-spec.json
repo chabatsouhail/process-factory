@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 2,
+  "workshop_spec": 3,
   "version": 1,
   "solution": {
     "name": "Leave requests",
@@ -410,6 +410,7 @@
       "id": "R-01",
       "statement": "A request cannot ask for more working days than the employee's balance.",
       "kind": "validation",
+      "refuses": true,
       "applies_to": [
         "S-01"
       ],
@@ -421,6 +422,7 @@
       "id": "R-02",
       "statement": "A request must start at least the configured number of days after today.",
       "kind": "validation",
+      "refuses": true,
       "applies_to": [
         "S-01"
       ],
@@ -432,6 +434,7 @@
       "id": "R-03",
       "statement": "Only the employee's own supervisor can decide a request.",
       "kind": "permission",
+      "refuses": true,
       "applies_to": [
         "S-03",
         "S-04"
@@ -444,6 +447,7 @@
       "id": "R-04",
       "statement": "A rejection must carry a reason the employee can read.",
       "kind": "validation",
+      "refuses": true,
       "applies_to": [
         "S-04"
       ],
@@ -455,6 +459,7 @@
       "id": "R-05",
       "statement": "An approved request can be cancelled only before its start date.",
       "kind": "constraint",
+      "refuses": true,
       "applies_to": [
         "S-06"
       ],
@@ -554,6 +559,11 @@
       "result": "The request stays approved and any correction is a balance movement record."
     }
   ],
+  "wider": {
+    "stops": { "found": ["EX-01", "EX-02", "EX-03", "EX-04"] },
+    "always": { "found": ["R-03"] },
+    "situation": { "found": ["A-01", "A-02"] }
+  },
   "config": [
     {
       "id": "C-01",

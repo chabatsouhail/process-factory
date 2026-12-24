@@ -23,7 +23,7 @@ If the path still shows a `${...}` placeholder, find `scripts/workshop.mjs` insi
 
 Speak in the titles the user knows: the phase by its number and title (phase 3, Task Analysis and Information Architecture), each role by its title (UX Designer, QA Engineer). `status` and `next` print both the titles and the ids.
 
-Then tell the user, in this order and in plain words:
+Then tell the user, in this order and in plain words [complete]:
 
 0. **A takeover**, when `status` shows one: that it is running, since when and with which limits; or that one ended and phases it confirmed for them are still theirs to keep or reopen. Name those phases, say that `workshop/while-you-were-away.html` lists everything that was decided, riskiest first, and that nothing is exported until they have kept each one.
 1. **What waits on them**, if anything: a phase to confirm, with its review page (`next` names it as `review_page`; say where it is or attach it if the session can), questions to answer. Lead with this.

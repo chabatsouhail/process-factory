@@ -2,6 +2,8 @@
 
 One JSON object. Ids are stable handles used by every later stage for traceability, so never renumber an id once the spec has been confirmed. Retire an id by removing it and never reuse its number.
 
+The sections and their id prefixes [complete]. They are fixed, because scripts read them. The names of the fields below are fixed for the same reason; what you write in them is the product's own. Where a field takes one of a few fixed words, the words are given and marked.
+
 | Section | Id prefix | Example |
 | --- | --- | --- |
 | outcomes | O | O-01 |
@@ -24,20 +26,21 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 
 ```json
 {
-  "workshop_spec": 2,
+  "workshop_spec": 3,
   "version": 1,
   "solution": {},
   "goal": {},
   "technology": {},
   "outcomes": [], "actors": [], "entities": [], "events": [], "workflows": [],
   "rules": [], "records": [], "exceptions": [],
+  "wider": {},
   "config": [], "assumptions": [], "open_questions": [], "glossary": []
 }
 ```
 
-`version` is raised by the orchestrator when a confirmed spec is reopened. Do not change it by hand. `workshop_spec` is the number of this format: 2 since `technology.interface` is required. A spec written as 1 is still read.
+`version` is raised by the orchestrator when a confirmed spec is reopened. Do not change it by hand. `workshop_spec` is the number of this format: 3 since every system rule says whether it can refuse and the three wider questions are answered (`wider`). A spec written as 1 or 2 is still read.
 
-## solution
+## solution [complete]
 
 | Field | Meaning |
 | --- | --- |
@@ -47,7 +50,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | target_process | How it will be done with the product: which actions stay human, which the system takes over |
 | out_of_scope | List of things the user mentioned or might expect that this solution does not do |
 
-## goal
+## goal [complete]
 
 | Field | Meaning |
 | --- | --- |
@@ -57,18 +60,18 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 | confirmed_words | The user's own words confirming the goal. Empty until they confirm. Only the Product Manager (the lead conversation) fills it. |
 | takeover | Only when the Product Manager chose the goal for the user during a takeover (see "Decided in a takeover" below). |
 
-## technology
+## technology [complete]
 
 | Field | Meaning |
 | --- | --- |
 | platform | Where the product runs, in plain words. Required. Follows from where and on what each actor uses it. Not picked from a list. |
 | platform_reason | Why, in terms of the actors' work context |
 | interface | Required. In plain words: does anyone or anything interact with the product, who or what, and how do they give it something and get something back. An interface is any point where someone, or something, exchanges with the product; it does not have to be a screen. The design phases follow this answer. |
-| devices | The devices the actors really have |
-| stack | Language, framework, database, or "open" for the Solution Architect to propose |
-| hosting | Where it runs, or "open" |
+| devices | What the actors really have to use it with |
+| stack | What it is built with, when the user or the profile fixed it, or "open" for the Solution Architect to propose |
+| hosting | Where it runs, when fixed, or "open" |
 | ui_language | Language or languages of the interface |
-| constraints | Anything fixed up front: a client's hosting, offline use, an existing system to integrate |
+| constraints | Anything fixed up front, in the user's words |
 | source | Where these decisions came from: the user, the workshop profile, or a recommendation from the research |
 
 A platform or stack the user named is a constraint. A recommended one is an assumption until the user confirms it, so add a matching assumption.
@@ -81,7 +84,7 @@ A platform or stack the user named is a constraint. A recommended one is an assu
 
 `{ "id", "name", "kind", "goals": [], "constraints": [], "work_context" }`
 
-`kind` is `human`, `system`, `scheduled` (a job that runs on time) or `external` (another organization or system). For humans, `goals`, `constraints` and `work_context` are the user research: what they are trying to get done, what limits them, where and on what device they work.
+`kind` is one of four fixed words [complete]: `human`, `system`, `scheduled` (a job that runs on time) or `external` (another organization or system). For humans, `goals`, `constraints` and `work_context` are the user research: what they are trying to get done, what limits them, where and with what they use the product. The third wider question is answered here.
 
 ## entities
 
@@ -99,7 +102,7 @@ A platform or stack the user named is a constraint. A recommended one is an assu
 
 ## events
 
-`{ "id", "name", "kind", "description" }`. `kind` is `user`, `time`, `external` or `state-change`. An event matters when it starts a workflow, causes a transition, or is emitted by a step.
+`{ "id", "name", "kind", "description" }`. `kind` says in a word what brings the event about. Most are `user`, `time`, `external` or `state-change`; write the product's own word when none of them says it. An event matters when it starts a workflow, causes a transition, or is emitted by a step.
 
 ## workflows
 
@@ -119,13 +122,36 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 ## rules
 
-`{ "id", "statement", "kind", "applies_to": [], "enforced_by", "variability", "source" }`
+`{ "id", "statement", "kind", "refuses", "applies_to": [], "enforced_by", "variability", "source" }`
 
-- `kind`: validation, permission, constraint, calculation, decision, policy
-- `enforced_by`: `system`, `human` or `both`. A system rule becomes server-side validation and gets a test.
+The fields [complete]:
+
+- `kind`: the product's own word for what sort of rule this is. Nothing in the workshop depends on the word.
+- `enforced_by`: one of three fixed words, `system`, `human` or `both`. A rule the system enforces is enforced in the product at a place no path goes around, and gets a test.
+- `refuses`: `true` or `false`, required for a rule the system enforces. Can this rule refuse an action: is there anything a person, or another system, can try that this rule stops? A rule that can refuse gets a message the person reads when it does, and a test in both directions. A rule that only works something out, or only records, cannot.
 - `variability`: `core`, `config` or `extension`. A config rule has a config item carrying its setting. An extension rule names the extension it belongs to: `"extension": "X-01"`.
 - `applies_to`: the steps, transitions or entities it governs. A rule attached to nothing is a gap.
 - `source`: who stated it
+
+## wider
+
+The answers to the three questions beyond the steps (the `process-spec` skill has their parts). The three keys are fixed:
+
+```json
+"wider": {
+  "stops":     { "found": ["EX-01", "EX-02"] },
+  "always":    { "found": ["R-04"] },
+  "situation": { "found": ["A-01", "R-05"] }
+}
+```
+
+What each key holds [complete]:
+
+- `stops`: what could stop each step from going as described, and what happens then. `found` names the exceptions that answer it.
+- `always`: what must stay true the whole time. `found` names the rules that answer it.
+- `situation`: what in the situation of the people who use it limits how they can use it. `found` names the actors whose work context holds the answer, and any rule that follows from it.
+
+In place of `found`, a question that was asked and found nothing says so: `{ "nothing": "<what was asked, of what, and why nothing was found>" }`. A question with neither is a gap.
 
 ## records
 
@@ -143,11 +169,11 @@ The first step in the list is the entry step. `next` lists the steps that can fo
 
 ## extensions
 
-`{ "id": "X-01", "name", "description", "requires": [], "excludes": [] }`. An extension is an optional part of the product: some of those who get the product get it, and the others do without. Name it after what it does ("Carrier labels"), never after who asked for it: one may use it, several, or nobody yet. `description` says in plain words what it adds. `requires` lists the extensions this one needs in order to work (it is then never used without them, and it may build on them); `excludes` lists the ones it cannot be used together with. Leave both out when there is nothing to say. `requires` may not go in a circle, and an extension may not exclude one it needs.
+`{ "id": "X-01", "name", "description", "requires": [], "excludes": [] }`. An extension is an optional part of the product: some of those who get the product get it, and the others do without. Name it after what it does, never after who asked for it: one may use it, several, or nobody yet. `description` says in plain words what it adds. `requires` lists the extensions this one needs in order to work (it is then never used without them, and it may build on them); `excludes` lists the ones it cannot be used together with. Leave both out when there is nothing to say. `requires` may not go in a circle, and an extension may not exclude one it needs.
 
 Everything that belongs to an extension says so with `"extension": "X-01"`: an actor, an entity, an event, a workflow, a rule, a record, an exception, a setting, and also a single step of a core workflow or a single transition of a core entity. The steps of an extension's workflow and the transitions of an extension's entity belong to it without saying so.
 
-Two rules, which the gap checker enforces:
+Two rules, which the gap checker enforces [complete]:
 
 - **The core never depends on an extension.** No core item may name an extension's item. The extension attaches itself to the core: its rule names the core step in `applies_to`, its step names the core entity. A core step cannot list an extension's step in `next`: give the extension a workflow of its own, started by an event the core step emits.
 - **No extension depends on another.** A product can have one without the other.
@@ -168,7 +194,7 @@ While the user is away and has asked the Product Manager to stand in for them, t
 
 `"takeover": { "n": 1, "kind": "choice", "why": "", "touches": ["money"] }`
 
-`n` is the number of the takeover. `kind` is `choice` (a preference the user never stated) or `assumption` (a fact they never stated, taken with the most cautious answer, and built as a setting wherever it can be). `why` says why the user would agree, from their goal and their own words. `touches` names what it bears on, when it bears on any of `money`, `law`, `safety` or `personal-data`. The orchestrator accepts a mark only while that takeover runs or for the takeover that made it, and shows every one to the user first when they are back. Only the Product Manager writes it; no agent does.
+`n` is the number of the takeover. `kind` is `choice` (a preference the user never stated) or `assumption` (a fact they never stated, taken with the most cautious answer, and built as a setting wherever it can be). `why` says why the user would agree, from their goal and their own words. `touches` names what it bears on, when it bears on any of these four [complete]: `money`, `law`, `safety` or `personal-data`. The orchestrator accepts a mark only while that takeover runs or for the takeover that made it, and shows every one to the user first when they are back. Only the Product Manager writes it; no agent does.
 
 ## open_questions
 
@@ -182,9 +208,9 @@ When answered, put the user's answer in `answer` and work it into the model.
 
 ## Where an item comes from (imported products only)
 
-When a product that already exists is recorded as found, every numbered item, steps and transitions included, says where it comes from:
+When a product that already exists is recorded as found, every numbered item, steps and transitions included, says where it comes from, in one of two ways [complete]:
 
-- `"origin": "code"` with `"evidence": [{ "file": "src/orders.js", "line": 41 }]`: read from the product's code, at a real file and line.
-- `"origin": "user"` with `"source": "notes/02-2026-03-04-answers.md"` or `confirmed_words`: stated by the user.
+- `"origin": "code"` with `"evidence": [{ "file": "<a file of the product>", "line": 41 }]`: read from the product's code, at a real file and line.
+- `"origin": "user"` with `"source": "notes/<the note that holds their words>"` or `confirmed_words`: stated by the user.
 
 An item read from the code stands without the user's confirmation until a change touches it. Then the orchestrator asks for their words: record them in `confirmed_words`, or change the item to `"origin": "user"` with its source.

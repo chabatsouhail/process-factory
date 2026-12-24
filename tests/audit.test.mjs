@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, REPORT, workspace, record, confirmSpec, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, passSprints, roundOf,
+  RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 import { product, settle, git, gitInit, writeRunningProof } from './product.mjs';
 
@@ -141,7 +142,7 @@ test('the files at the top of the project that the product needs are locked, tes
   const needs = (w) => w.project('tests/needs-root.test.js', "const test = require('node:test');\nconst assert = require('node:assert');\ntest('the product finds its manifest', () => { assert.equal(require('../product.config.json').name, 'demo'); });\n");
   const ids = toBuild(ws, 'demo', { project_files: ['product.config.json'] });
   const spec = ws.read('demo/spec.json');
-  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id)];
+  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id), RISK.id];
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
   writeBuild(ws, 'demo', ids);
   needs(ws);

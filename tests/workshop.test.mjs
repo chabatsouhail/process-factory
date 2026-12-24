@@ -7,11 +7,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { workspace, nextOf, PLUGIN } from './helpers.mjs';
 import { product, gitInit } from './product.mjs';
-import { checkSpec, emptySpec } from '../scripts/spec.mjs';
+import { checkSpec, emptySpec, refusingRules } from '../scripts/spec.mjs';
 
 test('a to-do list for one person is a complete process, with no company in it', () => {
   const spec = {
     ...emptySpec('To-do list', 'todo'),
+    wider: {
+      stops: { nothing: 'Writing a task down and ticking it off cannot go wrong for the person: asked, they named nothing.' },
+      always: { nothing: 'Asked what must hold the whole time, the person named nothing beyond the two steps.' },
+      situation: { found: ['A-01'] },
+    },
     solution: { name: 'Todo', slug: 'todo', summary: 'Keeps the things one person wants to do.', current_process: 'Paper notes that get lost.', target_process: 'The person writes and ticks off; the list keeps everything.', out_of_scope: [] },
     goal: { problem: 'Notes get lost.', statement: 'Nothing I note is forgotten.', success_measures: ['No task missed in a week'], confirmed_words: 'Yes, that is it.' },
     technology: { platform: 'mobile', platform_reason: 'The phone is always at hand', interface: 'One person, on a phone screen, by touch: they type a task and tick it off, and get the list back.', devices: ['phone'], stack: 'open', hosting: 'open', ui_language: 'en', constraints: [], source: 'the user' },
@@ -37,6 +42,16 @@ test('a to-do list for one person is a complete process, with no company in it',
   // Phase 1 decides whether the product has an interface, in plain words.
   const none = checkSpec({ ...spec, technology: { ...spec.technology, interface: '' } }).errors;
   assert.ok(none.some((e) => e.where === 'technology.interface' && /does anyone or anything interact with this product, who or what, and how do they give it something and get something back/.test(e.message)));
+  // Phase 1 asks three questions beyond the steps. Each is answered by items of the spec, or by "nothing" with the reason.
+  const unasked = checkSpec({ ...spec, wider: { ...spec.wider, stops: { found: [] } } }).errors;
+  assert.ok(unasked.some((e) => e.where === 'wider.stops' && /What could stop each step from going as described, and what happens then\?/.test(e.message)));
+  assert.ok(checkSpec({ ...spec, wider: { ...spec.wider, always: { nothing: 'no' } } }).errors.some((e) => e.where === 'wider.always'), 'nothing needs its reason');
+  assert.ok(checkSpec({ ...spec, wider: { ...spec.wider, situation: { found: ['S-01'] } } }).errors.some((e) => /not one of this spec's actors/.test(e.message)), 'an answer is an item that can hold it');
+  // A rule the system enforces says whether it can refuse an action. No list of kinds decides it.
+  const rule = { id: 'R-01', statement: 'A task has a text.', kind: 'tidiness', applies_to: ['S-01'], enforced_by: 'system', variability: 'core' };
+  assert.ok(checkSpec({ ...spec, rules: [rule] }).errors.some((e) => e.where === 'R-01' && /whether it can refuse/.test(e.message)));
+  assert.deepEqual(checkSpec({ ...spec, rules: [{ ...rule, refuses: true }] }).errors, []);
+  assert.deepEqual(refusingRules({ rules: [{ ...rule, refuses: true }, { ...rule, id: 'R-02', kind: 'validation', refuses: false }, { ...rule, id: 'R-03', kind: 'permission' }] }), ['R-01', 'R-03'], 'an earlier spec is read by its kinds');
   // A spec written before that question existed is still read.
   assert.deepEqual(checkSpec({ ...spec, workshop_spec: 1, technology: { ...spec.technology, interface: '' } }).errors, []);
   // The two worked examples, one person and a company, are both whole.

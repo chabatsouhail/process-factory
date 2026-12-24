@@ -65,13 +65,25 @@ export const SYSTEM_PARTS = {
     lock: 'design/visual/system-lock.json',
     manifest: 'look.json',
     files: ['look.json', 'tokens.json', 'components.md', 'preview/index.html'],
+    // What makes a product recognisable is the product's own answer: its look
+    // names its own brand facts. These three are where the answer most often
+    // starts, and the names the empty template carries. They are not a limit.
     brand: ['logo', 'colours', 'typefaces'],
-    holds: 'look (logo, colours, typefaces, tokens, components)',
+    ownBrand: true,
+    holds: 'look (what makes the product recognisable, tokens, components)',
   },
 };
 export const PART_NAMES = Object.keys(SYSTEM_PARTS);
 export const partOfStage = (stageId) => PART_NAMES.find((p) => SYSTEM_PARTS[p].stage === stageId) || null;
-export const BRAND_FACTS = ['name', 'logo', 'colours', 'typefaces', 'tone'];
+// The brand facts of one part, as that part's own manifest holds them. The
+// rules always carry a name and a tone. The look carries whatever makes this
+// product recognisable: every fact its manifest names that is not the rules'.
+export function brandKeys(part, manifest) {
+  const P = SYSTEM_PARTS[part];
+  if (!P.ownBrand) return P.brand;
+  const brand = manifest && manifest.brand && typeof manifest.brand === 'object' && !Array.isArray(manifest.brand) ? manifest.brand : {};
+  return Object.keys(brand).filter((k) => !SYSTEM_PARTS.rules.brand.includes(k));
+}
 // The message wording of a solution, written at the wireframes stage.
 export const MESSAGE_TEXTS = 'design/wireframes/messages.json';
 export const PROTOTYPE_TOKENS = 'design/prototype/tokens.css';
@@ -96,9 +108,12 @@ export const STAGES = [
     maker: 'design-lead',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/direction'],
-    required: [
-      'design/direction/interaction.md', 'design/direction/content-guide.md',
-      'design/direction/messages.json', 'design/direction/system/system.json',
+    required: ['design/direction/messages.json', 'design/direction/system/system.json'],
+    questions: [
+      { id: 'conduct', question: 'Which situations does a person meet more than once in this product, and what does the product do in each, the same way every time?' },
+      { id: 'words', question: 'What does the product call each thing in the spec, in which languages, and in what voice?' },
+      { id: 'messages', fixed: true, question: 'What must a person be told when a rule refuses them or an exception happens?' },
+      { id: 'form', fixed: true, question: 'Who or what exchanges with the product, and which form does the answer of phases 4, 5 and 6 take?' },
     ],
   },
   {
@@ -107,8 +122,12 @@ export const STAGES = [
     steps: '3 Task analysis, 4 Information architecture',
     maker: 'solution-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
-    artifacts: ['design/tasks.md', 'design/information-architecture.md'],
-    required: ['design/tasks.md', 'design/information-architecture.md'],
+    artifacts: ['design/tasks.md', 'design/information-architecture.md', 'design/tasks'],
+    required: ['design/tasks.md'],
+    questions: [
+      { id: 'tasks', fixed: true, question: 'What does each actor come to the product to get done, step by step, and what happens in each task when a step fails?' },
+      { id: 'places', question: 'Where does each task start, and how does a person get from one task to the next?' },
+    ],
   },
   {
     id: 'wireframes',
@@ -120,6 +139,11 @@ export const STAGES = [
     // What it must hold follows the form the Head of Design chose for this
     // product (requiredFiles). These are the files of a product drawn as screens.
     required: ['design/wireframes/index.html', 'design/wireframes/messages.json'],
+    questions: [
+      { id: 'meets', fixed: true, question: 'What does the user meet at each step, what can they do there, and how does the product respond?' },
+      { id: 'wording', fixed: true, question: 'What exactly does each message say, in each language?' },
+      { id: 'states', question: 'Which states can each thing a person meets be in, and what do they meet in each?' },
+    ],
   },
   {
     id: 'visual-system',
@@ -128,7 +152,12 @@ export const STAGES = [
     maker: 'design-lead',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
     artifacts: ['design/visual'],
-    required: ['design/visual/visual.md', 'design/visual/system/look.json'],
+    required: ['design/visual/system/look.json'],
+    questions: [
+      { id: 'presents', fixed: true, question: 'How does the product present itself, so that it is clear and consistent?' },
+      { id: 'recognisable', question: 'What makes this product recognisable as this user\'s, and where does each of those things show?' },
+      { id: 'used', question: 'Which styled things does the interface use, and where is each one used?' },
+    ],
   },
   {
     id: 'prototype',
@@ -137,7 +166,11 @@ export const STAGES = [
     maker: 'ui-designer',
     auditors: ['design-auditor', 'usability-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['design/prototype', 'design/usability-test.md'],
-    required: ['design/prototype/index.html', 'design/prototype/tokens.css', 'design/usability-test.md'],
+    required: ['design/prototype/index.html', 'design/prototype/tokens.css'],
+    questions: [
+      { id: 'try', fixed: true, question: 'Can someone try it before it is built?' },
+      { id: 'trial', question: 'How will it be tried with the people who will use it, and which result counts as a pass?' },
+    ],
   },
   {
     id: 'architecture',
@@ -146,7 +179,13 @@ export const STAGES = [
     maker: 'architect',
     auditors: ['architecture-auditor', 'domain-guardian'],
     artifacts: ['architecture'],
-    required: ['architecture/architecture.md', 'architecture/data-model.md', 'architecture/build-plan.json'],
+    required: ['architecture/build-plan.json'],
+    questions: [
+      { id: 'plan', fixed: true, question: 'In which slices is it built, what does each slice cover, and what is deliberately not in code?' },
+      { id: 'risks', fixed: true, question: 'What could harm the user or their data in this product, and where is each risk prevented?' },
+      { id: 'enforced', question: 'What is the product made of, and where is each rule, transition and exception enforced?' },
+      { id: 'kept', question: 'What does the product keep, in what shape, and what happens to it over time?' },
+    ],
   },
   {
     id: 'build',
@@ -155,6 +194,8 @@ export const STAGES = [
     maker: 'builder',
     // The whole product, once, after the last sprint.
     auditors: ['tester', 'code-reviewer', 'usability-auditor', 'design-lead', 'domain-guardian'],
+    // Its list is the build plan the user confirmed in phase 7: the folders
+    // of the code and the tests, the slices, and what is not in code and why.
     artifacts: [], // taken from architecture/build-plan.json (code_paths, test_paths)
     required: [],
   },
@@ -165,9 +206,18 @@ export const STAGES = [
     maker: 'rollout-planner',
     auditors: ['release-auditor', 'design-lead', 'domain-guardian'],
     artifacts: ['rollout'],
-    required: ['rollout/rollout-plan.md', 'rollout/hypercare.md', 'rollout/full-deployment.md', 'rollout/guides'],
+    required: [],
+    questions: [
+      { id: 'first', question: 'Who gets it first, and what must be true before they do?' },
+      { id: 'watch', question: 'What is watched in the first period of use, by whom, and what triggers a correction?' },
+      { id: 'everyone', question: 'What must be true before everyone gets it, and who decides?' },
+      { id: 'help', question: 'What does each person who uses it need in front of them to do their tasks without asking anyone?' },
+    ],
   },
 ];
+// A phase that has questions keeps its list (see "the list of a phase"
+// below) with its files, so that it is locked and audited with them.
+for (const s of STAGES) if (s.questions) s.artifacts = [...s.artifacts, `lists/${s.id}.json`];
 
 // Development and Testing runs in sprints, one per slice of the build plan.
 // These two check every sprint; all the auditors of the phase check the whole
@@ -348,15 +398,131 @@ export function interfaceAnswers(solutionDir) {
   return out;
 }
 
-// The files a stage must hold before it is handed in.
+// The files a stage must hold before it is handed in, whatever the product:
+// the files a script reads, and the phase's own list. Everything else a phase
+// produces is named by that list, product by product.
 export function requiredFiles(solutionDir, stage) {
-  if (stage.id === DIRECTION_STAGE) return [...stage.required, INTERFACE_FILE];
-  if (!DESIGN_PHASES[stage.id]) return stage.required;
+  const list = hasList(solutionDir, stage.id) ? [phaseListFile(stage.id)] : [];
+  if (stage.id === DIRECTION_STAGE) return [...list, ...stage.required, INTERFACE_FILE];
+  if (!DESIGN_PHASES[stage.id]) return [...list, ...stage.required];
   const a = interfaceAnswers(solutionDir).phases[stage.id];
-  if (stage.id === 'wireframes') return [a.applies ? a.open : notApplicableFile(stage.id), MESSAGE_TEXTS];
+  if (stage.id === 'wireframes') return [...list, a.applies ? a.open : notApplicableFile(stage.id), MESSAGE_TEXTS];
   if (!a.applies) return [notApplicableFile(stage.id)];
-  if (stage.id === VISUAL_STAGE) return ['design/visual/visual.md', `${SYSTEM_PARTS.look.dir}/${SYSTEM_PARTS.look.manifest}`, a.open];
-  return [a.open, ...(a.html ? [PROTOTYPE_TOKENS] : []), 'design/usability-test.md'];
+  if (stage.id === VISUAL_STAGE) return [...list, `${SYSTEM_PARTS.look.dir}/${SYSTEM_PARTS.look.manifest}`, a.open];
+  return [...list, a.open, ...(a.html ? [PROTOTYPE_TOKENS] : [])];
+}
+
+// ---------- the list of a phase ----------
+// What a phase must answer is the same for every product: its questions, in
+// STAGES. What it must produce is not. Before it makes anything, the maker of
+// a phase writes down what this product needs from the phase: each need, the
+// question it answers, and the files that will hold it. A question that has
+// no object in this product is left out, with the reason. The maker may add
+// questions of the product's own. The list is a file of the phase,
+// lists/<phase>.json, so it is locked, audited and shown to the user with the
+// rest, and the orchestrator holds the phase to it:
+//   { "phase": "<id>",
+//     "needs": [{ "need": "<what this product needs>", "answers": "<question id>", "in": ["<file or folder>"] }],
+//     "leaves_out": [{ "answers": "<question id>", "why": "<the reason the user reads>" }],
+//     "own_questions": [{ "id": "<short id>", "question": "<a question this product raises>?" }] }
+// Phase 1 has no list (its answer is the eight-part model), and phase 8 has
+// the build plan the user confirmed in phase 7.
+export const phaseListFile = (stageId) => `lists/${stageId}.json`;
+export const phaseQuestions = (stageId) => { const s = STAGES.find((x) => x.id === stageId); return (s && s.questions) || []; };
+// Whether a phase keeps a list for this solution: it has questions, and its
+// question applies to this product (a design phase can say that it does not).
+export function hasList(solutionDir, stageId) {
+  if (!phaseQuestions(stageId).length) return false;
+  return !DESIGN_PHASES[stageId] || interfaceAnswers(solutionDir).phases[stageId].applies;
+}
+const MIN_NEED_CHARS = 12;
+// The list of one phase, read whole: { rel, declared, needs, leaves_out,
+// own_questions, problems }. `filesFor(questionId)` gives the files named
+// under one question, as paths inside the solution.
+export function readPhaseList(solutionDir, stageId) {
+  const rel = phaseListFile(stageId);
+  const out = { rel, declared: false, needs: [], leaves_out: [], own_questions: [], problems: [], filesFor: (q) => [...new Set(out.needs.filter((n) => n.answers === q).flatMap((n) => n.in))] };
+  const file = path.join(solutionDir, rel);
+  if (!exists(file)) return out;
+  out.declared = true;
+  let data;
+  try { data = readJson(file); } catch (e) { out.problems.push(`${rel} is not valid JSON: ${e.message}`); return out; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) { out.problems.push(`${rel} must be a JSON object.`); return out; }
+  const stage = STAGES.find((x) => x.id === stageId);
+  const fixed = phaseQuestions(stageId);
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  if (data.phase !== undefined && data.phase !== stageId) out.problems.push(`${rel} says it is the list of "${data.phase}". It is the list of "${stageId}".`);
+  for (const q of arr(data.own_questions)) {
+    const id = text(q && q.id);
+    const question = text(q && q.question);
+    if (!/^[a-z][a-z0-9-]*$/.test(id) || fixed.some((f) => f.id === id) || out.own_questions.some((o) => o.id === id)) { out.problems.push(`${rel}: an own question needs a short id of its own, in small letters ("${id}").`); continue; }
+    if (question.length < MIN_REASON_CHARS || !question.endsWith('?')) { out.problems.push(`${rel}: own question "${id}" is not written as a question. Write the question this product raises, ending with a question mark.`); continue; }
+    out.own_questions.push({ id, question });
+  }
+  const known = new Map([...fixed, ...out.own_questions].map((q) => [q.id, q]));
+  const homes = stage.artifacts.filter((a) => a !== rel).map((a) => path.resolve(solutionDir, a));
+  for (const n of arr(data.needs)) {
+    const need = text(n && n.need);
+    const answers = text(n && n.answers);
+    if (need.length < MIN_NEED_CHARS) { out.problems.push(`${rel}: a need does not say what this product needs ("need": a plain sentence).`); continue; }
+    if (!known.has(answers)) { out.problems.push(`${rel}: the need "${need.slice(0, 60)}" answers "${answers}", which is not a question of this phase. Its questions: ${[...known.keys()].join(', ')}. A need that answers none of them comes with a question of its own under "own_questions".`); continue; }
+    const files = arr(n.in).map((f) => text(f).replace(/\\/g, '/').replace(/\/+$/, '')).filter(Boolean);
+    if (!files.length) out.problems.push(`${rel}: the need "${need.slice(0, 60)}" names no file ("in": the files or folders of this phase that will hold it).`);
+    const good = [];
+    for (const f of files) {
+      const abs = path.resolve(solutionDir, f);
+      if (!homes.some((h) => abs === h || isInside(h, abs))) { out.problems.push(`${rel}: "${f}" is not a file of this phase. A phase keeps its work in: ${stage.artifacts.filter((a) => a !== rel).join(', ')}.`); continue; }
+      const empty = !exists(abs) || (fs.statSync(abs).isDirectory() ? !listFiles(abs).length : !fs.readFileSync(abs, 'utf8').trim());
+      if (empty) { out.problems.push(`${rel}: "${f}", named for the need "${need.slice(0, 60)}", is missing or empty.`); continue; }
+      good.push(f);
+    }
+    out.needs.push({ need, answers, in: good });
+  }
+  for (const l of arr(data.leaves_out)) {
+    const answers = text(l && l.answers);
+    const why = text(l && l.why);
+    const q = known.get(answers);
+    if (!q) { out.problems.push(`${rel}: "leaves_out" names "${answers}", which is not a question of this phase.`); continue; }
+    if (q.fixed) { out.problems.push(`${rel}: the question "${answers}" cannot be left out: the orchestrator reads its answer from a file of the phase.`); continue; }
+    if (why.length < MIN_REASON_CHARS) { out.problems.push(`${rel}: "${answers}" is left out without a reason. The user reads the reason when they confirm: write "why".`); continue; }
+    if (out.needs.some((n) => n.answers === answers)) { out.problems.push(`${rel}: "${answers}" is both answered by a need and left out.`); continue; }
+    out.leaves_out.push({ answers, why });
+  }
+  for (const q of known.values()) {
+    if (out.needs.some((n) => n.answers === q.id && n.in.length) || out.leaves_out.some((l) => l.answers === q.id)) continue;
+    out.problems.push(`${rel}: nothing answers "${q.id}" for this product. The question: ${q.question} Name what this product needs for it and the file that holds it${q.fixed ? '' : ', or leave it out with the reason ("leaves_out")'}.`);
+  }
+  return out;
+}
+
+// ---------- what else this product needs ----------
+// The instructions of the workshop cannot name what every product needs. So
+// every report, of a maker and of an auditor, ends its own work with one
+// required section: what this product needs here that none of the
+// instructions mention. An entry points to its evidence (an id of the spec,
+// a file, or the user's words in quotes). "Nothing" is an answer only with
+// the reason, which says what was looked at.
+export const WHAT_ELSE = 'What else this product needs';
+const WHAT_ELSE_MIN = 40;
+export function whatElseOf(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const start = lines.findIndex((l) => new RegExp(`^##\\s+${WHAT_ELSE}\\s*$`, 'i').test(l));
+  if (start < 0) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^#{1,2}\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join('\n').trim();
+}
+// What is wrong with that section of a report, or null.
+export function whatElseProblem(text) {
+  const body = whatElseOf(text);
+  const ask = `Every report has the section "## ${WHAT_ELSE}": what this product needs in this phase that none of the instructions mention, each point with its evidence (an id of the spec, a file, or the user's words in quotes). If there is nothing, it says "Nothing" and why: what was looked at.`;
+  if (body === null) return `it has no section "## ${WHAT_ELSE}". ${ask}`;
+  const nothing = /^[\s\-*>_]*(nothing|none)\b/i.test(body);
+  if (nothing) return body.replace(/^[\s\-*>_]*(nothing|none)\b[\s.:,;-]*/i, '').trim().length >= WHAT_ELSE_MIN ? null : `its section "## ${WHAT_ELSE}" says nothing without a reason. ${ask}`;
+  if (body.length < WHAT_ELSE_MIN) return `its section "## ${WHAT_ELSE}" is empty. ${ask}`;
+  const evidence = /\b(?:MSG|EX|EV|RC|AS|TK|SL|RK|[EAWSRTOCQX])-\d{2,}\b/.test(body) || /[\w-]+\/[\w.-]+|\b[\w-]+\.(?:md|json|html?|css|js|ts|py|txt|ya?ml|toml|sh)\b/.test(body) || /["“][^"”]{8,}["”]/.test(body);
+  return evidence ? null : `its section "## ${WHAT_ELSE}" names no evidence. ${ask}`;
 }
 
 // ---------- takeover ----------
@@ -416,6 +582,8 @@ export function unendorsedStages(state) {
 const ALWAYS_SKIP = new Set(['node_modules', '.git', '.next', '.nuxt', '__pycache__', '.venv', 'venv', '.cache', '.wrangler', '.pytest_cache', '.phpunit.cache', '.nyc_output', '.turbo', '.parcel-cache', '.mypy_cache', '.ruff_cache', '.gradle']);
 const TOP_ONLY_SKIP = new Set(['vendor', 'dist', 'build', 'coverage']);
 export const SKIP_DIRS = new Set([...ALWAYS_SKIP, ...TOP_ONLY_SKIP]);
+// Folders that belong to a tool and are never a product's own code.
+export const TOOL_DIRS = ALWAYS_SKIP;
 const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db', '.phpunit.result.cache']);
 // The QA Engineer writes its own tests, derived from the spec, into a folder with
 // this name inside the test paths while the build is in audit. They are left
@@ -584,14 +752,16 @@ export function rootsFor(cwd) {
 export function listFiles(target, { topOnly = false } = {}) {
   // Returns sorted absolute paths of all files under target (file or directory).
   // With topOnly (the code and test paths of a build), a folder named vendor,
-  // dist, build or coverage is skipped only at the top of the path.
+  // dist, build or coverage is skipped only directly under the path, where
+  // tools put their output. The path itself is read whatever its name.
   const out = [];
   const walk = (p, depth) => {
     let st;
     try { st = fs.statSync(p); } catch { return; }
     if (st.isDirectory()) {
       const name = path.basename(p);
-      if (ALWAYS_SKIP.has(name) || (TOP_ONLY_SKIP.has(name) && (!topOnly || depth <= 1))) return;
+      // A folder that was named itself (depth 0) is read whatever it is called.
+      if (ALWAYS_SKIP.has(name) || (depth > 0 && TOP_ONLY_SKIP.has(name) && (!topOnly || depth === 1))) return;
       for (const child of fs.readdirSync(p).sort()) walk(path.join(p, child), depth + 1);
     } else if (st.isFile() && !SKIP_FILES.has(path.basename(p)) && !/\.\d+\.tmp$/.test(p)) {
       out.push(p);
@@ -857,7 +1027,7 @@ export function comparePart(part, oldDir, newDir) {
   const json = (dir, f) => { try { return readJson(path.join(dir, f)); } catch { return null; } };
   const oldSys = json(oldDir, SYSTEM_PARTS[part].manifest) || {};
   const newSys = json(newDir, SYSTEM_PARTS[part].manifest) || {};
-  for (const key of SYSTEM_PARTS[part].brand) {
+  for (const key of new Set([...brandKeys(part, oldSys), ...brandKeys(part, newSys)])) {
     const a = JSON.stringify((oldSys.brand || {})[key]?.value ?? null);
     const b = JSON.stringify((newSys.brand || {})[key]?.value ?? null);
     if (a !== b) add(`brand ${key} changed`, a !== 'null');

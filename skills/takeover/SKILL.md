@@ -16,7 +16,7 @@ If the path still shows a `${...}` placeholder, find `scripts/workshop.mjs` insi
 
 ## What a takeover is, by default
 
-Say these as they are when the user asks what a takeover does, and when you start one with no instructions.
+Say these as they are when the user asks what a takeover does, and when you start one with no instructions [complete].
 
 - **You go to the end.** Phase after phase, sprint after sprint, until every phase is confirmed or nothing more can be done without them.
 - **You decide everything about the product**, as they would: from their goal, their own words (`workshop/user-words/`, the solution's `notes/`, the words they confirmed in the spec) and the audit reports. What they never said is one of two things. A **preference** you decide for them, marked "decided for you" (a choice). A **fact** you take with the most cautious answer, marked as an assumption, and you have it built as a setting wherever it can be, so that changing it later costs them one value.
@@ -25,7 +25,7 @@ Say these as they are when the user asks what a takeover does, and when you star
 - **Their first message ends it.** From that message on you decide and confirm nothing for them.
 - **Nothing you decided is final.** When they are back they see everything first, the riskiest first, and keep or reopen each phase you confirmed. Nothing is exported until they have kept every one.
 
-## Starting one
+## Starting one [complete]
 
 1. **Run `sync`**, as in every session, and `takeover status`. If a takeover already runs, say so and carry on with it.
 2. **Read what they wrote with the command.** Words after `/atelier:takeover` are custom instructions for this takeover only. They can do four things, and nothing else:
@@ -49,7 +49,7 @@ Say these as they are when the user asks what a takeover does, and when you star
 
 ## While it runs
 
-Run `next <slug>` and do what it says, exactly as in `/atelier:build`, without stopping. Every command prints a reminder that a takeover runs, with its limits. Three things are different:
+Run `next <slug>` and do what it says, exactly as in `/atelier:build`, without stopping. Every command prints a reminder that a takeover runs, with its limits. Three things are different [complete]:
 
 - **A domain question.** Do not ask and do not stop. First look for the answer in their own words. If they said it, the question is answered by them: record it as always, with `answer ... --by --words`, quoting them. If they never said it, decide it: `answer <slug> <id> --decided "<the answer>" --kind <choice | assumption> --why "<why they would agree, from their goal and their words>"`, adding `--touches money,law,safety,personal-data` (those that apply) when it bears on any of them. A question about a subject they kept for themselves stays open; carry on with everything that does not depend on it, and a phase that cannot be finished without it waits for them.
 - **The goal and the assumptions of the spec.** Where the user's own words confirm them, record those words as always. Where they do not, add the takeover mark the spec format describes (`"takeover": { "n", "kind", "why", "touches" }`) on the goal or the assumption. Never write `confirmed_words` they did not write. Record every other decision you make for them, wherever it comes up, with `takeover decide <slug> --kind <choice | assumption> --text "<what you decided>" --why "<why>"`.
@@ -63,7 +63,7 @@ When nothing more can be done, say so in a few lines and end your turn: what is 
 
 ## When they are back
 
-Their first message ends the takeover, whatever it says, and the next command prints that it has ended. From then on:
+Their first message ends the takeover, whatever it says, and the next command prints that it has ended. From then on [complete]:
 
 1. **Before anything else, show them what was decided.** Run `takeover report`. It writes `workshop/while-you-were-away.html`, one file that opens anywhere, and prints the same list. Give them the page in the way this session allows, as with a review page, and say the list in plain words, in its order, riskiest first: the goal you chose, if you chose one; assumptions that bear on money, law, safety or personal data; other assumptions; choices; each phase you confirmed for them and why; what they asked to have noted; then what waits for them, what was done because they allowed it, what the auditors keep sending back, and the questions left open. Then answer what they wrote.
 2. **Keep or reopen, phase by phase.** For each phase confirmed for them they say, in their own words, that they keep it or that they want it changed. Do not use a picked option for this: their words are what makes it a real confirmation.
@@ -72,7 +72,7 @@ Their first message ends the takeover, whatever it says, and the next command pr
    - An assumption or a choice they correct is a change to the spec, or to the phase that holds it: reopen that phase.
 3. **Nothing is exported until every phase is endorsed**, except an export they allowed by name for that takeover. `status` and `next` say which phases still wait.
 
-## Never
+## Never [complete]
 
 - Never start a takeover the user did not ask for, and never start one before they have picked one of the two choices.
 - Never recommend Custom Instructions. Default Permissions is the recommended choice every time.

@@ -20,8 +20,10 @@ test('a change reruns the phases it touches and keeps the others, each with its 
   const ws = workspace();
   product(ws, { until: 'rollout' });
   ws.say('Cancelling must be possible until the day before.');
-  // The kind of change and the user's words are part of the record.
-  assert.match(ws.run('reopen', 'demo', 'spec', '--kind', 'nonsense', '--reason', 'x').out, /REFUSED/);
+  // A label for the change and the user's words are part of the record. The
+  // label is the Product Manager's own word: what decides the work is the
+  // phase reopened, the earliest one the change affects.
+  assert.match(ws.run('reopen', 'demo', 'spec', '--kind', 'Not a label!', '--reason', 'x').out, /REFUSED[^]*earliest phase this change affects/);
   ws.must('reopen', 'demo', 'spec', '--kind', 'core', '--reason', 'the cancel rule changes', '--by', 'Tester', '--words', 'Cancelling must be possible until the day before.');
   ws.must('begin', 'demo', 'spec');
   const spec = ws.read('demo/spec.json');
@@ -41,7 +43,7 @@ test('a change reruns the phases it touches and keeps the others, each with its 
   const record_ = ws.must('changes', 'demo');
   assert.match(record_, /Change 1, started [-0-9]+ at "spec", finished/);
   assert.match(record_, /why: \[core\] the cancel rule changes \(the user: "Cancelling must be possible until the day before\."\)/);
-  assert.match(record_, /tasks: did not run again\. its 2 file\(s\) are byte for byte/);
+  assert.match(record_, /tasks: did not run again\. its 3 file\(s\) are byte for byte/);
   assert.match(record_, /build: ran again because its files name what changed: R-05/);
 
   // A phase that is looked at again and not changed touches nothing.
@@ -75,10 +77,10 @@ test('something added to the spec makes every phase that lacks it run again', ()
   const ws = workspace();
   product(ws, { until: 'rollout' });
   ws.say('Add a rule for part-time staff.');
-  ws.must('reopen', 'demo', 'spec', '--kind', 'core', '--reason', 'a rule for part-time staff', '--by', 'Tester', '--words', 'Add a rule for part-time staff.');
+  ws.must('reopen', 'demo', 'spec', '--kind', 'a law changed', '--reason', 'a rule for part-time staff', '--by', 'Tester', '--words', 'Add a rule for part-time staff.');
   ws.must('begin', 'demo', 'spec');
   const spec = ws.read('demo/spec.json');
-  spec.rules.push({ id: 'R-09', statement: 'Part-time staff ask in half days.', kind: 'validation', applies_to: ['S-01'], enforced_by: 'system', variability: 'core', source: 'HR officer' });
+  spec.rules.push({ id: 'R-09', statement: 'Part-time staff ask in half days.', kind: 'validation', refuses: true, applies_to: ['S-01'], enforced_by: 'system', variability: 'core', source: 'HR officer' });
   ws.write('demo/spec.json', spec);
   ws.must('submit', 'demo', 'spec');
   const out = confirmNow(ws, 'demo', 'spec').out;

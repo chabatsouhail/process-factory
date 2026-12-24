@@ -10,6 +10,7 @@ import {
   EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
   RELEASE, workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, passSprints,
+  RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 
 test('the pipeline has nine stages, with the visual design system between wireframes and prototype', () => {
@@ -450,7 +451,8 @@ test('message wording is written with the wireframes, and tokens and wording are
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  const plan = { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [] };
+  ids.push(RISK.id);
+  const plan = { risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'npm test', run_command: 'npm start', setup_command: 'npm ci', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [] };
   ws.write('demo/architecture/build-plan.json', plan);
   assert.match(ws.run('submit', 'demo', 'architecture').out, /"messages_path" must name/);
   assert.match(ws.run('submit', 'demo', 'architecture').out, /"settings_path" must name/, 'the spec has settings, so the plan names the file that holds them');

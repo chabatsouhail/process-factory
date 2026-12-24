@@ -12,6 +12,7 @@ import {
   WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
   workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
   confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, sprintHandIn, sprintCheck, passSprints,
+  RISK, NOTHING_ELSE,
 } from './helpers.mjs';
 
 const exampleSpec = () => JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
@@ -200,9 +201,9 @@ test('the record of what the user wrote cannot be forged or removed', () => {
 test('a domain question raised in a report stays open until the user answers', () => {
   const ws = workspace();
   specInAudit(ws);
-  ws.write('demo/reports/spec/spec-writer-r1.md', '# Spec, round 1\n\n## Done\nThe model.\n\n## Domain questions\nNone.\n\n## For the user\nRead spec.md.\n');
+  ws.write('demo/reports/spec/spec-writer-r1.md', '# Spec, round 1\n\n## Done\nThe model.\n\n## Domain questions\nNone.\n\n## For the user\nRead spec.md.\n\n' + NOTHING_ELSE);
   assert.doesNotMatch(ws.must('submit', 'demo', 'spec'), /domain questions/);
-  const withQuestion = (agent) => `# spec audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Domain questions\n- Who approves a request when the supervisor is absent for more than a week?\n\n## For the user\nOne question is open.\n`;
+  const withQuestion = (agent) => `# spec audit by ${agent}, round 1\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Domain questions\n- Who approves a request when the supervisor is absent for more than a week?\n\n## For the user\nOne question is open.\n\n${NOTHING_ELSE}`;
   ws.write('demo/reports/spec/spec-auditor-r1.md', withQuestion('spec-auditor'));
   assert.match(ws.must('audit', 'demo', 'spec', '--agent', 'spec-auditor', '--report', 'reports/spec/spec-auditor-r1.md'), /kept as DQ-01/);
   assert.match(record(ws, 'demo', 'spec', 'domain-guardian'), /Open domain questions[\s\S]*DQ-01 from spec-auditor/);
@@ -229,7 +230,7 @@ test('a domain question raised in a report stays open until the user answers', (
   ws.must('begin', 'demo', 'design-direction');
   writeRules(ws, 'demo', 1);
   writeDirection(ws, 'demo');
-  ws.write('demo/reports/design-direction/design-lead-r1.md', '# Design direction, round 1\n\n## Domain questions\nShould long lists page or scroll?\n\n## For the user\nNothing.\n');
+  ws.write('demo/reports/design-direction/design-lead-r1.md', '# Design direction, round 1\n\n## Domain questions\nShould long lists page or scroll?\n\n## For the user\nNothing.\n\n' + NOTHING_ELSE);
   assert.match(ws.must('submit', 'demo', 'design-direction'), /kept as DQ-02/);
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'design-direction', a);
   ws.must('answer', 'demo', 'DQ-02', '--settled', 'a layout choice inside the design lead\'s craft');
@@ -257,7 +258,7 @@ test('the build: proof of the tests, what the lock covers, and the release it re
   const ws = workspace();
   const ids = toBuild(ws);
   const spec = ws.read('demo/spec.json');
-  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id)];
+  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id), RISK.id];
 
   // A list of ids in a text file is not the spec in code and tests.
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
@@ -413,7 +414,7 @@ test('the build commit holds the locked files and never a local settings file', 
   git('config', 'commit.gpgsign', 'false');
   ws.project('.gitignore', 'app/generated.js\n');
   const spec = ws.read('demo/spec.json');
-  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id)];
+  const prove = [...spec.rules.filter((r) => r.enforced_by !== 'human').map((r) => r.id), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), ...spec.exceptions.map((x) => x.id), RISK.id];
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
   writeBuild(ws, 'demo', ids);
   ws.project('app/.env', 'SECRET=1');

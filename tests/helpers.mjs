@@ -11,6 +11,35 @@ const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKSHOP = path.join(PLUGIN, 'scripts', 'workshop.mjs');
 const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
 const EXAMPLE_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-spec.json');
+const { STAGES, stageDef, makersOf, hasList, phaseListFile, phaseQuestions, interfaceAnswers, WHAT_ELSE } = await import(path.join(PLUGIN, 'scripts', 'lib.mjs'));
+
+// The section every report ends with.
+const NOTHING_ELSE = `## ${WHAT_ELSE}\n\nNothing. The spec, the notes and the files of this phase were read against the instructions, and they name nothing the instructions leave out.\n`;
+const MAKER_REPORT = (stage, maker, round = 1) => `# ${stage}, by ${maker}, round ${round}\n\n## For the user\n\nThis phase holds what the confirmed phases before it call for, and each decision in it is written down with its reason.\n\n## Decisions\n\nNone beyond what the files say.\n\n${NOTHING_ELSE}`;
+// Where a maker that follows the usual layout keeps the answer to each question of a phase.
+const USUAL = {
+  conduct: ['design/direction/interaction.md', 'design/direction/system/patterns.md'], words: ['design/direction/content-guide.md', 'design/direction/system/content-guide.md'],
+  messages: ['design/direction/messages.json'], form: ['design/direction/interface.json', 'design/direction/messages.json'],
+  tasks: ['design/tasks.md'], places: ['design/information-architecture.md'],
+  meets: ['@open'], wording: ['design/wireframes/messages.json'], states: ['@open'],
+  presents: ['design/visual/system/look.json'], recognisable: ['design/visual/system/look.json'], used: ['design/visual/visual.md'],
+  try: ['@open'], trial: ['design/usability-test.md'],
+  plan: ['architecture/build-plan.json'], risks: ['architecture/build-plan.json'], enforced: ['architecture/architecture.md'], kept: ['architecture/data-model.md'],
+  first: ['rollout/rollout-plan.md'], watch: ['rollout/hypercare.md'], everyone: ['rollout/full-deployment.md'], help: ['rollout/guides'],
+};
+// The list of a phase, as a maker would write it for the files that are there.
+function usualList(solutionDir, stageId) {
+  const open = (interfaceAnswers(solutionDir).phases[stageId] || {}).open;
+  const there = (rel) => { const abs = path.join(solutionDir, rel); return fs.existsSync(abs) && (fs.statSync(abs).isDirectory() ? fs.readdirSync(abs).length > 0 : fs.readFileSync(abs, 'utf8').trim().length > 0); };
+  const list = { phase: stageId, needs: [], leaves_out: [] };
+  for (const q of phaseQuestions(stageId)) {
+    const candidates = USUAL[q.id].map((rel) => (rel === '@open' ? open : rel));
+    const rel = candidates.find(there);
+    if (rel || q.fixed) list.needs.push({ need: `What the product needs for "${q.id}".`, answers: q.id, in: [rel || candidates[0]] });
+    else list.leaves_out.push({ answers: q.id, why: 'This product has no object for this question.' });
+  }
+  return list;
+}
 
 function workspace(under = os.tmpdir()) {
   const dir = fs.mkdtempSync(path.join(under, 'pf-test-'));
@@ -19,7 +48,22 @@ function workspace(under = os.tmpdir()) {
   const env = { ...process.env, ATELIER_HOME: home };
   // A product's own tests, run by the orchestrator, are not a part of this test run.
   delete env.NODE_TEST_CONTEXT;
+  // A maker hands in with its list of the phase and its report. Unless a test
+  // wrote them itself, or asks for a bare hand-in (ws.bare = true), they are
+  // written here the way a maker would for the files that are there.
+  const handInPapers = (slug, stageId) => {
+    const solutionDir = path.join(dir, 'workshop', slug);
+    const stage = stageDef(stageId);
+    let state;
+    try { state = JSON.parse(fs.readFileSync(path.join(solutionDir, 'state.json'), 'utf8')); } catch { return; }
+    if (!stage || !state.stages || !state.stages[stageId]) return;
+    const put = (rel, content) => { const file = path.join(solutionDir, rel); if (fs.existsSync(file)) return; fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); };
+    if (STAGES.includes(stage) && hasList(solutionDir, stageId)) put(phaseListFile(stageId), JSON.stringify(usualList(solutionDir, stageId), null, 2));
+    if (STAGES.includes(stage) && stageId !== 'build') put(`reports/${stageId}/${makersOf(stage)[0]}-r${state.stages[stageId].round}.md`, MAKER_REPORT(stageId, makersOf(stage)[0], state.stages[stageId].round));
+  };
+  const ws = { bare: false };
   const run = (...args) => {
+    if (args[0] === 'submit' && !ws.bare && args[1] && args[2]) handInPapers(args[1], args[2]);
     const r = spawnSync(process.execPath, [WORKSHOP, ...args], { cwd: dir, encoding: 'utf8', env });
     return { ok: r.status === 0, out: r.stdout + r.stderr };
   };
@@ -45,13 +89,13 @@ function workspace(under = os.tmpdir()) {
   // The state files as an earlier version of the plugin, or another machine, left them:
   // this machine has not signed them, so they are taken as they are.
   const fromElsewhere = () => fs.rmSync(path.join(home, 'states'), { recursive: true, force: true });
-  return { dir, root, home, env, run, must, guard, say, write, read, project, fromElsewhere };
+  return Object.assign(ws, { dir, root, home, env, run, must, guard, say, write, read, project, fromElsewhere });
 }
 
 const FILLER = 'Every criterion of the checklist was checked against the files with evidence. '.repeat(4);
 const REPORT = (stage, agent, verdict = 'pass', round = 1) => (verdict === 'pass'
-  ? `# ${stage} audit by ${agent}, round ${round}\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n`
-  : `# ${stage} audit by ${agent}, round ${round}\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n`);
+  ? `# ${stage} audit by ${agent}, round ${round}\n\nVerdict: pass\nFindings: 0 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n${NOTHING_ELSE}`
+  : `# ${stage} audit by ${agent}, round ${round}\n\nVerdict: ${verdict}\nFindings: 1 blocking, 0 major, 0 minor\n\n## Checked\n${FILLER}\n\n## Findings\n\n### F-1 (blocking) The refusal has no way out\n${FILLER}\n\n${NOTHING_ELSE}`);
 
 // The round a stage is in.
 const roundOf = (ws, slug, stage) => ws.read(`${slug}/state.json`).stages[stage].round;
@@ -157,6 +201,8 @@ const RELEASE = {
   },
 };
 
+const RISK = { id: 'RK-01', harm: 'A request that was decided is lost when the host fails, and the employee does not know where they stand.', prevented_by: 'Every decision is written to the database before the screen says it was taken.' };
+
 function writeDirection(ws, slug, { messages, iface = SCREENS } = {}) {
   if (iface) ws.write(`${slug}/design/direction/interface.json`, iface);
   for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
@@ -231,7 +277,8 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
   for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
   for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  ws.write(`${slug}/architecture/build-plan.json`, { stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], release: RELEASE, ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
+  ids.push('RK-01');
+  ws.write(`${slug}/architecture/build-plan.json`, { risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', slices: [{ id: 'SL-01', name: 'all', covers: ids, depends_on: [], done_when: 'done' }], not_in_code: [], release: RELEASE, ...(typeof planExtra === 'function' ? planExtra(ids) : planExtra) });
   ws.must('submit', slug, 'architecture');
   passAndConfirm(ws, slug, 'architecture');
   ws.must('begin', slug, 'build');
@@ -258,7 +305,7 @@ function writeProof(ws, slug, ids, extra = {}) {
 // ---------- sprints of the build ----------
 
 const SPRINT_REPORT = (slice, agent, round = 1, verdict = 'pass') => REPORT(`Build sprint ${slice}`, agent, verdict).replace('round 1', `round ${round}`);
-const BUILDER_REPORT = (slice, round = 1) => `# Build sprint ${slice}, by builder, round ${round}\n\n## For the user\n\nYou can now open a case and see it move to its next state. Start the product with \`npm start\` and open the first screen.\n\n## Done\n\n${FILLER}\n`;
+const BUILDER_REPORT = (slice, round = 1) => `# Build sprint ${slice}, by builder, round ${round}\n\n## For the user\n\nYou can now open a case and see it move to its next state. Start the product with \`npm start\` and open the first screen.\n\n## Done\n\n${FILLER}\n\n${NOTHING_ELSE}`;
 
 // What the system must prove with a test: rules it enforces, transitions, exceptions.
 const mustProve = (ws, slug) => JSON.parse(ws.must('trace', slug, '--json')).must_prove;
@@ -297,7 +344,7 @@ function passSprints(ws, slug = 'demo') {
 
 export {
   SPRINT_REPORT, BUILDER_REPORT, mustProve, sprintHandIn, sprintCheck, passSprints,
-  SCREENS, RELEASE, PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
+  SCREENS, RELEASE, RISK, NOTHING_ELSE, MAKER_REPORT, usualList, PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
 };

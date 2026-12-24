@@ -8,7 +8,24 @@ const PREFIX = {
 const PLACEHOLDER = /^\s*(todo|tbd|to be defined|n\/a\?|\?+|…|\.{3,}|xxx+)\s*$/i;
 const VAGUE = /\b(etc\.?|and so on|as needed|if needed|if necessary|as appropriate|appropriate(ly)?|usually|normally|sometimes|generally|quickly|soon|in time|timely|various|several|some cases|in general|si n[ée]cessaire|g[ée]n[ée]ralement|parfois|rapidement|normalement|le cas [ée]ch[ée]ant)(?![\w-])/i;
 const ACTOR_KINDS = ['human', 'system', 'scheduled', 'external'];
-const RULE_KINDS = ['validation', 'permission', 'constraint', 'calculation', 'decision', 'policy'];
+// The kind of a rule is a word of the product's own. What the workshop needs
+// to know about a rule is asked directly: who enforces it, and whether it can
+// refuse an action ("refuses"). These four kinds are how a spec written
+// before that question existed said that a rule can refuse.
+const REFUSING_KINDS = new Set(['validation', 'permission', 'constraint', 'policy']);
+// Rules the system enforces that can refuse an action. Each needs a message
+// the person reads when it does.
+export function refusingRules(spec) {
+  return arr(spec && spec.rules).filter((r) => r && (r.enforced_by === 'system' || r.enforced_by === 'both') && (typeof r.refuses === 'boolean' ? r.refuses : REFUSING_KINDS.has(r.kind))).map((r) => r.id);
+}
+// Three questions every product is asked beyond its steps. Each is answered
+// in the spec by the items that hold the answer, or by "nothing" with the
+// reason. The parts each question breaks into are in the process-spec skill.
+export const WIDER_QUESTIONS = {
+  stops: { question: 'What could stop each step from going as described, and what happens then?', holds: ['EX'], held: 'exceptions' },
+  always: { question: 'What must stay true the whole time the product is used, whatever step is under way?', holds: ['R'], held: 'rules' },
+  situation: { question: 'What in the situation of the people who use it limits how they can use it?', holds: ['A', 'R'], held: 'actors (in their work context) or rules' },
+};
 const ENFORCERS = ['system', 'human', 'both'];
 const VARIABILITY = ['core', 'config', 'extension'];
 
@@ -40,7 +57,7 @@ export function specIds(spec) {
 // changed ids themselves are not in it.
 export function reachOf(spec, changed) {
   const items = new Map(); // id -> { names: Set of ids its own text names, holds: [ids] }
-  const namesIn = (node) => new Set(JSON.stringify(node ?? null).match(/\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g) || []);
+  const namesIn = (node) => new Set(JSON.stringify(node ?? null).match(/\b(?:MSG|EX|EV|RC|RK|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g) || []);
   const add = (item, held = []) => { if (item && typeof item.id === 'string') items.set(item.id, { names: namesIn(item), holds: held.filter((x) => x && typeof x.id === 'string').map((x) => x.id) }); };
   for (const section of Object.keys(PREFIX)) for (const item of arr(spec && spec[section])) {
     if (!item || typeof item !== 'object') continue;
@@ -135,7 +152,7 @@ export function takeoverMarks(spec) {
   return out;
 }
 
-const WORKSHOP_ID = /\b(?:MSG|EX|EV|RC|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
+const WORKSHOP_ID = /\b(?:MSG|EX|EV|RC|RK|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
 
 function checkExtensions(spec, err, warn) {
   const extensions = arr(spec.extensions);
@@ -370,7 +387,11 @@ export function checkSpec(spec, { whole = true } = {}) {
   for (const c of arr(spec.config)) for (const u of arr(c.used_by)) { configured.add(u); if (!anyId(u)) err(c.id, `Config item refers to unknown id "${u}".`); }
   for (const r of arr(spec.rules)) {
     if (!text(r.statement)) err(r.id, 'Rule has no statement.');
-    if (!RULE_KINDS.includes(r.kind)) warn(r.id, `Rule kind should be one of: ${RULE_KINDS.join(', ')}.`);
+    if (!text(r.kind)) warn(r.id, 'Rule has no kind: one word of this product\'s own for what sort of rule it is.');
+    if ((r.enforced_by === 'system' || r.enforced_by === 'both') && typeof r.refuses !== 'boolean') {
+      const message = 'Rule does not say whether it can refuse an action ("refuses": true or false). A rule that can refuse needs a message the person reads when it does.';
+      if (Number(spec.workshop_spec) >= 3) err(r.id, message); else if (!REFUSING_KINDS.has(r.kind)) warn(r.id, message);
+    }
     if (!ENFORCERS.includes(r.enforced_by)) err(r.id, `Rule must say who enforces it: ${ENFORCERS.join(', ')}.`);
     if (r.variability && !VARIABILITY.includes(r.variability)) err(r.id, `Variability must be one of: ${VARIABILITY.join(', ')}.`);
     if (!r.variability) warn(r.id, 'Rule does not say whether it is core, config or extension.');
@@ -395,6 +416,18 @@ export function checkSpec(spec, { whole = true } = {}) {
     if (!has('A', x.handled_by)) err(x.id, `Exception is handled by unknown actor "${x.handled_by || ''}".`);
     if (!arr(x.arises_at).length) err(x.id, 'Exception does not say where it arises.');
     for (const at of arr(x.arises_at)) if (!has('S', at) && !has('W', at)) err(x.id, `Exception arises at unknown step or workflow "${at}".`);
+  }
+
+  // The three wider questions: each answered by the items that hold the
+  // answer, or by "nothing" with the reason.
+  const wider = spec.wider && typeof spec.wider === 'object' && !Array.isArray(spec.wider) ? spec.wider : {};
+  for (const [key, q] of Object.entries(WIDER_QUESTIONS)) {
+    const a = wider[key] && typeof wider[key] === 'object' ? wider[key] : {};
+    const found = arr(a.found);
+    const say = (message) => { if (Number(spec.workshop_spec) >= 3) err(`wider.${key}`, message); else warn(`wider.${key}`, message); };
+    for (const id of found) if (!q.holds.some((kind) => has(kind, id))) err(`wider.${key}`, `"found" names "${id}", which is not one of this spec's ${q.held}.`);
+    if (found.length && text(a.nothing)) err(`wider.${key}`, 'Says both what was found and that there is nothing.');
+    if (!found.length && text(a.nothing).length < 20) say(`Not answered: ${q.question} Put the answers into the spec as ${q.held} and name them here ("found": [ids]), or say "nothing" with the reason, from what the user said.`);
   }
 
   // Assumptions and open questions.
@@ -508,11 +541,13 @@ export function renderSpec(spec, lockLine) {
     ])));
   }
   out.push('## Rules: how it is governed', '');
-  out.push(table(['Id', 'Rule', 'Kind', 'Enforced by', 'Core, config or extension', 'Extension', 'Applies to', 'Source'], arr(spec.rules).map((r) => [r.id, r.statement, r.kind || '', r.enforced_by || '', r.variability || '', r.extension || '', arr(r.applies_to).join(', '), r.source || ''])));
+  out.push(table(['Id', 'Rule', 'Kind', 'Enforced by', 'Core, config or extension', 'Extension', 'Applies to', 'Source'], arr(spec.rules).map((r) => [r.id, r.statement, `${r.kind || ''}${r.refuses === true ? ' (can refuse)' : ''}`, r.enforced_by || '', r.variability || '', r.extension || '', arr(r.applies_to).join(', '), r.source || ''])));
   out.push('## Records: what evidence remains', '');
   out.push(table(['Id', 'Record', 'Evidence of', 'Created at', 'Entity', 'Retention'], arr(spec.records).map((r) => [r.id, r.name, r.evidence_of, r.created_at_step, r.entity || '', r.retention || ''])));
   out.push('## Exceptions: when normality breaks', '');
   out.push(table(['Id', 'Exception', 'When', 'Arises at', 'Handled by', 'Handling', 'Result'], arr(spec.exceptions).map((x) => [x.id, x.name, x.condition, arr(x.arises_at).join(', '), actorName.get(x.handled_by) || x.handled_by, x.handling, x.result || ''])));
+  out.push('## Beyond the steps', '');
+  out.push(table(['Question', 'Answered by'], Object.entries(WIDER_QUESTIONS).map(([k, q]) => { const a = (spec.wider || {})[k] || {}; return [q.question, arr(a.found).length ? arr(a.found).join(', ') : text(a.nothing) ? `Nothing: ${a.nothing}` : '']; })));
   out.push('## Configurable variation', '');
   out.push(table(['Id', 'Setting', 'Description', 'Default', 'Used by'], arr(spec.config).map((c) => [c.id, c.name, c.description || '', c.default ?? '', arr(c.used_by).join(', ')])));
   out.push('## Extensions: optional parts of the product', '');
@@ -528,12 +563,13 @@ export function renderSpec(spec, lockLine) {
 
 export function emptySpec(name, slug) {
   return {
-    workshop_spec: 2,
+    workshop_spec: 3,
     version: 1,
     solution: { name, slug, summary: '', current_process: '', target_process: '', out_of_scope: [] },
     goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },
     technology: { platform: 'open', platform_reason: '', interface: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], source: '' },
     outcomes: [], actors: [], entities: [], events: [], workflows: [], rules: [], records: [], exceptions: [],
+    wider: Object.fromEntries(Object.keys(WIDER_QUESTIONS).map((k) => [k, { found: [] }])),
     config: [], extensions: [], assumptions: [], open_questions: [], glossary: [],
   };
 }

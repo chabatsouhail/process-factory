@@ -17,9 +17,10 @@ import {
   IMPORT_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
   INTERFACE_FILE, DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, requiredFiles, notApplicableFile,
+  phaseListFile, phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseProblem, brandKeys, TOOL_DIRS,
   TAKEOVER_FILE, AWAY_PAGE, TAKEOVER_WAITS, TAKEOVER_TOUCHES, takeoverStanding, unendorsedStages, LEAD_ROLE,
 } from './lib.mjs';
-import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired, reachOf, takeoverMark, takeoverMarks, TAKEOVER_KINDS } from './spec.mjs';
+import { checkSpec, renderSpec, emptySpec, specIds, refusingRules, extensionOwners, withRequired, reachOf, takeoverMark, takeoverMarks, TAKEOVER_KINDS } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
 import { renderReview, renderReviewIndex, renderAway } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
@@ -38,8 +39,10 @@ const MIN_REPORT_BYTES = 200;
 // Tokens only this solution needs, written at the visual design system stage.
 const SOLUTION_TOKENS = 'design/visual/tokens.json';
 
-// What sort of change a reopening is, as the Product Manager sorted it.
-const CHANGE_KINDS = ['core', 'setting', 'extension', 'usability', 'defect'];
+// A change is sorted by one question: which is the earliest phase it
+// affects? That phase is the one reopened. --kind is a label the Product
+// Manager may add for the record, in its own words.
+const CHANGE_LABEL = /^[a-z][a-z0-9 -]{1,39}$/;
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -508,6 +511,8 @@ function sprintSubmit(ctx) {
   const report = `${sprintDir(row.id)}/builder-r${round}.md`;
   const reportFile = path.join(ctx.solutionDir, report);
   if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`${sprintLabel(board, row)} cannot be handed in without the ${roleTitle('builder')}'s sprint report, ${report}. Its "For the user" section says what works now and how to try it: the user's note after the sprint is made from it.`);
+  const lackingElse = whatElseProblem(fs.readFileSync(reportFile, 'utf8'));
+  if (lackingElse) refuse(`Report ${report} is not complete: ${lackingElse}`);
   Object.assign(rec, { status: 'checking', round, digest, submitted_at: now(), checks: [] });
   log(ctx.state, 'sprint-submitted', 'build', `${row.id}, round ${round}`);
   const asked = registerQuestions(ctx, 'build', 'builder', report, fs.readFileSync(reportFile, 'utf8'));
@@ -531,6 +536,8 @@ function sprintCheck(ctx, opt) {
   const text = fs.readFileSync(reportPath, 'utf8');
   const read = readAuditReport(text);
   if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The checker (${agent}) corrects its report. Nobody else edits it.`);
+  const lackingElse = whatElseProblem(text);
+  if (lackingElse) refuse(`Report ${opt.report} is not complete: ${lackingElse} The checker (${agent}) completes its report. Nobody else edits it.`);
   if (read.round !== rec.round) refuse(`Report ${opt.report} says it is of round ${read.round ?? '(none)'}, and this hand-in of the sprint is round ${rec.round}. Each round is checked afresh and gets its own report: "# Build sprint ${row.id} audit by ${agent}, round ${rec.round}".`);
   if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}". Each check is recorded from the checker's own report.`);
   const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
@@ -916,25 +923,36 @@ function traceReport(ctx) {
   // prove nothing about where an id is used and are left out of the scan.
   const generated = new Set([path.join(solutionDir, MESSAGE_TEXTS), path.join(solutionDir, PROTOTYPE_TOKENS)]);
   for (const key of ['tokens_path', 'messages_path', 'settings_path']) if (typeof plan[key] === 'string' && plan[key].trim()) generated.add(path.resolve(projectDir, plan[key]));
-  // In the code and the tests an id counts only where it stands in a source
-  // file: a list of ids in a text or data file proves nothing.
+  // In the code and the tests an id counts only where it stands in a file
+  // that does something: a list of ids in a text or data file proves nothing.
+  // A product that keeps rules in a settings or data file says so in its
+  // build plan ("rules_in"), and an id in one of those files counts.
   const NOT_SOURCE = /\.(md|txt|csv|json|log|lock)$/i;
+  const rulesIn = new Set((Array.isArray(plan.rules_in) ? plan.rules_in : []).filter((p) => typeof p === 'string' && p.trim()).map((p) => path.resolve(projectDir, p.trim())));
+  // A phase's own list, and the build plan, name ids by construction too.
+  for (const st of STAGES) if (st.questions) generated.add(path.join(solutionDir, phaseListFile(st.id)));
+  generated.add(path.join(solutionDir, 'architecture', 'build-plan.json'));
   const scan = (base, rels, source = false) => {
     const found = new Set();
     for (const rel of rels) for (const file of listFiles(path.resolve(base, rel), { topOnly: source })) {
-      if (generated.has(file) || (source && NOT_SOURCE.test(file))) continue;
+      if (generated.has(file) || (source && NOT_SOURCE.test(file) && !rulesIn.has(file))) continue;
       let content;
       try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
       for (const m of idsIn(content)) found.add(m);
     }
     return found;
   };
+  // Each phase is read where it keeps its work. The help for the people who
+  // use the product is whatever the rollout's own list names for that
+  // question; a product without such a list keeps it in rollout/guides.
+  const of = (id) => STAGES.find((x) => x.id === id).artifacts;
+  const help = readPhaseList(solutionDir, 'rollout').filesFor('help');
   const areas = {
-    tasks: scan(solutionDir, ['design/tasks.md', 'design/information-architecture.md']),
-    wireframes: scan(solutionDir, ['design/wireframes']),
-    prototype: scan(solutionDir, ['design/prototype', 'design/usability-test.md']),
-    guides: scan(solutionDir, ['rollout/guides']),
-    architecture: scan(solutionDir, ['architecture/architecture.md', 'architecture/data-model.md']),
+    tasks: scan(solutionDir, of('tasks')),
+    wireframes: scan(solutionDir, of('wireframes')),
+    prototype: scan(solutionDir, of('prototype')),
+    guides: scan(solutionDir, help.length ? help : ['rollout/guides']),
+    architecture: scan(solutionDir, of('architecture')),
     code: scan(projectDir, (plan.code_paths || []).filter((p) => typeof p === 'string'), true),
     tests: scan(projectDir, (plan.test_paths || []).filter((p) => typeof p === 'string'), true),
   };
@@ -944,6 +962,8 @@ function traceReport(ctx) {
   for (const w of spec.workflows || []) for (const s of w.steps || []) if (actorKind.get(s.actor) === 'human') humanSteps.push(s.id);
   const systemRules = (spec.rules || []).filter((r) => r.enforced_by === 'system' || r.enforced_by === 'both').map((r) => r.id);
   const waived = new Map((plan.not_in_code || []).filter((w) => w && typeof w === 'object').map((w) => [w.id, w.reason || '']));
+  // The risks the architecture named for this product, each prevented somewhere.
+  const riskIds = planRisks(plan).map((r) => r.id);
   const missing = (list, area) => list.filter((id) => !areas[area].has(id));
   const catalog = loadMessages(solutionDir);
   const messages = catalog.ok ? catalog.messages : [];
@@ -976,6 +996,8 @@ function traceReport(ctx) {
       transitions_not_in_tests: missing(ids.T, 'tests').filter((id) => !waived.has(id)),
       exceptions_not_in_code: fresh(missing(ids.EX, 'code').filter((id) => !waived.has(id))),
       exceptions_not_in_tests: missing(ids.EX, 'tests').filter((id) => !waived.has(id)),
+      risks_not_in_code: missing(riskIds, 'code').filter((id) => !waived.has(id)),
+      risks_not_in_tests: missing(riskIds, 'tests').filter((id) => !waived.has(id)),
       messages_not_in_code: typeof plan.messages_path === 'string' && plan.messages_path.trim() ? missing(codeMessages, 'code') : [],
     },
     rollout: {
@@ -983,14 +1005,14 @@ function traceReport(ctx) {
       tasks_not_in_guides: missing(taskIds, 'guides'),
     },
   };
-  const known = new Set([...Object.values(ids).flat(), ...taskIds, ...messageIds]);
+  const known = new Set([...Object.values(ids).flat(), ...taskIds, ...messageIds, ...riskIds]);
   const unknown = {};
   for (const [area, found] of Object.entries(areas)) {
     const strays = [...found].filter((id) => !known.has(id) && !id.startsWith('SL-') && !(area === 'tasks' && id.startsWith('TK-')));
     if (strays.length) unknown[area] = strays.sort();
   }
   // What the QA Engineer's run must prove, id by id.
-  const mustProve = [...new Set([...systemRules, ...ids.T, ...ids.EX])].filter((id) => !waived.has(id));
+  const mustProve = [...new Set([...systemRules, ...ids.T, ...ids.EX, ...riskIds])].filter((id) => !waived.has(id));
   return { gaps, unknown_ids: unknown, waived: Object.fromEntries(waived), task_ids: taskIds, must_prove: mustProve, as_found: [...found] };
 }
 
@@ -1022,7 +1044,7 @@ function proofProblems(ctx, handIn, mustProve) {
     try { return fs.readFileSync(abs, 'utf8').includes(id); } catch { return false; }
   };
   const missing = mustProve.filter((id) => !(named.get(id) || []).some((f) => holds(id, f)));
-  if (missing.length) problems.push(`${rel} names no test file inside the test paths that holds: ${missing.join(', ')}. Each system rule, transition and exception is proven by a test that names it.`);
+  if (missing.length) problems.push(`${rel} names no test file inside the test paths that holds: ${missing.join(', ')}. Each system rule, transition, exception and risk is proven by a test that names it.`);
   // What belongs to an extension is proven by a test in that extension's own folder,
   // and the standard product by tests outside every extension's folder, so that
   // a copy without the extension still holds all the proof it needs.
@@ -1048,10 +1070,9 @@ function formatGaps(group) {
   return Object.entries(group).filter(([, list]) => list.length).map(([name, list]) => `  ${name.replace(/_/g, ' ')}: ${list.join(', ')}`).join('\n');
 }
 
-// Rules that can refuse an action need a message the user reads when they do.
-const REFUSING_KINDS = new Set(['validation', 'permission', 'constraint', 'policy']);
-function refusingRules(spec) {
-  return (spec.rules || []).filter((r) => r && (r.enforced_by === 'system' || r.enforced_by === 'both') && REFUSING_KINDS.has(r.kind)).map((r) => r.id);
+// The risks of a build plan that are well formed: [{ id, harm, prevented_by }].
+function planRisks(plan) {
+  return (Array.isArray(plan && plan.risks) ? plan.risks : []).filter((r) => r && typeof r === 'object' && /^RK-\d{2,}$/.test(String(r.id || '')));
 }
 
 // The solution's message catalog, design/direction/messages.json: which
@@ -1286,7 +1307,11 @@ function validatePart(ctx, part, problems) {
       ? `${P.dir}/${P.manifest} needs a whole "version" of 1 or more. The first design direction in a workspace builds version 1.`
       : `${P.dir}/${P.manifest} needs a whole "version" of 1 or more: the look is still the empty template. The first visual design system stage in a workspace builds it.`);
     const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
-    for (const key of P.brand) {
+    // The rules carry a name and a tone. The look carries what makes this
+    // product recognisable, named by the product itself: at least one fact.
+    const keys = brandKeys(part, sys);
+    if (P.ownBrand && !keys.length) problems.push(`${P.manifest} names nothing that makes this product recognisable. Under "brand", name each thing a person would recognise it by (${P.brand.join(', ')} are where most products start; a sound, a way of writing a prompt or a layout of a report are others), each with its value and where the user said it.`);
+    for (const key of keys) {
       const fact = brand[key];
       // A brand fact this product's interface has no place for says so, with
       // the reason. Only a product that is not drawn as screens may: screens
@@ -1544,7 +1569,7 @@ function buildPlanProblems(ctx) {
       const abs = path.resolve(projectDir, String(p));
       if (typeof p !== 'string' || !p.trim() || abs === projectDir || !isInside(projectDir, abs)) problems.push(`"${key}" entry "${p}" must be a folder inside the project, not the project root.`);
       else if (isInside(rootDir, abs)) problems.push(`"${key}" entry "${p}" is inside the workshop workspace. Code lives in the project, outside ${path.basename(rootDir)}/.`);
-      else if (path.relative(projectDir, abs).split(path.sep).some((seg) => SKIP_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" uses a folder name reserved for generated files (${[...SKIP_DIRS].join(', ')}), which the workshop does not read. Choose another folder.`);
+      else if (path.relative(projectDir, abs).split(path.sep).some((seg) => TOOL_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" lies in a folder that belongs to a tool (${path.relative(projectDir, abs).split(path.sep).find((seg) => TOOL_DIRS.has(seg))}), which holds what the tool put there, never the product's own code.`);
     }
   };
   checkPaths('code_paths', true);
@@ -1606,10 +1631,34 @@ function buildPlanProblems(ctx) {
   else if (!/\.json$/.test(settingsPath)) problems.push(`"settings_path" ("${settingsPath}") must end in .json.`);
   const spec = loadSpec(solutionDir);
   const ids = specIds(spec);
-  const known = new Set(Object.values(ids).flat());
+  const found = importing(ctx.state);
+  // The risks of this product: what could harm the person who uses it or
+  // what they keep in it, and where each is prevented. They are the
+  // product's own, named by the Solution Architect from the spec, never
+  // picked from a list. Each is built in a slice, traced in the code and
+  // proven by a test, like a rule.
+  const riskAsk = '"risks" names what could harm the person who uses this product, or what they keep in it: [{ "id": "RK-01", "harm": "<who or what is harmed, and how it would happen in this product>", "prevented_by": "<where in the product it is prevented, and how>" }].';
+  if (plan.risks !== undefined && !Array.isArray(plan.risks)) { problems.push(`"risks" must be a list. ${riskAsk}`); plan.risks = []; }
+  if (!found && !ctx.state.imported && !(plan.risks || []).length) problems.push(`The build plan names no risk. ${riskAsk} A product that keeps anything a person gave it has at least the risk of losing it.`);
+  const riskIds = [];
+  for (const r of plan.risks || []) {
+    const id = String((r && r.id) || '');
+    if (!r || typeof r !== 'object' || !/^RK-\d{2,}$/.test(id)) { problems.push(`Risk id "${id}" should look like RK-01.`); continue; }
+    if (riskIds.includes(id)) problems.push(`Risk id "${id}" is used twice.`);
+    riskIds.push(id);
+    if (String(r.harm || '').trim().length < MIN_REASON_CHARS) problems.push(`Risk ${id} does not say the harm: who or what is harmed, and how it would happen in this product.`);
+    if (String(r.prevented_by || '').trim().length < MIN_REASON_CHARS) problems.push(`Risk ${id} does not say where it is prevented ("prevented_by": the place in the product, and how).`);
+  }
+  // Files that are not code but hold rules of the product (a settings file,
+  // a table of rates): an id that stands in one counts as being in the code.
+  if (plan.rules_in !== undefined && (!Array.isArray(plan.rules_in) || plan.rules_in.some((x) => typeof x !== 'string' || !x.trim()))) { problems.push('"rules_in" must be a list of files: the settings or data files of the product that hold rules, so that an id in one of them counts as being in the code.'); plan.rules_in = []; }
+  for (const p of plan.rules_in || []) {
+    if (!insideCode(p)) problems.push(`"rules_in" entry "${p}" must be a file inside one of the code_paths.`);
+    else if ([tokensPath, messagesPath, settingsPath].includes(p.trim())) problems.push(`"rules_in" entry "${p}" is a file the orchestrator generates. It holds every id by construction, so it proves nothing.`);
+  }
+  const known = new Set([...Object.values(ids).flat(), ...riskIds]);
   const owner = extensionOwners(spec);
   const covered = new Set();
-  const found = importing(ctx.state);
   if (!Array.isArray(plan.slices) || !plan.slices.length) problems.push('"slices" must list at least one build slice.');
   for (const s of plan.slices || []) {
     if (!s || typeof s !== 'object') { problems.push('Every slice is an object with an id and a covers list.'); continue; }
@@ -1627,9 +1676,9 @@ function buildPlanProblems(ctx) {
     if (!String(w.reason || '').trim()) problems.push(`not_in_code entry ${w.id} has no reason.`);
     covered.add(w.id);
   }
-  const mustCover = [...ids.S, ...ids.R, ...ids.T, ...ids.EX, ...ids.RC];
+  const mustCover = [...ids.S, ...ids.R, ...ids.T, ...ids.EX, ...ids.RC, ...riskIds];
   const uncovered = mustCover.filter((id) => !covered.has(id));
-  if (uncovered.length) problems.push(`No slice covers: ${uncovered.join(', ')}. Every step, rule, transition, record and exception belongs to a slice or to not_in_code with a reason.`);
+  if (uncovered.length) problems.push(`No slice covers: ${uncovered.join(', ')}. Every step, rule, transition, record, exception and risk belongs to a slice or to not_in_code with a reason.`);
   // A change to something recorded as found gives it a slice of its own:
   // from then on it is built, checked and held to the standards like new work.
   if (ctx.state.imported && ctx.state.change) {
@@ -1765,7 +1814,7 @@ function splitSystem(flatDir, rulesDir, lookDir) {
   for (const name of ['patterns.md', 'content-guide.md']) move(name, rulesDir);
   fs.rmSync(path.join(flatDir, 'system.json'), { force: true });
   writeJson(path.join(rulesDir, 'system.json'), { version, brand: pick(SYSTEM_PARTS.rules.brand), interface_languages: Array.isArray(sys.interface_languages) ? sys.interface_languages : [], changelog });
-  writeJson(path.join(lookDir, 'look.json'), { version, brand: pick(SYSTEM_PARTS.look.brand), changelog });
+  writeJson(path.join(lookDir, 'look.json'), { version, brand: pick(Object.keys(brand).filter((k) => !SYSTEM_PARTS.rules.brand.includes(k))), changelog });
 }
 
 // A workspace made by an earlier version of the plugin is brought to the
@@ -2367,6 +2416,11 @@ function lastExports(ctx) {
 // design system stands, what a change reached. The auditors read it. They
 // run nothing, so an auditor that only reads needs no shell.
 const briefRel = (stageId, round, sprintId = null) => (sprintId ? `${sprintDir(sprintId)}/brief-r${round}.md` : `reports/${stageId}/brief-r${round}.md`);
+// How the list of a phase is written, for a refusal.
+function listHelp(stageId) {
+  return `${phaseListFile(stageId)} is written before the work: { "phase": "${stageId}", "needs": [{ "need": "<what this product needs>", "answers": "<question id>", "in": ["<file or folder of this phase>"] }], "leaves_out": [{ "answers": "<question id>", "why": "<the reason>" }], "own_questions": [{ "id": "<short id>", "question": "<a question this product raises>?" }] }. The questions of this phase:\n${phaseQuestions(stageId).map((q) => `    ${q.id}: ${q.question}${q.fixed ? ' (always answered)' : ''}`).join('\n')}`;
+}
+
 function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
   const { state } = ctx;
   const lines = [`# Brief for the auditors of ${phaseName(stageId)}${sprint ? `, sprint ${sprint.id}` : ''}, round ${round}`, '', `Written by the orchestrator at this hand-in (${now()}). Nobody edits it. It replaces the commands an auditor would run.`, ''];
@@ -2376,6 +2430,21 @@ function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
   const off = before.filter((x) => !x.v.valid);
   lines.push('## The phases before this one', '', off.length ? `NOT IN ORDER: ${off.map((x) => `${x.id} (${x.v.reason})`).join(', ')}. Stop and report this.` : before.length ? `Each is confirmed by the user and unchanged since: ${before.map((x) => x.id).join(', ')}.` : 'This is the first phase.', '');
   if (stageId === 'spec' || stageId === 'process-found') { let checked = ''; try { checked = formatCheck(checkSpec(loadSpec(ctx.solutionDir))); } catch (e) { checked = e.message; } lines.push('## The gap checker', '', '```', checked, '```', ''); }
+  if (!sprint && hasList(ctx.solutionDir, stageId)) {
+    const list = readPhaseList(ctx.solutionDir, stageId);
+    const all = [...phaseQuestions(stageId), ...list.own_questions];
+    lines.push('## What this product needs from this phase', '', `From ${list.rel}, written by the maker before the work. Every file it names exists and is not empty. Whether each need is the right one, whether its files truly answer its question, and whether a question was left out for a reason that holds, is yours to judge.`, '');
+    for (const q of all) {
+      const needs = list.needs.filter((n) => n.answers === q.id);
+      const out = list.leaves_out.find((l) => l.answers === q.id);
+      lines.push(`- **${q.id}**${list.own_questions.includes(q) ? ' (a question of this product\'s own)' : ''}: ${q.question}`, ...needs.map((n) => `  - ${n.need} In: ${n.in.join(', ')}`), ...(out ? [`  - LEFT OUT: ${out.why}`] : []));
+    }
+    lines.push('');
+  }
+  if (stageId === 'architecture' || stageId === 'build') {
+    const risks = planRisks(loadBuildPlan(ctx.solutionDir) || {});
+    if (risks.length) lines.push('## The risks the architecture named for this product', '', ...risks.map((r) => `- ${r.id}: ${r.harm} Prevented: ${r.prevented_by}`), '');
+  }
   let trace = null;
   try { trace = traceReport(ctx); } catch { /* no spec to trace yet */ }
   if (trace) {
@@ -2626,6 +2695,19 @@ const commands = {
       const rel = notApplicableFile(stage.id);
       if (fs.readFileSync(path.join(ctx.solutionDir, rel), 'utf8').trim().length < MIN_WHY_CHARS) refuse(`${rel} is only a stub. It says, for the user who confirms this phase, why its question does not apply to this product ("${DESIGN_PHASES[stage.id].question}") and what the next phases work from instead.`);
     }
+    // The phase's own list: what this product needs from the phase, held as
+    // strictly as any file the orchestrator names itself.
+    if (hasList(ctx.solutionDir, stage.id)) {
+      const list = readPhaseList(ctx.solutionDir, stage.id);
+      if (list.problems.length) refuse(`The list of what ${ctx.slug} needs from "${stage.id}" does not hold:\n- ${list.problems.join('\n- ')}\n${listHelp(stage.id)}`);
+    }
+    // Every maker's report says what else this product needs.
+    const makerReports = makersOf(stage).map((maker) => `reports/${stage.id}/${maker}-r${st.round}.md`).filter((rel) => exists(path.join(ctx.solutionDir, rel)));
+    if (!makerReports.length && STAGE_IDS.includes(stage.id) && stage.id !== 'build') refuse(`Stage "${stage.id}" cannot be handed in without its maker's report, reports/${stage.id}/${makersOf(stage)[0]}-r${st.round}.md: what was made, the decisions with their reasons, and the section "## ${WHAT_ELSE}".`);
+    for (const rel of makerReports) {
+      const lacking = whatElseProblem(fs.readFileSync(path.join(ctx.solutionDir, rel), 'utf8'));
+      if (lacking) refuse(`Report ${rel} is not complete: ${lacking}`);
+    }
     const notes = [];
     const misquoted = notesProblems(ctx);
     if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${notesHelp(ctx.rootDir)}`);
@@ -2703,7 +2785,7 @@ const commands = {
     }
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
-      if (lacking.length) refuse(`Everyone who uses the product can find out how to do their tasks and what to do when it refuses them. Nothing in rollout/guides/ names: ${lacking.join(', ')}. Each gets a guide there that names their actor id, or, where a separate guide would never reach them, a note there that names their actor id and says where the help is inside the product and why.`);
+      if (lacking.length) refuse(`Everyone who uses the product can find out how to do their tasks and what to do when it refuses them. Nothing that ${phaseListFile('rollout')} names for the question "help" names: ${lacking.join(', ')}. Each person who uses the product has their help there, in a file that names their actor id: a guide of their own, or, where a separate guide would never reach them, a note that says where the help is inside the product and why.`);
     }
     const trace = traceReport(ctx);
     const group = trace.gaps[stage.id];
@@ -2765,6 +2847,8 @@ const commands = {
     // command says about them is only checked against it.
     const read = readAuditReport(fs.readFileSync(reportPath, 'utf8'));
     if (read.problems.length) refuse(`Report ${opt.report} cannot be read as an audit: ${read.problems.join('; ')}. The auditor (${agent}) corrects its report. Nobody else edits it.`);
+    const lackingElse = whatElseProblem(fs.readFileSync(reportPath, 'utf8'));
+    if (lackingElse) refuse(`Report ${opt.report} is not complete: ${lackingElse} The auditor (${agent}) completes its report. Nobody else edits it.`);
     if (read.agent !== agent) refuse(`Report ${opt.report} says it was written by "${read.agent}", not by "${agent}". Each auditor's audit is recorded from its own report.`);
     if (read.round !== st.round) refuse(`Report ${opt.report} says it is of round ${read.round ?? '(none)'}, and "${stage.id}" is in round ${st.round}. Each round is audited afresh and gets its own report: its first heading ends with "round ${st.round}".`);
     const verdict = read.verdict;
@@ -2959,7 +3043,7 @@ const commands = {
     const ctx = context(opt, pos[0]);
     const stage = requireStage(ctx, pos[1]);
     if (typeof opt.reason !== 'string' || !opt.reason.trim()) refuse('Reopening needs --reason "why this stage must change".');
-    if (opt.kind !== undefined && !CHANGE_KINDS.includes(opt.kind)) refuse(`--kind says what sort of change this is: ${CHANGE_KINDS.join(', ')}.`);
+    if (opt.kind !== undefined && !CHANGE_LABEL.test(String(opt.kind))) refuse('--kind is a short label for the record, in small letters (for example "defect", "new language", "moved to another host"). What decides the work is the phase named: the earliest phase this change affects.');
     const st = ctx.state.stages[stage.id];
     if (st.status === 'pending') refuse(`Stage "${stage.id}" has not started yet, so there is nothing to reopen.`);
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
@@ -4048,7 +4132,7 @@ const HELP = `atelier orchestrator
   unchecked [on|off]                 only where the hooks cannot run: the user's words are recorded without being checked, and every confirmation says so
   accept-state <slug> --by NAME --words "their reply"
                                      a state file changed outside the orchestrator is taken as it stands, on the user's word
-  reopen <slug> <stage> --reason "..." [--kind core|setting|extension|usability|defect] [--by NAME --words "their words"] [--full]
+  reopen <slug> <stage> --reason "..." [--kind "<a short label>"] [--by NAME --words "their words"] [--full]
                                      change a confirmed stage; a later stage runs again only if the change touches it (--full: all of them)
   changes <slug> [--json]            every change: what changed by id, which phases ran again and why, which kept their confirmation and on what evidence
   run <slug> [--edition NAME] [--json]

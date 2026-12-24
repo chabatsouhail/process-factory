@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { listFiles, sha256, isInside, isRuntimeFile, exists, AUDIT_TESTS_DIRNAME, SKIP_DIRS } from './lib.mjs';
+import { listFiles, sha256, isInside, isRuntimeFile, exists, AUDIT_TESTS_DIRNAME, TOOL_DIRS } from './lib.mjs';
 
 const slash = (p) => p.split(path.sep).join('/');
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -119,7 +119,7 @@ export function surveyProblems(survey, projectDir, rootDir, baseline) {
     for (const p of list) {
       if (typeof p !== 'string' || !p.trim() || !inProject(p)) problems.push(`"${key}" entry "${p}" must be inside the project, outside the workshop workspace, and not the project root.`);
       else if (!exists(path.resolve(projectDir, p))) problems.push(`"${key}" entry "${p}" does not exist.`);
-      else if (path.relative(projectDir, path.resolve(projectDir, p)).split(path.sep).some((seg) => SKIP_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" uses a folder name the workshop does not read (${[...SKIP_DIRS].join(', ')}).`);
+      else if (path.relative(projectDir, path.resolve(projectDir, p)).split(path.sep).some((seg) => TOOL_DIRS.has(seg))) problems.push(`"${key}" entry "${p}" lies in a folder that belongs to a tool, which holds what the tool put there, never the product's own code.`);
     }
   };
   paths('code_paths', true);

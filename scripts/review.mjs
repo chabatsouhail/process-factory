@@ -10,8 +10,9 @@ import {
   STAGES, stageIndex, stageDef, makersOf, pipelineOf, IMPORT_IDS, IMPORT_DIRNAME, roleTitle, readJson, exists, listFiles, readAuditReport, loadBuildPlan,
   SYSTEM_PARTS, USER_ROLE, MESSAGE_TEXTS, SPRINT_CHECKERS, REVIEW_DIRNAME,
   DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, notApplicableFile, INTERFACE_FILE, LEAD_ROLE, TAKEOVER_WAITS,
+  phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseOf, brandKeys,
 } from './lib.mjs';
-import { takeoverMark } from './spec.mjs';
+import { takeoverMark, WIDER_QUESTIONS } from './spec.mjs';
 
 const MAX_SCREEN_FILES = 150;
 const MAX_SCREEN_BYTES = 8 * 1024 * 1024;
@@ -366,6 +367,8 @@ function specTabs(spec, names) {
     tabPlain('Roles', list(spec.actors).map((a) => block(a.name || a.id, `<h3>${idTag(a.id)} ${esc(a.name)} <span class="muted">(${esc(a.kind || '')})</span></h3>${facts([['Wants', list(a.goals).length ? `<ul class="tight">${list(a.goals).map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : ''], ['Works under', list(a.constraints).length ? `<ul class="tight">${list(a.constraints).map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : ''], ['Where and on what', esc(a.work_context)]])}`)).join('\n') || '<p class="muted">No role yet.</p>'),
     tabPlain('Record lifecycle', lifecycleHtml(spec, names)),
     tabPlain('Rules', block('Rules', table(['', 'Rule', 'Kind', 'Enforced by', 'Same everywhere?', 'Applies to', 'Source'], list(spec.rules).map((r) => [idTag(r.id), esc(r.statement), esc(r.kind), esc(r.enforced_by), esc(r.variability), esc(list(r.applies_to).join(', ')), esc(r.source)])))),
+    // The three questions asked beyond the steps, each with the items that answer it.
+    tabPlain('Beyond the steps', block('Beyond the steps', '<p class="muted">Three questions are asked of every product beyond its steps. Each is answered by the items named here, or by "nothing" with the reason.</p>' + Object.entries(WIDER_QUESTIONS).map(([key, q]) => { const a = (spec.wider && spec.wider[key]) || {}; const found = list(a.found); return `<h3>${esc(q.question)}</h3>${found.length ? `<p>${namedList(names, found)}</p>` : `<p>${a.nothing ? `Nothing: ${esc(a.nothing)}` : '<span class="muted">Not answered yet.</span>'}</p>`}`; }).join('\n'))),
     tabPlain('Exceptions', list(spec.exceptions).map((x) => block(`${x.id} ${x.name}`, `<h3>${idTag(x.id)} ${esc(x.name)}</h3>${facts([['When', esc(x.condition)], ['Arises at', namedList(names, x.arises_at)], ['Handled by', x.handled_by ? named(names, x.handled_by) : ''], ['How', esc(x.handling)], ['Ends as', esc(x.result)]])}`)).join('\n') || '<p class="muted">No exception yet.</p>'),
     tabPlain('Proof and settings', block('Records', `<h3>What is kept as proof</h3>${table(['', 'Record', 'Proves', 'Written at', 'Kept for'], list(spec.records).map((r) => [idTag(r.id), esc(r.name), esc(r.evidence_of), r.created_at_step ? named(names, r.created_at_step) : '', esc(r.retention)]))}`) + block('Settings', `<h3>What can be set without code</h3>${table(['', 'Setting', 'What it does', 'Default'], list(spec.config).map((c) => [idTag(c.id), esc(c.name), esc(c.description), esc(c.default)]), 'No setting.')}`) + block('Glossary', `<h3>Your words</h3>${table(['Term', 'Meaning'], list(spec.glossary).map((g) => [`<strong>${esc(g.term)}</strong>`, esc(g.definition)]), 'No term yet.')}`)),
     tabPlain('Waiting for your yes', waiting),
@@ -385,7 +388,7 @@ function messageTabs(solutionDir, names) {
 function brandHtml(solutionDir, part) {
   const sys = readData(path.join(solutionDir, SYSTEM_PARTS[part].dir, SYSTEM_PARTS[part].manifest)) || {};
   const brand = sys.brand && typeof sys.brand === 'object' ? sys.brand : {};
-  return table(['Brand fact', 'Value', 'Where it comes from'], SYSTEM_PARTS[part].brand.map((k) => [esc(k), esc((brand[k] || {}).value ?? ''), brand[k] && brand[k].source === 'assumption' ? `Proposed, and confirmed in your words: “${esc(brand[k].confirmed_words || '')}”` : esc((brand[k] || {}).source || '')]), 'No brand fact yet.');
+  return table(['Brand fact', 'Value', 'Where it comes from'], brandKeys(part, sys).map((k) => [esc(k), esc((brand[k] || {}).value ?? ''), brand[k] && brand[k].source === 'assumption' ? `Proposed, and confirmed in your words: “${esc(brand[k].confirmed_words || '')}”` : esc((brand[k] || {}).source || '')]), 'No brand fact yet.');
 }
 
 function taskCards(solutionDir, spec, names) {
@@ -442,9 +445,59 @@ function screenshotsHtml(solutionDir) {
   return shots.length ? `<div class="shots">${shots.join('')}</div>` : '<p class="muted">No screenshot was saved for this build (they go in <code>reports/build/screens/</code>). Run the product to see it: the commands are under "Try it".</p>';
 }
 
+// The list of a phase, as the user reads it: every question of the phase,
+// what this product needs for it and where that is, and what was left out
+// and why. Then one tab per text file the list names that no other tab shows.
+function listTab(solutionDir, stageId) {
+  const list = readPhaseList(solutionDir, stageId);
+  const all = [...phaseQuestions(stageId), ...list.own_questions];
+  const rows = all.map((q) => {
+    const needs = list.needs.filter((n) => n.answers === q.id);
+    const out = list.leaves_out.find((l) => l.answers === q.id);
+    return [`${esc(q.question)}${list.own_questions.includes(q) ? ' <span class="muted">(a question of this product\'s own)</span>' : ''}`,
+      needs.length ? `<ul class="tight">${needs.map((n) => `<li>${esc(n.need)} <span class="muted">In ${n.in.map((f) => `<code>${esc(f)}</code>`).join(', ')}</span></li>`).join('')}</ul>` : out ? `<span class="warn">Left out for this product.</span> ${esc(out.why)}` : '<span class="warn">Not answered.</span>'];
+  });
+  return tabPlain('What this product needs here', block('What this product needs here', `<p>Before making anything, the maker of this phase wrote down what this product needs from it. Each line is a question every product is asked in this phase, with this product's own answer. A question left out is left out for the reason given: say so if the reason does not hold, or if something this product needs is not here.</p>${table(['The question', 'What this product needs, and where it is'], rows, 'No list was written for this phase.')}`));
+}
+function listedDocTabs(solutionDir, stageId, shown) {
+  const list = readPhaseList(solutionDir, stageId);
+  const seen = new Set(shown);
+  const out = [];
+  for (const n of list.needs) for (const rel of n.in) {
+    const abs = path.join(solutionDir, rel);
+    const files = exists(abs) && fs.statSync(abs).isDirectory() ? listFiles(abs).map((f) => path.relative(solutionDir, f).split(path.sep).join('/')) : [rel];
+    for (const f of files) {
+      if (seen.has(f) || [...seen].some((dir) => f.startsWith(`${dir}/`)) || !/\.(md|txt)$/i.test(f)) continue;
+      seen.add(f);
+      out.push(tabDoc(path.basename(f).replace(/\.(md|txt)$/i, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), readText(path.join(solutionDir, f))));
+    }
+  }
+  return out;
+}
+// What the fixed tabs of each phase already show, so that it is not shown twice.
+const SHOWN = {
+  'design-direction': ['design/direction/interaction.md', 'design/direction/content-guide.md', 'design/direction/system'],
+  tasks: ['design/tasks.md', 'design/information-architecture.md'],
+  wireframes: ['design/wireframes/additions.md'],
+  'visual-system': ['design/visual/visual.md', 'design/visual/system'],
+  prototype: ['design/usability-test.md', 'design/prototype/additions.md'],
+  architecture: ['architecture/architecture.md', 'architecture/data-model.md'],
+  rollout: ['rollout/rollout-plan.md', 'rollout/hypercare.md', 'rollout/full-deployment.md', 'rollout/guides'],
+};
+
 function stageTabs(ctx, spec, names) {
+  const { solutionDir, stageId } = ctx;
+  const tabs = fixedTabs(ctx, spec, names);
+  if (!hasList(solutionDir, stageId) || !readPhaseList(solutionDir, stageId).declared) return tabs;
+  return [listTab(solutionDir, stageId), ...tabs, ...listedDocTabs(solutionDir, stageId, SHOWN[stageId] || [])];
+}
+
+function fixedTabs(ctx, spec, names) {
   const { solutionDir, stageId, trace, sprints } = ctx;
   const file = (rel) => readText(path.join(solutionDir, rel));
+  // A file that not every product has is shown when this product has it.
+  const doc = (label, rel) => (file(rel).trim() ? [tabDoc(label, file(rel))] : []);
+  const cards = (label, rel, intro = '') => (file(rel).trim() ? [tabCards(label, cardsFromDoc(file(rel)), intro)] : []);
   const plan = loadBuildPlan(solutionDir) || {};
   switch (stageId) {
     case 'spec': return specTabs(spec, names);
@@ -453,7 +506,7 @@ function stageTabs(ctx, spec, names) {
       const actors = list(spec.actors).filter((a) => a && a.kind === 'human');
       for (const c of roles) c.tags = actors.filter((a) => c.html.toLowerCase().includes(String(a.name || '').toLowerCase()) || c.html.includes(a.id)).map((a) => a.name);
       return [
-        tabCards('Rules per role', roles, '<p class="muted">How the product behaves for each role, on their device, in the minutes they have. No screen exists yet: these are the rules every screen will follow.</p>'),
+        ...(roles.length ? [tabCards('Rules per role', roles, '<p class="muted">How the product behaves for each role, where they are, in the time they have. Nothing is drawn yet: these are the rules everything a person meets will follow.</p>')] : []),
         tabPlain('Messages', block('Messages', `<p>Every moment the product can refuse an action or meet an exception has a message. Here is what each one must tell the person. The exact wording is written with the wireframes.</p>${messageTabs(solutionDir, names).html}`)),
         tabDoc('How it speaks', `${file('design/direction/content-guide.md')}\n\n${file('design/direction/system/content-guide.md')}`),
         tabDoc('Patterns', file('design/direction/system/patterns.md')),
@@ -463,7 +516,7 @@ function stageTabs(ctx, spec, names) {
     }
     case 'tasks': return [
       tabCards('Tasks', taskCards(solutionDir, spec, names), '<p class="muted">What each role has to get done, one task at a time: the steps, the decisions, and the edge cases that surface in it. Pick a role to see only its tasks.</p>'),
-      tabDoc('App map', file('design/information-architecture.md')),
+      ...doc('How the tasks hang together', 'design/information-architecture.md'),
     ];
     case 'wireframes': return [
       tabForm(interfaceAnswers(solutionDir).declared ? 'What the user meets' : 'Screens', solutionDir, 'wireframes', '<p class="muted">Grey boxes on purpose: placement, controls and real wording, no look yet. Click through them as you would use them.</p>'),
@@ -472,19 +525,20 @@ function stageTabs(ctx, spec, names) {
     ];
     case 'visual-system': return interfaceAnswers(solutionDir).phases['visual-system'].applies ? [
       tabForm(interfaceAnswers(solutionDir).declared ? 'How it presents itself' : 'Components', solutionDir, 'visual-system', '<p class="muted">Every colour, type size and component, each in every state the interface uses it in.</p>'),
-      tabDoc('Where each is used', file('design/visual/visual.md')),
+      ...doc('Where each is used', 'design/visual/visual.md'),
       tabCards('Component by component', cardsFromDoc(file('design/visual/system/components.md'))),
-      tabPlain('Logo, colours, typefaces', block('Logo, colours, typefaces', brandHtml(solutionDir, 'look'))),
+      tabPlain('What makes it recognisable', block('What makes it recognisable', brandHtml(solutionDir, 'look'))),
     ] : [tabForm('How it presents itself', solutionDir, 'visual-system')];
     case 'prototype': return [
       tabForm(interfaceAnswers(solutionDir).declared ? 'Something to try' : 'Prototype', solutionDir, 'prototype', '<p class="muted">The real look, clickable from start to done for every task, exceptions included. Nothing is saved: state changes are simulated in the page.</p>'),
-      ...(interfaceAnswers(solutionDir).phases.prototype.applies ? [tabDoc('Test with real users', file('design/usability-test.md'))] : []),
+      ...doc('Test with real users', 'design/usability-test.md'),
       ...(file('design/prototype/additions.md').trim() ? [tabDoc('Additions', file('design/prototype/additions.md'))] : []),
     ];
     case 'architecture': return [
       tabPlain('Technology in plain words', block('Technology', facts([['Stack', esc(plan.stack)], ['Set up with', plan.setup_command ? `<code>${esc(plan.setup_command)}</code>` : ''], ['Run with', plan.run_command ? `<code>${esc(plan.run_command)}</code>` : ''], ['Tested with', plan.test_command ? `<code>${esc(plan.test_command)}</code>` : ''], ['Release guide', esc(plan.deploy_guide)], ['Code in', esc(list(plan.code_paths).join(', '))], ['Tests in', esc(list(plan.test_paths).join(', '))]]))),
-      tabCards('Architecture', cardsFromDoc(file('architecture/architecture.md'))),
-      tabDoc('Data model', file('architecture/data-model.md')),
+      ...cards('Architecture', 'architecture/architecture.md'),
+      ...doc('What it keeps', 'architecture/data-model.md'),
+      tabPlain('Risks', block('Risks', `<p>What could harm the people who use this product, or what they keep in it, and where each risk is prevented. These are this product's own risks, named from its spec. Each is built, and proven by a test in phase 8. Say so if a harm you can think of is not here.</p>${table(['', 'The harm', 'Where it is prevented'], list(plan.risks).map((r) => [idTag(r.id), esc(r.harm), esc(r.prevented_by)]), 'No risk is named.')}`)),
       tabPlain('Ready to release', releaseHtml(plan)),
       tabPlain('State diagrams', lifecycleHtml(spec, names)),
       tabPlain('Sprint plan', block('Sprint plan', `<p>Phase 8 builds the product in this order, one sprint per row. After each sprint you get a note on what works and how to try it.</p>${table(['Sprint', 'Slice', 'Delivers', 'Done when', 'Needs first', 'Covers'], list(plan.slices).map((x, i) => [String(i + 1), idTag(x.id), esc(x.name), esc(x.done_when), esc(list(x.depends_on).join(', ')), `<details><summary>${list(x.covers).length} items</summary>${namedList(names, x.covers)}</details>`]))}`)
@@ -499,10 +553,10 @@ function stageTabs(ctx, spec, names) {
     case 'rollout': {
       const guides = exists(path.join(solutionDir, 'rollout/guides')) ? listFiles(path.join(solutionDir, 'rollout/guides')).filter((f) => /\.md$/i.test(f)) : [];
       return [
-        tabCards('First limited release', cardsFromDoc(file('rollout/rollout-plan.md')), '<p class="muted">The checklist comes first. Steps marked as yours are yours alone: whatever opens an account, spends money, puts the product where people reach it, and the decision to release.</p>'),
-        tabCards('Help for the people who use it', guides.flatMap((g) => { const name = path.basename(g, '.md'); return cardsFromDoc(readText(g)).map((c) => ({ ...c, title: `${name}: ${c.title}`, tags: [name] })); }), '<p class="muted">How each kind of user finds out what to do. Pick one to read only theirs.</p>'),
-        tabDoc('Close watch', file('rollout/hypercare.md')),
-        tabDoc('Release to everyone', file('rollout/full-deployment.md')),
+        ...cards('First limited release', 'rollout/rollout-plan.md', '<p class="muted">The checklist comes first. Steps marked as yours are yours alone: whatever opens an account, spends money, puts the product where people reach it, and the decision to release.</p>'),
+        ...(guides.length ? [tabCards('Help for the people who use it', guides.flatMap((g) => { const name = path.basename(g, '.md'); return cardsFromDoc(readText(g)).map((c) => ({ ...c, title: `${name}: ${c.title}`, tags: [name] })); }), '<p class="muted">How each kind of user finds out what to do. Pick one to read only theirs.</p>')] : []),
+        ...doc('Close watch', 'rollout/hypercare.md'),
+        ...doc('Release to everyone', 'rollout/full-deployment.md'),
       ];
     }
     // ---- importing a product that exists: everything below is "as found" ----
@@ -621,11 +675,12 @@ function checksTab(ctx) {
       ${final ? `<h4>What was checked</h4>${md(sectionBody(final.text, 'Checked')) || '<p class="muted">The report lists no checks.</p>'}` : ''}
       ${minors.length ? `<h4>Small points let through</h4>${minors.map((f) => `<details><summary>${inline(f.title)}</summary>${md(f.body)}</details>`).join('')}` : ''}
       ${sentBack ? `<h4>What was sent back, and fixed</h4>${sentBack}` : ''}
-      ${final && sectionBody(final.text, 'For the user') ? `<h4>In its own words</h4>${md(sectionBody(final.text, 'For the user'))}` : ''}` };
+      ${final && sectionBody(final.text, 'For the user') ? `<h4>In its own words</h4>${md(sectionBody(final.text, 'For the user'))}` : ''}
+      ${final && whatElseOf(final.text) ? `<h4>${esc(WHAT_ELSE)}, beyond its checklist</h4>${md(whatElseOf(final.text))}` : ''}` };
   });
   for (const who of [...makersOf(stage)].reverse()) {
     const maker = reports.filter((r) => r.agent === who && !r.read.verdict).pop();
-    if (maker) cards.unshift({ title: `${roleTitle(who)} (${importStep ? 'recorded it' : 'built it'})`, tags: [], html: `<h3>${esc(roleTitle(who))} <span class="muted">${importStep ? 'recorded' : 'built'} this ${importStep ? 'step' : 'phase'}, round ${maker.round}</span></h3>${md(sectionBody(maker.text, 'For the user')) || ''}${sectionBody(maker.text, 'Decisions') ? `<h4>Decisions it made, with reasons</h4>${md(sectionBody(maker.text, 'Decisions'))}` : ''}` });
+    if (maker) cards.unshift({ title: `${roleTitle(who)} (${importStep ? 'recorded it' : 'built it'})`, tags: [], html: `<h3>${esc(roleTitle(who))} <span class="muted">${importStep ? 'recorded' : 'built'} this ${importStep ? 'step' : 'phase'}, round ${maker.round}</span></h3>${md(sectionBody(maker.text, 'For the user')) || ''}${sectionBody(maker.text, 'Decisions') ? `<h4>Decisions it made, with reasons</h4>${md(sectionBody(maker.text, 'Decisions'))}` : ''}${whatElseOf(maker.text) ? `<h4>${esc(WHAT_ELSE)}, beyond its instructions</h4>${md(whatElseOf(maker.text))}` : ''}` });
   }
   const sprintNote = stageId === 'build' ? `<p>Each sprint was checked by the ${SPRINT_CHECKERS.map(roleTitle).join(' and the ')} before the next one started (see the Sprints tab). The auditors below check the whole product once, after the last sprint.</p>` : '';
   const settled = (state.questions || []).filter((q) => q.stage === stageId);

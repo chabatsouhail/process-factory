@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 2,
+  "workshop_spec": 3,
   "version": 1,
   "solution": {
     "name": "To-do list",
@@ -132,9 +132,9 @@
     }
   ],
   "rules": [
-    { "id": "R-01", "statement": "A task cannot be noted with an empty text.", "kind": "validation", "applies_to": ["S-01"], "enforced_by": "system", "variability": "core", "source": "the user" },
-    { "id": "R-02", "statement": "A task is dropped only by the person's own action; the list never drops or deletes a task by itself, however old it is.", "kind": "constraint", "applies_to": ["T-02", "S-03"], "enforced_by": "system", "variability": "core", "source": "the user" },
-    { "id": "R-03", "statement": "A task is late from the day after its due day, until it is done or dropped.", "kind": "calculation", "applies_to": ["S-04"], "enforced_by": "system", "variability": "core", "source": "the user" }
+    { "id": "R-01", "statement": "A task cannot be noted with an empty text.", "kind": "validation", "refuses": true, "applies_to": ["S-01"], "enforced_by": "system", "variability": "core", "source": "the user" },
+    { "id": "R-02", "statement": "A task is dropped only by the person's own action; the list never drops or deletes a task by itself, however old it is.", "kind": "constraint", "refuses": false, "applies_to": ["T-02", "S-03"], "enforced_by": "system", "variability": "core", "source": "the user" },
+    { "id": "R-03", "statement": "A task is late from the day after its due day, until it is done or dropped.", "kind": "calculation", "refuses": false, "applies_to": ["S-04"], "enforced_by": "system", "variability": "core", "source": "the user" }
   ],
   "records": [
     { "id": "RC-01", "name": "The task and what became of it", "evidence_of": "What was noted, when, and whether and when it was done or dropped", "created_at_step": "S-01", "entity": "E-01", "fields": ["text", "due day", "noted on", "state", "closed on"], "retention": "Until the person deletes the list" }
@@ -143,6 +143,11 @@
     { "id": "EX-01", "name": "A task was closed by mistake", "condition": "The person ticked off or dropped the wrong task", "arises_at": ["S-02", "S-03"], "handled_by": "A-01", "handling": "The person finds it among the closed tasks and reopens it", "result": "The task is open again, with its text and day as they were" },
     { "id": "EX-02", "name": "The phone is lost or replaced", "condition": "The person no longer has the phone the list was on", "arises_at": ["W-01"], "handled_by": "A-01", "handling": "The person loads, on the new phone, the copy of the list they last took out", "result": "The tasks are as they were when the copy was taken" }
   ],
+  "wider": {
+    "stops": { "found": ["EX-01", "EX-02"] },
+    "always": { "found": ["R-02"] },
+    "situation": { "found": ["A-01"] }
+  },
   "config": [],
   "assumptions": [
     { "id": "AS-01", "statement": "The list lives on one phone only; nothing is kept on a second device at the same time.", "about": ["E-01"], "confirmed": true, "confirmed_words": "One phone is enough, I do not need it anywhere else." }

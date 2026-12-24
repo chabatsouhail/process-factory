@@ -20,7 +20,7 @@ If the path still shows a `${...}` placeholder, find `scripts/workshop.mjs` insi
 
 An edition is a named list of extensions and setting values: for one client, for several, or a package such as "Basic" or "Pro". **Base** is the main edition of every product: the core alone, with the standard settings. The extensions are already set in the edition, so the only question to the user is which edition.
 
-## Steps
+## Steps [complete]
 
 1. Run `run <slug>`. It prints the edition chosen for trying, the editions that exist and the extensions.
 2. **Ask which edition**, unless the user named one in their message or one is already chosen and they did not ask for another. With nothing chosen it is Base. Record the choice: `run <slug> --edition <name>`. It is remembered, also in later sessions, until the user changes it.
@@ -29,7 +29,7 @@ An edition is a named list of extensions and setting values: for one client, for
 
 ## Run locally
 
-When the user says "run locally", or wants the code in a folder on their computer:
+When the user says "run locally", or wants the code in a folder on their computer [complete]:
 
 - **The project already lives in a folder on their computer and you work there:** nothing else is needed. `run <slug> --copy` puts the copy inside the project's own workshop folder, which git ignores; when the chosen setup is the whole product with its standard settings, the orchestrator says that it runs directly from the project folder and makes no copy.
 - **The project lives on GitHub:** ask for the folder, or use the one they named, and run `run <slug> --copy --to <folder>`. The folder is remembered. From then on the orchestrator brings it up to date by itself after every sprint that passed and every confirmed change made through the build, and at every `run --copy`. It tells you each time whether it did. A copy brought up to date after a sprint holds work the user has not confirmed yet, and the orchestrator says so: pass that on.
@@ -41,7 +41,7 @@ The orchestrator writes only into an empty folder or one an earlier run made. If
 
 Only when the user asks to try the edition with an extension turned on or off: `run <slug> --on X-01` or `--off X-02`. That holds for trying only and changes no edition. The orchestrator refuses a combination the spec rules out (an extension without one it needs, two that cannot be used together): tell the user why. A trial setup cannot be exported. If the user wants to keep the combination, it is saved as an edition through `/atelier:build` first.
 
-## Never
+## Never [complete]
 
 - Never edit a copy made for trying, and never fix anything there. What the trial shows goes to `/atelier:build` in the user's words.
 - Never turn an extension on or off unless the user asked for it in this conversation.
