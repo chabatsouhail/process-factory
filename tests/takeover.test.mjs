@@ -292,7 +292,7 @@ test('with Restricted Permissions the hooks refuse everything that waits: histor
   const why = ws.guard('bash', { tool_input: { command: 'git push --force origin main' } });
   assert.match(why, /Takeover 1 is running and Tester is away/);
   assert.match(why, /erasing git history/);
-  assert.match(why, /takeover waiting <slug> --what history/);
+  assert.match(why, /Nothing allows it while a takeover runs, whatever was chosen or written/);
   // Data and files git holds no copy of: not edited, not deleted, by file tool or by shell.
   assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(project, 'data', 'app.sqlite') } })));
   assert.ok(denied(ws.guard('edit', { tool_input: { file_path: path.join(project, '.env') } })));
@@ -358,12 +358,13 @@ test('with Full Permissions only accounts, money and git history are refused, an
   assert.ok(!fs.readdirSync(ws.home, { recursive: true }).some((f) => /app\.sqlite|\.env$/.test(String(f))), 'no copy of their files is kept anywhere');
 });
 
-test('opening accounts, spending money and erasing history are lifted only by the user\'s own words naming them, for that takeover', () => {
+test('opening accounts and spending money are lifted only by the user\'s own words naming them, for that takeover, and erasing history by nothing', () => {
   const ws = workspace();
   atDirection(ws);
-  ws.say('/atelier:takeover you can buy the domain example.com for it');
+  ws.say('/atelier:takeover you can buy the domain example.com for it, and you can force push and rewrite history');
   ws.say(PICK('Full Permissions'));
   assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'full', '--instructions', 'May buy the domain.').out, /belong to Custom Instructions/);
+  assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'full', '--allow-history', 'you can force push and rewrite history').out, /Nothing allows erasing git history[^\n]*whatever the user chose or wrote/);
   ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'full', '--allow-accounts-money', 'you can buy the domain example.com');
   assert.ok(!bash(ws, MONEY[0]));
   assert.ok(!tool(ws, 'mcp__registrar__purchase_domain'));

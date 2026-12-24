@@ -32,20 +32,20 @@ The user picks how much is theirs alone. The names are fixed.
 - **Restricted Permissions.** Three things wait for them: exporting the product; putting it online; and changing or deleting data or files, from before the takeover, that git holds no copy of. You leave those exactly as they are and work on new files, or on copies you make.
 - **Custom Instructions.** Full Permissions, with what they wrote. Their words win wherever they differ: they can hold back any of the three things above, keep a subject for themselves, ask to have a part noted, or say how they want something decided. Offered only when they wrote instructions with the command.
 
-**Whatever they pick, two things are never done on a choice alone:**
+**Whatever they pick:**
 
-- **Opening accounts or spending money.** Only their own words, in the message that started this takeover, naming it, allow it ("you can buy the domain", "open a Stripe account"). A general "do whatever you need" allows nothing.
-- **Erasing git history**: a forced push, deleting a branch or the repository, rewriting commits, removing the `.git` folder. Git history is what lets everything else be undone.
+- **Opening accounts or spending money is never done on a choice alone.** Only their own words, in the message that started this takeover, naming it, allow it ("you can buy the domain", "open a Stripe account"). A general "do whatever you need" allows nothing.
+- **Git history is never erased, and nothing they chose or wrote changes that**: no forced push, no deleting a branch or the repository, no rewriting commits, no removing the `.git` folder. Git history is what lets everything else be undone. If they asked for it, it waits for them.
 
 **What "data" means, here and in everything you say to the user about a takeover:** the information the product stores when people use it, in its database or wherever that product keeps it. Source files, specs and designs are never data. Git keeps every version of them, so you change and delete them wherever the work needs it, in every choice, with no permission. Say it this way to the user whenever you speak of data, so that "it does not touch your data" is never heard as "it does not edit your files".
 
-**The workshop refuses what waits, by itself.** While a takeover runs, its hooks refuse a shell command, a file edit or a connector's tool that does one of the things that wait under the user's choice. A refusal says what to do: prepare everything up to that step, record it with `takeover waiting`, and carry on. Never look for another way to do what was refused. The hooks recognise the forms they were given [starting points]; the purpose is yours to keep in every form: a step that erases history, opens an account, costs money, or (where it waits) exports, publishes or changes such data is not taken, whatever command or tool would do it.
+**The workshop refuses what waits, by itself.** While a takeover runs, its hooks refuse a shell command, a file edit or a connector's tool that does one of the things that wait under the user's choice. A refusal says what to do: prepare everything up to that step, record it with `takeover waiting`, and carry on. Never look for another way to do what was refused. The hooks recognise the forms they were given [starting points]; the purpose is yours to keep in every form: a step that erases history, or without their words opens an account or costs money, or (where it waits) exports, publishes or changes such data is not taken, whatever command or tool would do it.
 
 ## Starting one [complete]
 
 1. **Run `sync`**, as in every session, and `takeover status`. If a takeover already runs, say so and carry on with it.
 2. **Read what they wrote with the command.** Words after `/atelier:takeover` are custom instructions for this takeover only. They can do these things, and nothing else:
-   - **allow opening accounts or spending money, or erasing git history**, by naming it. Only what they name is allowed, for this takeover only;
+   - **allow opening accounts or spending money**, by naming it. Only what they name is allowed, for this takeover only;
    - **hold back** an export, putting the product online, or changes to data and files git holds no copy of ("don't put it online before I'm back");
    - **keep a subject for themselves** ("don't confirm anything about pricing until I'm back"). You leave every question about it open and build around it;
    - **ask to have a part noted** ("keep a note of every change to the login");
@@ -61,7 +61,7 @@ The user picks how much is theirs alone. The names are fixed.
    - **Restricted Permissions**: `takeover start --by "<their name>" --choice restricted`
    - **Full Permissions**: `takeover start --by "<their name>" --choice full`
    - **Custom Instructions**: `takeover start --by "<their name>" --choice custom --instructions "<what you understood, as you wrote it to them>"`, adding `--hold "<export | online | data>"` for what their instructions hold back, and `--leave "<subject> | <subject>"` and `--note-on "<part> | <part>"` for what they kept for themselves and what they want noted.
-   - With any of the three, when their message names it: `--allow-accounts-money "<their words that allow it>"` or `--allow-history "<their words>"`, quoted exactly from their message.
+   - With any of the three, when their message names it: `--allow-accounts-money "<their words that allow it>"`, quoted exactly from their message.
 
    In a project thread the pick arrives as a message of theirs that names the choice. The orchestrator checks the choice against it, checks that one of their last messages asked for a takeover, and checks each permission against their own words. Full Permissions and Custom Instructions start only on a message of theirs that holds the name of the choice: where the pick was made on a popup that leaves no message, ask them to type it. Do what a refusal says. It refuses altogether where the plugin's hooks do not run, because nothing could then tell that they are back: say so plainly.
 
@@ -99,7 +99,8 @@ Their first message ends the takeover, whatever it says, and the next command pr
 - Never recommend Custom Instructions or Full Permissions. Restricted Permissions is the recommended choice every time.
 - Never offer Custom Instructions when they wrote none.
 - Never carry a choice, instructions or permissions from one takeover to the next.
-- Never open an account or spend money, and never erase git history, unless their own words in the message that started this takeover name it. No choice and no general permission does.
+- Never open an account or spend money, unless their own words in the message that started this takeover name it. No choice and no general permission does.
+- Never erase git history in a takeover, whatever they chose or wrote.
 - Never call source files, specs or designs "data", and never hold back from editing them.
 - Never work around a refusal of the workshop.
 - Never skip, overrule or work around an auditor, and never confirm a phase whose audits have not all passed.

@@ -18,7 +18,7 @@ import {
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
   INTERFACE_FILE, DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, requiredFiles, notApplicableFile,
   phaseListFile, phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseProblem, brandKeys, TOOL_DIRS,
-  TAKEOVER_FILE, AWAY_PAGE, TAKEOVER_WAITS, TAKEOVER_TOUCHES, TAKEOVER_CHOICES, CHOICE_LIFTS, liftsOf, choiceName, DATA_MEANS, allowedIn, takeoverStanding, unendorsedStages, LEAD_ROLE,
+  TAKEOVER_FILE, AWAY_PAGE, TAKEOVER_WAITS, TAKEOVER_TOUCHES, TAKEOVER_CHOICES, NEVER_IN_TAKEOVER, CHOICE_LIFTS, liftsOf, choiceName, DATA_MEANS, allowedIn, takeoverStanding, unendorsedStages, LEAD_ROLE,
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds, refusingRules, extensionOwners, withRequired, reachOf, takeoverMark, takeoverMarks, TAKEOVER_KINDS } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
@@ -2483,8 +2483,9 @@ function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
 // things wait for them: an export, putting the product online, and any
 // change to such data and files. Custom Instructions is Full with what they
 // wrote, and their words win where they differ. Opening accounts or
-// spending money, and erasing git history, are lifted by no choice, only by
-// their own words naming them. The hooks refuse what waits (guard.mjs).
+// spending money is lifted by no choice, only by
+// their own words naming it; erasing git history is lifted by nothing. The
+// hooks refuse what waits (guard.mjs).
 // Everything decided for the user is kept, with the reason, and shown to
 // them first when they are back. A phase confirmed for them is theirs to
 // keep or reopen, and nothing is exported until they have kept every one.
@@ -3784,7 +3785,7 @@ const commands = {
     const s = takeoverStanding(rootDir);
     const usage = `Usage:
   takeover start --by NAME --choice <${Object.keys(TAKEOVER_CHOICES).join(' | ')}> [--instructions "<their instructions, as you understood them>"]
-        ${Object.keys(TAKEOVER_WAITS).map((k) => `[--allow-${k} "<their words>"]`).join(' ')}
+        ${Object.keys(TAKEOVER_WAITS).filter((k) => !NEVER_IN_TAKEOVER.includes(k)).map((k) => `[--allow-${k} "<their words>"]`).join(' ')}
         [--hold "<${CHOICE_LIFTS.custom.join(' | ')}>"]   what their instructions keep for them although Custom Instructions would lift it
         [--leave "<a subject they keep for themselves> | <another>"] [--note-on "<a part they want every change noted in> | <another>"]
   takeover decide <slug> --kind <${TAKEOVER_KINDS.join(' | ')}> --text "<what you decided>" --why "<why>" [--touches ${TAKEOVER_TOUCHES.join(',')}] [--stage <stage>]
@@ -3828,6 +3829,7 @@ const commands = {
       for (const key of Object.keys(TAKEOVER_WAITS)) {
         const words = opt[`allow-${key}`];
         if (words === undefined) continue;
+        if (NEVER_IN_TAKEOVER.includes(key)) refuse(`Nothing allows ${TAKEOVER_WAITS[key]} while a takeover runs, whatever the user chose or wrote: it is what lets everything else be undone. If they asked for it, it waits for them: they do it themselves, or ask for it once they are back.`);
         if (typeof words !== 'string' || !words.trim() || !findQuoted(start, words, null)) refuse(`--allow-${key} quotes the user's own words, from the message(s) that started this takeover, that allow ${TAKEOVER_WAITS[key]}. ${typeof words === 'string' && words.trim() ? `"${words.trim().slice(0, 120)}" is not in them.` : 'It names no words.'} Only what they name is allowed: a general "do whatever you need" allows none of them. If they did not name it, it waits for them.`);
         allow.push({ what: key, words: words.trim() });
       }
@@ -3838,7 +3840,7 @@ const commands = {
       for (const k of hold) if (!CHOICE_LIFTS.custom.includes(k)) refuse(`--hold names what the user's instructions keep for them although ${TAKEOVER_CHOICES.custom} would lift it: ${CHOICE_LIFTS.custom.join(' | ')}. "${k}" is not one of them.`);
       const lifted = allow.filter((x) => lifts.includes(x.what)).map((x) => `--allow-${x.what}`);
       if (lifted.length) refuse(`${TAKEOVER_CHOICES[choice]} already lifts ${lifts.map((k) => TAKEOVER_WAITS[k]).join('; ')}, so ${lifted.join(', ')} adds nothing. Leave it out.`);
-      const never = Object.keys(TAKEOVER_WAITS).filter((k) => !CHOICE_LIFTS.full.includes(k)).map((k) => `--allow-${k}`).join(', ');
+      const never = Object.keys(TAKEOVER_WAITS).filter((k) => !CHOICE_LIFTS.full.includes(k) && !NEVER_IN_TAKEOVER.includes(k)).map((k) => `--allow-${k}`).join(', ');
       if (choice !== 'custom' && (instructions || leave.length || noteOn.length || hold.length || allow.some((x) => CHOICE_LIFTS.full.includes(x.what)))) refuse(`${TAKEOVER_CHOICES[choice]} is the takeover as it stands. Instructions, a subject to leave, a part to note, something to hold back or to allow belong to ${TAKEOVER_CHOICES.custom}: start with --choice custom if that is what they picked. The only thing added to this choice is what no choice lifts and they named in their own words: ${never}.`);
       if (choice === 'custom' && !instructions) refuse(`${TAKEOVER_CHOICES.custom} is offered only when the user wrote instructions with their request, and it needs them: --instructions "<their instructions, as you understood them>". If they wrote none, the choice is between ${TAKEOVER_CHOICES.full} and ${TAKEOVER_CHOICES.restricted}.`);
       // Before anything is decided for them: git holds the work as they left

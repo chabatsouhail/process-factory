@@ -253,7 +253,8 @@ test('the workshop speaks of any interface, a release by kind of product, and a 
   assert.match(takeover, /\*\*This is the recommended choice, every time\.\*\*/);
   assert.match(takeover, /what is deleted there cannot be brought back/);
   assert.match(takeover, /Never recommend Custom Instructions or Full Permissions/);
-  assert.match(takeover, /Never open an account or spend money, and never erase git history, unless their own words/);
+  assert.match(takeover, /Never open an account or spend money, unless their own words/);
+  assert.match(takeover, /Never erase git history in a takeover, whatever they chose or wrote/);
   assert.match(takeover, /the information the product stores when people use it, in its database or wherever that product keeps it\. Source files, specs and designs are never data/);
   assert.doesNotMatch(takeover + text('README.md') + text('skills/build/SKILL.md'), /Default Permissions(?!" is gone)|delete-old-data|backup/i);
   assert.match(takeover, /Their first message ends it/);

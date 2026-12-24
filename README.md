@@ -141,7 +141,8 @@ Work normally pauses whenever it needs you. With `/atelier:takeover` the Product
 - **Full Permissions:** nothing else waits for you. It exports, puts the product online, and changes or deletes data and files that git holds no copy of where the work needs it. No copy is made: what is deleted there cannot be brought back. You are shown which of those files were changed or deleted.
 - **Restricted Permissions:** three things wait for you: exporting, putting the product online, and any change to data or files from before the takeover that git holds no copy of.
 - **Custom Instructions:** Full Permissions with what you wrote, and your words win where they differ.
-- **Never on a choice alone:** opening accounts or spending money, and erasing git history (a forced push, deleting a branch or the repository, rewriting commits, removing the `.git` folder). Only your own words in the takeover command, naming it, allow either. A general "do whatever you need" allows neither.
+- **Never on a choice alone:** opening accounts or spending money. Only your own words in the takeover command, naming it, allow it. A general "do whatever you need" does not.
+- **Never at all in a takeover:** erasing git history (a forced push, deleting a branch or the repository, rewriting commits, removing the `.git` folder). Nothing you pick or write lifts it, because git history is what lets everything else be undone.
 - **"Data" means** the information the product stores when people use it, in its database or wherever that product keeps it. Source files, specs and designs are never data: git keeps every version of them, so they are edited and deleted wherever the work needs it, in every choice.
 - **The hooks refuse what waits.** While a takeover runs, a shell command, a file edit or a connector's tool that does one of these things is refused, and noted for your return.
 - **Your instructions** hold for that takeover only: "don't confirm anything about pricing until I'm back", "keep a note of every change to the login".
@@ -350,7 +351,7 @@ The code itself is written in your project, outside `workshop/`, in the folders 
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
 - **Version 0.17 gives the takeover three choices and has the hooks keep them.** What you will notice:
   - `/atelier:takeover` asks you to pick **Custom Instructions** (only when you wrote some), **Full Permissions** or **Restricted Permissions**. "Default Permissions" is gone.
-  - Opening accounts or spending money, and erasing git history, need your own words naming them, whatever you pick.
+  - Opening accounts or spending money needs your own words naming it, whatever you pick. Git history is never erased in a takeover.
   - While a takeover runs, the hooks refuse what waits for you, and the page **While you were away** lists the data and files git holds no copy of that were changed or deleted.
   - "Data" is defined wherever a takeover speaks of it: what the product stores when people use it, never its source files.
   - A takeover that was running when you updated counts as Restricted Permissions.

@@ -551,10 +551,11 @@ export const TAKEOVER_WAITS = {
 //               online, and any change to such data and files
 //   custom      full, with what they wrote: their words win where they
 //               differ, so they can hold back any of the three (`hold`)
-// Opening accounts or spending money, and erasing git history, are lifted by
-// no choice: only by the user's own words naming them, in the message(s)
-// that started the takeover.
+// Opening accounts or spending money is lifted by no choice: only by the
+// user's own words naming it, in the message(s) that started the takeover.
+// Erasing git history is lifted by nothing at all while a takeover runs.
 export const TAKEOVER_CHOICES = { custom: 'Custom Instructions', full: 'Full Permissions', restricted: 'Restricted Permissions' };
+export const NEVER_IN_TAKEOVER = ['history'];
 export const CHOICE_LIFTS = { restricted: [], custom: ['export', 'online', 'data'], full: ['export', 'online', 'data'] };
 // A choice that lifts something counts only as the user's own pick, kept in a message of theirs.
 export const liftsOf = (tk) => (tk && tk.choice_checked ? (CHOICE_LIFTS[tk.choice] || []).filter((k) => !(Array.isArray(tk.hold) ? tk.hold : []).includes(k)) : []);
@@ -591,6 +592,7 @@ export function takeoverStanding(rootDir) {
 // Did the user allow this by name, in the message(s) that started the
 // takeover? Their words are looked up again each time, in the signed record.
 export function allowedIn(rootDir, tk, what) {
+  if (NEVER_IN_TAKEOVER.includes(what)) return null;
   if (liftsOf(tk).includes(what)) return { what, words: choiceName(tk.choice), by_choice: true };
   const entry = (Array.isArray(tk.allow) ? tk.allow : []).find((a) => a && a.what === what);
   if (!entry) return null;

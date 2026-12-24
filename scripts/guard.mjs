@@ -23,7 +23,7 @@ import {
   ROOT_NAMES, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS, TAKEOVER_FILE, AWAY_PAGE,
-  TAKEOVER_WAITS, takeoverStanding, readTakeover, allowedIn, keyDir,
+  TAKEOVER_WAITS, NEVER_IN_TAKEOVER, takeoverStanding, readTakeover, allowedIn, keyDir,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
 import { readList, touchedSince } from './unsaved.mjs';
@@ -121,6 +121,10 @@ function waitsInTakeover(root, what, did) {
   let tk = null;
   try { tk = takeoverStanding(root).active; } catch { return false; }
   if (!tk || allowedIn(root, tk, what)) return false;
+  if (NEVER_IN_TAKEOVER.includes(what)) {
+    deny(`Takeover ${tk.n} is running and ${tk.by} is away. ${did} That is ${TAKEOVER_WAITS[what]}. Nothing allows it while a takeover runs, whatever was chosen or written: git history is what lets everything else be undone. Do not look for another way to do the same thing. If the work seems to need it, find the way that adds a commit instead, or record it with: node scripts/workshop.mjs takeover waiting <slug> --what ${what} --text "<what waits for them, and why>" , and carry on.`);
+    return true;
+  }
   deny(`Takeover ${tk.n} is running and ${tk.by} is away. ${did} That is ${TAKEOVER_WAITS[what]}. It waits for them: neither the choice they made when this takeover started nor their own words in that message allow it. Do not look for another way to do the same thing. Prepare everything up to this step, record it with: node scripts/workshop.mjs takeover waiting <slug> --what ${what} --text "<what waits for them, and what is ready>" , and carry on with the rest of the work.`);
   return true;
 }
