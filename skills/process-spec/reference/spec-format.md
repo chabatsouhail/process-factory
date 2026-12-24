@@ -162,7 +162,7 @@ Only the Project Manager (the lead conversation) sets `confirmed` to true, and o
 
 ## open_questions
 
-`{ "id", "question", "about": [], "blocking": true, "answer": "" }`. For a product that is being adopted, behaviour that may be a mistake is asked as `"kind": "intended-or-bug"` with `"evidence": [{ "file", "line" }]`.
+`{ "id", "question", "about": [], "blocking": true, "answer": "" }`. For a product that is being imported, behaviour that may be a mistake is asked as `"kind": "intended-or-bug"` with `"evidence": [{ "file", "line" }]`.
 
 When answered, put the user's answer in `answer` and work it into the model.
 
@@ -170,7 +170,7 @@ When answered, put the user's answer in `answer` and work it into the model.
 
 `{ "term", "definition" }`. The user's vocabulary, so every later agent names things the way the business does.
 
-## Where an item comes from (adopted products only)
+## Where an item comes from (imported products only)
 
 When a product that already exists is recorded as found, every numbered item, steps and transitions included, says where it comes from:
 

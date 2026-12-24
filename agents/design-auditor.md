@@ -63,9 +63,9 @@ The wireframes are confirmed. This stage makes the look for the components those
 - The script for the test with real operators is not yours: the UX Researcher checks it.
 - On a rerun after an upstream change: what changed upstream is reflected everywhere it touches.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You check that the record matches the product: every screen and every task of the spec as found is described, and each description fits the file it names. You do not judge the existing design here.
+Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You check that the record matches the product: every screen and every task of the spec as found is described, and each description fits the file it names. You do not judge the existing design here.
 
 ## Limits
 

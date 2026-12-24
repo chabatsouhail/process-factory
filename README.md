@@ -2,9 +2,9 @@
 
 A software factory for domain software, built on the Process Approach Model. You talk freely about what a business needs. Specialist agents structure it into a process spec, design it, build it and prepare its rollout, through nine phases that always run in order. Auditor agents check every phase, weak work goes back until it passes, and you confirm each phase last, on a review page where you can explore and try what was made. A run carries on until the finished product is ready to deploy.
 
-A product that exists keeps changing, and the factory is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be adopted without changing a file of it.
+A product that exists keeps changing, and the factory is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: eight skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.12.0.
+It is a Claude Code plugin: eight skills, fifteen agents, three hooks and one orchestrator script, packaged together. This is version 0.13.0.
 
 ## How it works
 
@@ -49,7 +49,7 @@ Thirteen things are enforced by a script and hooks, not left to the model's good
 - **The build runs in sprints.** The build cannot be handed to its auditors until every slice of the build plan has been built and passed by both of its checkers, in order. A sprint passes only with the QA Engineer's proof: a file that names, for every rule, state change and exception the slice covers, the test that proves it, from a run made after the slice was handed in.
 - **A change reruns what it touches, and a skipped phase is shown to be untouched.** When a confirmed phase is reopened, by you or by an auditor, it runs again in full. After you confirm it, the orchestrator compares it with the copy of what you confirmed before, item by item, and looks at each later phase in order. A phase keeps its confirmation only when its files are byte for byte what you confirmed, none of them names anything that changed, nothing that was added is missing from it, and the orchestrator's own checks on it still pass. It prints that evidence, and you are told. The first phase that fails one of these runs again in full, and what it changes is carried on. A change that cannot be tied to numbered items reaches every later phase. You can have any kept phase run all the same.
 - **An extension cannot break the core.** Every extension lives in folders of its own. The spec check refuses a core that depends on an extension; the orchestrator refuses a build in which shared code names one; and before the QA Engineer's pass counts, the orchestrator runs the tests itself on the whole product, on a copy without any extension, and on a copy with each extension alone.
-- **An adoption changes nothing of the product.** The orchestrator lists every file with its fingerprint before the first step and compares before and after every step. The hooks refuse edits to the product from the first minute.
+- **An import changes nothing of the product.** The orchestrator lists every file with its fingerprint before the first step and compares before and after every step. The hooks refuse edits to the product from the first minute.
 - **Nothing is retyped.** The design tokens and the wording of every message are data. The orchestrator writes them into the prototype and the code, and refuses a phase whose copy differs.
 - **The review page is the work itself.** The orchestrator makes the page of each phase from that phase's files and from the auditors' reports. No agent writes it, and the hooks let nobody edit it.
 - **You confirm last, and only you.** A phase is shown to you only after its audits pass. The orchestrator keeps what you write (the last 500 messages, in `factory/.messages.json` on your machine, each one signed with a key kept outside the project) and accepts a confirmation only when it quotes, word for word, a message you wrote after the audits passed. The same holds when you take a new design system version or keep the older one, for the words the spec records as your confirmation of the goal and of each assumption, and for brand facts taken as assumptions.
@@ -144,7 +144,7 @@ A product is never finished. Whatever comes after the first release, you say it 
 - **A bug fix or a core feature is made once**, in the shared code, for every edition.
 - **A change reruns only the phases it touches.** The orchestrator compares what you confirmed before and after, id by id, and for every later phase it either runs it again and says why, or keeps its confirmation and prints the evidence. You can have any kept phase run all the same.
 
-**Editions.** An edition is a named list of extensions and setting values: for one client, for several, or a package such as "Basic" or "Pro". Every product, new or adopted, has the edition **Base** from the start: the core alone with the standard settings. Base cannot be renamed, deleted or given extensions, and no other edition can take its name. Before you confirm a build, the orchestrator itself runs the tests of the whole product, of the core without any extension, of each extension with only what it needs, and of every edition as recorded.
+**Editions.** An edition is a named list of extensions and setting values: for one client, for several, or a package such as "Basic" or "Pro". Every product, new or imported, has the edition **Base** from the start: the core alone with the standard settings. Base cannot be renamed, deleted or given extensions, and no other edition can take its name. Before you confirm a build, the orchestrator itself runs the tests of the whole product, of the core without any extension, of each extension with only what it needs, and of every edition as recorded.
 
 **Run.** `/atelier:run` asks which edition you want to try and remembers it until you change it. It makes a copy of exactly that edition, tests it, and tells you what you are running and how to start it. Say "run locally" to have the edition in a folder on your computer: the folder is remembered and brought up to date after every confirmed change made through the build. If the project already lives on your computer, it runs from there. Only if you ask, an extension can be turned on or off for one trial, which changes no edition. Files you changed by hand in a trial folder are listed before they are overwritten.
 
@@ -165,7 +165,7 @@ After each change `changes <slug>` shows what changed, which phases ran again an
 
 ### A product that was built elsewhere
 
-`/atelier:adopt` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the adoption adds the `factory/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the factory built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the factory's standards only where a change touches it. A clean adoption is about 17 agent runs, 20 to 25 with rework.
+`/atelier:import` records an existing product as found, in five steps, each checked and confirmed by you: a survey (which the orchestrator checks itself by running the product's own tests, and after which you can stop), the process as found, the design as found, the architecture as found with a safety net of tests, and the rollout as found. Every fact read from the code names its file and line, and the review pages show it apart from what you said. Behaviour that looks wrong is listed as "intended or bug?" and never fixed. Secrets are named, never copied. No file of the product changes: the import adds the `factory/` folder and one folder of tests, records the commit it started from, and one command takes it away again until the first change. Afterwards the product stands like one the factory built: existing code counts as finished, the safety-net tests must pass after every change, and old code is brought to the factory's standards only where a change touches it. A clean import is about 17 agent runs, 20 to 25 with rework.
 
 ### Technology
 
@@ -212,7 +212,7 @@ and say what you want, in any order. Add more whenever it comes to mind. You nev
 | `/atelier:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
 | `/atelier:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
 | `/atelier:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
-| `/atelier:adopt` | Bring a product that was built without the factory under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
+| `/atelier:import` | Bring a product that was built without the factory under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
 The first time the Project Manager runs the orchestrator, Claude Code may ask permission to run `node .../scripts/factory.mjs`. Allow it for the project.
 
@@ -227,7 +227,7 @@ skills/
   run/                         trying an edition, also in a folder on your computer
   export/                      delivering an edition's source code to a repository or folder of its own
   status/                      plain status report
-  adopt/                       adopting a product that was built without the factory
+  import/                      importing a product that was built without the factory
   process-spec/                how to write the process spec: method, format, a worked example
   design-system/               the shared design system and the design direction: method and file formats
   factory-rules/               rules every agent follows: phases, deliverables, sprints, audit standard
@@ -248,9 +248,9 @@ agents/                        the file name is the agent's id; its title is wha
   code-reviewer                Senior Software Engineer: reviews every sprint and the whole product: fidelity, server-side enforcement, security, error handling
   release-auditor              Release Manager: the last check of the whole chain: ready to deploy, ready for operators
 scripts/
-  factory.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, adoption, traceability
+  factory.mjs                  the orchestrator: order, audit gates, sprints, confirmations, changes, import, traceability
   change.mjs                   compares two versions of a phase's files and names what changed, id by id
-  adoption.mjs                 the orchestrator's own checks during an adoption: untouched files, the survey, origins
+  import.mjs                   the orchestrator's own checks during an import: untouched files, the survey, origins
   editions.mjs                 the editions, the product copied as one edition, and exporting it
   review.mjs                   makes the review page of each phase from its files
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
@@ -274,7 +274,7 @@ factory/
     spec.json, spec.md         the process spec and its readable version
     editions/                  one small record per edition: the extensions it includes, the settings that differ
     run.json, exports.json     the edition chosen for trying, and the record of every export
-    adoption/                  only for an adopted product: the survey and the record of its files as they were
+    import/                    only for an imported product: the survey and the record of its files as they were
     design/direction/          interaction principles, content guide, message catalog, and this solution's own
                                copy of the rules of the design system (system/) with its pin
     design/visual/             component inventory, visual direction, and this solution's own copy of the look
@@ -294,7 +294,8 @@ The code itself is written in your project, outside `factory/`, in the folders t
 
 ## Updating the plugin
 
-- **Version 0.12 renames the plugin** to `atelier`. The name went from `process-factory` to `startup` in version 0.10, and now to `atelier`. The commands are now `/atelier:build`, `/atelier:run`, `/atelier:export`, `/atelier:adopt` and `/atelier:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under an old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `ATELIER_PUSH`, `ATELIER_COMMIT`, `ATELIER_RUN`, `ATELIER_RUN_TIMEOUT`, `ATELIER_PROVE_BUDGET` and `ATELIER_HOME`, and the key that signs your messages moves to `~/.claude/atelier/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
+- **Version 0.13 renames the command `adopt`** to `import`: `/atelier:import` brings in a product that was built without the factory. The steps are the same. The record of an import is in `factory/<slug>/import/`. A product brought in with `adopt` (versions 0.9 to 0.12) is not carried over: take it away with the version that made it, then import it again.
+- **Version 0.12 renames the plugin** to `atelier`. The name went from `process-factory` to `startup` in version 0.10, and now to `atelier`. The commands are now `/atelier:build`, `/atelier:run`, `/atelier:export`, `/atelier:import` (called `adopt` in version 0.12) and `/atelier:status`. Remove the old plugin and install this one: two plugins with the same hooks would each count your messages. A product that was started under an old name carries on as it is: its `factory/` folder and every file in it keep their names. The settings in the environment are now called `ATELIER_PUSH`, `ATELIER_COMMIT`, `ATELIER_RUN`, `ATELIER_RUN_TIMEOUT`, `ATELIER_PROVE_BUDGET` and `ATELIER_HOME`, and the key that signs your messages moves to `~/.claude/atelier/`: after the update, your next message is signed with a new key, and a confirmation must quote a message written after it.
 - **Version 0.11 closes the 21 findings of the audit of version 0.10.** What you will notice:
   - **The tests of every build are run by the orchestrator, in a clean copy.** Before the QA Engineer's pass counts, `prove` installs and tests the product in a folder that holds only what the build plan names. A product with extensions is run several times (whole, core alone, each extension, each edition). This takes as long as the tests take; on a large product it runs in parts and goes on where it stopped.
   - **The build plan names the whole product.** Files at the top of the project that the product needs (`package.json`, a lock file) are listed under `project_files`. They are locked, saved and exported with the build. A product built before this version gets them at its next change, which reopens the architecture.

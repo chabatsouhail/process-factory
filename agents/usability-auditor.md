@@ -118,9 +118,9 @@ A product you could not start is a fail: say what you ran and what it printed. I
 
 Save it as `reports/<stage>/usability-auditor-r<round>.md`. Under "Checked", list the walks you did: each actor, each task, and how it ended. Say plainly in "For the user" that this is an expert walk-through, not a test with real operators: at the prototype, that the test from `design/usability-test.md` is theirs to run and that its results change what you check from then on; at the build, whether such results exist and what they showed.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. Walk every task in the running product where it starts, otherwise from the code that renders each screen, and say which. Where an operator would stall today is reported for the user to read, as observations. The step fails only when the record does not match what you saw.
+Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. Walk every task in the running product where it starts, otherwise from the code that renders each screen, and say which. Where an operator would stall today is reported for the user to read, as observations. The step fails only when the record does not match what you saw.
 
 ## Limits
 

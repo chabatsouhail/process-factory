@@ -1,21 +1,21 @@
-# Adopting an existing product
+# Importing an existing product
 
 A product that was built without the factory is brought in by recording it **as found**: what it does today, written down with the same care as a product designed here, plus a set of tests that hold today's behaviour. Nothing of the product is changed. After the last step the product stands exactly like one the factory built: nine confirmed phases, each marked "recorded as found", and every later change goes through `/atelier:build`.
 
 ## What holds in every step
 
-- **No file of the product changes.** When the adoption starts, the orchestrator lists every file of the product with its fingerprint and the commit it stands on (`adoption/baseline.json`). It compares the product against that list when a step is started, handed in, audited and confirmed, and refuses the step when anything differs. The edit guard refuses edits to the product from the first minute. The one place that is added to is the safety net, in step 4.
-- **You record, you do not improve.** What looks wrong, odd or unfinished is written down as it is. Behaviour that may be a mistake goes to the user as a question of the kind `intended-or-bug`, with the file and line where it was seen. It is listed, never fixed here. Fixing it is a change, after the adoption, if the user wants it.
+- **No file of the product changes.** When the import starts, the orchestrator lists every file of the product with its fingerprint and the commit it stands on (`import/baseline.json`). It compares the product against that list when a step is started, handed in, audited and confirmed, and refuses the step when anything differs. The edit guard refuses edits to the product from the first minute. The one place that is added to is the safety net, in step 4.
+- **You record, you do not improve.** What looks wrong, odd or unfinished is written down as it is. Behaviour that may be a mistake goes to the user as a question of the kind `intended-or-bug`, with the file and line where it was seen. It is listed, never fixed here. Fixing it is a change, after the import, if the user wants it.
 - **Every fact says where it comes from.** A fact read from the code carries `"origin": "code"` and `"evidence": [{ "file": "src/orders.js", "line": 41 }]`: a real file of the product and a real line. A fact the user stated carries `"origin": "user"` and the note that holds their words (`"source": "notes/01-....md"`) or their `confirmed_words`. The orchestrator checks every file and line. The review pages show the two kinds apart, as "from the code" and "from your words".
-- **A secret is named, never copied.** Keys, passwords and tokens are listed by name and place. No file of the adoption may hold their value: the orchestrator compares what you wrote against the values in the product's local settings files.
-- **One product per adoption.** A repository that holds several products is adopted one product at a time.
+- **A secret is named, never copied.** Keys, passwords and tokens are listed by name and place. No file of the import may hold their value: the orchestrator compares what you wrote against the values in the product's local settings files.
+- **One product per import.** A repository that holds several products is imported one product at a time.
 - **A product that cannot be started can only be read.** Without tests that run there is no safety net, so the survey ends in the verdict `blocked`, with the reason, and nothing goes on.
 
 ## Step 1. Survey (`survey`)
 
 Maker: the Solution Architect. Checked by the orchestrator itself, which runs the product's own commands. No auditor.
 
-`adoption/survey.json`
+`import/survey.json`
 
 ```json
 {
@@ -38,20 +38,20 @@ Maker: the Solution Architect. Checked by the orchestrator itself, which runs th
   "processes": ["Taking an order", "Cancelling an order"],
   "screens": ["Order list", "Order form"],
   "secrets": [{ "name": "DATABASE_URL", "where": ".env", "used_for": "the database connection" }],
-  "verdict": "adopt",
+  "verdict": "import",
   "blockers": [],
   "estimate": { "agent_runs": 17, "note": "Small product, one process; more if the audits send work back." }
 }
 ```
 
-- `net_path` is one new folder, named `spec-tests`, inside the product's tests: the only place the adoption adds to. It must not exist yet.
+- `net_path` is one new folder, named `spec-tests`, inside the product's tests: the only place the import adds to. It must not exist yet.
 - `tests_pass` is `true`, `false`, or `null` when the product has no tests of its own. Say what is true: the orchestrator runs `setup_command` and `test_command` and refuses a survey whose claim differs from what it saw. Tests that fail today are listed for the user, not fixed.
 - `start_check` is optional: one command that starts the product, checks that it answers, and stops it again. When given, the orchestrator runs it and it must succeed.
-- `ignore_paths` lists what a run leaves behind (coverage, caches). A folder that held files before the adoption can never be listed.
-- `verdict` is `adopt` or `blocked`. `blocked` needs `blockers` in plain words.
+- `ignore_paths` lists what a run leaves behind (coverage, caches). A folder that held files before the import can never be listed.
+- `verdict` is `import` or `blocked`. `blocked` needs `blockers` in plain words.
 - `estimate.agent_runs`: about 17 for a clean run of the remaining steps, 20 to 25 with rework; more for a large product. Say what drives it.
 
-`adoption/survey.md`: the same for the user to read, in plain words: what the product is, what it is made of, the processes and screens found, whether it starts and its tests pass, what is missing against the factory's standards at first sight, and the cost of going on. **The user can stop after this step**: the survey is theirs to keep.
+`import/survey.md`: the same for the user to read, in plain words: what the product is, what it is made of, the processes and screens found, whether it starts and its tests pass, what is missing against the factory's standards at first sight, and the cost of going on. **The user can stop after this step**: the survey is theirs to keep.
 
 ## Step 2. Process as found (`process-found`)
 
@@ -105,10 +105,10 @@ Maker: the Implementation Manager. Auditor: the Release Manager.
 
 ## After the last step
 
-The user's confirmation of step 5 completes the adoption. The orchestrator seals the nine phases as confirmed, "recorded as found", and the product counts as one finished release. From here:
+The user's confirmation of step 5 completes the import. The orchestrator seals the nine phases as confirmed, "recorded as found", and the product counts as one finished release. From here:
 
 - A change starts with `/atelier:build`, is sorted, reopens the earliest phase it touches, and reruns only what it touches.
 - What a change touches leaves the "as found" slice and gets a slice of its own: it is designed, built, checked and held to the factory's standards like new work. What it does not touch stays as found.
 - An item still "from the code" that a change touches is put to the user first, and their words are recorded.
 - The orchestrator runs the tests itself, the safety net among them, in a clean copy, before the QA Engineer's pass is recorded (`prove <slug>`).
-- `adopt <slug> undo --by --words` takes the adoption away again, with everything it added, as long as no change has been made since. Only the Project Manager runs it, with the user's words.
+- `import <slug> undo --by --words` takes the import away again, with everything it added, as long as no change has been made since. Only the Project Manager runs it, with the user's words.

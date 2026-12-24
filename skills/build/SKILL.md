@@ -1,6 +1,6 @@
 ---
 name: build
-description: "Build, continue or change a domain software solution with Atelier. The user talks freely about what they want; this skill structures it with the Process Approach Model and leads the solution through nine enforced phases (business analysis, UX and content guidelines, task analysis, wireframing, visual design, UI design and prototyping, solution architecture, development and testing in sprints, rollout), each done by a maker agent, checked by auditor agents, shown to the user on a review page, and confirmed by the user last. It also handles every change to a product that exists: what a pilot taught, a new client, a new or removed feature, a defect, a new edition. Each change is sorted (core, setting, extension, usability problem, defect), reopens the earliest phase it touches, and reruns only the phases it touches. Use when the user wants to build, continue or change a solution in a factory workspace, or says something like \"I want software for ...\". For a product that was built without the factory, use /atelier:adopt first."
+description: "Build, continue or change a domain software solution with Atelier. The user talks freely about what they want; this skill structures it with the Process Approach Model and leads the solution through nine enforced phases (business analysis, UX and content guidelines, task analysis, wireframing, visual design, UI design and prototyping, solution architecture, development and testing in sprints, rollout), each done by a maker agent, checked by auditor agents, shown to the user on a review page, and confirmed by the user last. It also handles every change to a product that exists: what a pilot taught, a new client, a new or removed feature, a defect, a new edition. Each change is sorted (core, setting, extension, usability problem, defect), reopens the earliest phase it touches, and reruns only the phases it touches. Use when the user wants to build, continue or change a solution in a factory workspace, or says something like \"I want software for ...\". For a product that was built without the factory, use /atelier:import first."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
@@ -76,8 +76,8 @@ Run `sync` first, in every session. It brings this copy up to the product's bran
 
 - If `sync` says this copy and the branch each hold work the other lacks, or that the remote could not be reached, stop and tell the user in plain words before anything else. Two sessions worked on the product at once, or this copy may be behind: going on would build on an old state.
 - If a solution exists and the user's message is about it, run `next <slug>` and carry on from there. Work in progress carries on from where it was saved: you do not start a phase again because the session is new.
-- If the solution is finished (or was adopted) and the user brings anything that changes it, go to section 6.
-- If the project already holds a product that was built without the factory and has no solution yet, do not `init`: tell the user that `/atelier:adopt` records it as it is first, and why (so that changes are checked against what it does today).
+- If the solution is finished (or was imported) and the user brings anything that changes it, go to section 6.
+- If the project already holds a product that was built without the factory and has no solution yet, do not `init`: tell the user that `/atelier:import` records it as it is first, and why (so that changes are checked against what it does today).
 - If the user describes something new, choose a short slug from their words, run `init`, and continue below. With several solutions and no hint which one, ask.
 
 ### How the work is saved
@@ -207,7 +207,7 @@ Ask for their confirmation in a plain message and **end your turn**. Do not use 
 
 When they reply:
 
-- **A clear yes**: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. The orchestrator keeps what the user wrote, signed so that nothing else can add to it, and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word; for a long reply use `--message <number>` instead of `--words` (`messages --last 5` shows the numbers). Never paraphrase it, tidy it or write it for them. The same holds for `adopt` and `keep-pin`. The confirmed phase is saved and pushed by itself, and its review page is written once more with the confirmation on it. Pass on a "Not committed" or "NOT PUSHED" line as section 1 says.
+- **A clear yes**: `confirm <slug> <stage> --by "<their name>" --words "<their reply, verbatim>"`. The orchestrator keeps what the user wrote, signed so that nothing else can add to it, and accepts only words that are in a message of theirs written after the audits passed. Quote the whole reply, or the part of it that gives the yes, word for word; for a long reply use `--message <number>` instead of `--words` (`messages --last 5` shows the numbers). Never paraphrase it, tidy it or write it for them. The same holds for `import` and `keep-pin`. The confirmed phase is saved and pushed by itself, and its review page is written once more with the confirmation on it. Pass on a "Not committed" or "NOT PUSHED" line as section 1 says.
 - **Comments.** The review page lets them note a comment beside anything and copy all of them into the chat as one message that starts with "My comments on phase ...", each line naming the part it is about. However the comments arrive, pasted from the page or written freely, they are the user's words: save them verbatim in `notes/`, then run `begin <slug> <stage>` again and dispatch the maker with their words and the path of that note. All auditors audit the result again before you come back, and the page is written again. A comment that only asks a question, answer it, and ask again for the confirmation.
 - **A comment on a phase they already confirmed**: `reopen` that phase with their words as the reason, and follow `next` from there (section 6).
 - A change that belongs to an earlier phase: `reopen` that phase.
@@ -219,7 +219,7 @@ At the **prototype** phase, also tell them that the test with real operators is 
 
 ## 6. Every change to a product that exists
 
-A product that is finished, in pilot, in use or adopted keeps changing: the pilot teaches something, a new client arrives, a feature is wanted or no longer wanted, a defect shows. All of it comes in here, in the user's own words. There is no other command for it.
+A product that is finished, in pilot, in use or imported keeps changing: the pilot teaches something, a new client arrives, a feature is wanted or no longer wanted, a defect shows. All of it comes in here, in the user's own words. There is no other command for it.
 
 **First, their words.** Save what they said verbatim in `notes/`, as in section 2. A list of several points is several changes: sort each.
 
@@ -258,7 +258,7 @@ The orchestrator records the kind and their words with the change. Then follow `
 
 An edition is a named list of extensions and setting values. It can be for one client, for several, or a package such as "Basic" or "Pro". Say "edition" to the user, never "version" (a version is a release).
 
-**Base is the main edition of every product**, new or adopted: the core alone, with the standard settings. It has no file. It cannot be renamed, deleted or given extensions, and no other edition may be called Base, in any spelling. "The core" is the shared code and features that every edition holds; Base is the edition that holds nothing else.
+**Base is the main edition of every product**, new or imported: the core alone, with the standard settings. It has no file. It cannot be renamed, deleted or given extensions, and no other edition may be called Base, in any spelling. "The core" is the shared code and features that every edition holds; Base is the edition that holds nothing else.
 
 Every other edition is one small record, `factory/<slug>/editions/<id>.json`, that you write from the user's words (the id in lower case, as the file name):
 

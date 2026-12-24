@@ -1,6 +1,6 @@
 ---
 name: status
-description: "Show where an atelier solution stands, in plain words - which phase it is in (or which step of an adoption), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
+description: "Show where an atelier solution stands, in plain words - which phase it is in (or which step of an import), which sprint of the build, what a running change touches, who is working or checking, what passed, what failed and why, what waits on the user, and which domain questions are open. Use when the user asks where things are, what is next, what is waiting on them, or what an auditor found."
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" *)
 ---
 
@@ -27,7 +27,7 @@ Then tell the user, in this order and in plain words:
 
 1. **What waits on them**, if anything: a phase to confirm, with its review page (`next` names it as `review_page`; say where it is or attach it if the session can), questions to answer. Lead with this.
 2. **Where the solution is**: the current phase, its round, and whether a maker is working or auditors are checking. In phase 8, the sprints from `sprint <slug>`: how many of how many are done, which one is being built or checked, and what the last one that passed delivers.
-3. **What is confirmed**, one line per phase, with the date. For a product that was adopted, say which phases still stand "as found". While a product is being adopted, the five steps take the place of the nine phases.
+3. **What is confirmed**, one line per phase, with the date. For a product that was imported, say which phases still stand "as found". While a product is being imported, the five steps take the place of the nine phases.
 4. **A change that is running**, from `changes <slug>`: what changed, which phases ran or will run again and why, and which kept their confirmation and on what evidence. Quote the orchestrator's reasons; do not judge for yourself what a change touches.
 5. **The editions**, when there are any besides Base: each with the extensions it includes, how many settings differ from the standard, the release it was last exported at, and whether that export misses what changed since, as `status` lists them. Say it plainly when an edition is written and the user has not agreed to it, or changed since they agreed, or has not been tested since it or the product changed: such an edition cannot be exported, and `/atelier:build` settles it.
    A confirmation marked "not checked against their messages" was recorded while the check of the user's words was switched off: say so.

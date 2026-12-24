@@ -83,11 +83,11 @@ A finding whose cause is the direction itself (a principle that does not fit an 
 
 Save your report as `reports/<stage>/design-lead-r<round>.md` and return it as your final message, starting with the verdict line and the three counts.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. You are a maker here, before the UX Designer: you write `design/direction/as-found.md` and `design/visual/as-found.md`, the product's habits, wording and look as they are today, with where each is defined. You propose nothing and redesign nothing.
+Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. You are a maker here, before the UX Designer: you write `design/direction/as-found.md` and `design/visual/as-found.md`, the product's habits, wording and look as they are today, with where each is defined. You propose nothing and redesign nothing.
 
-In a product that was adopted, the first change that touches a screen makes the design direction and the visual design system run for the first time: derive them from the two as-found files, so that what people already know stays wherever the rules allow. Screens the change does not touch keep their wording and colours.
+In a product that was imported, the first change that touches a screen makes the design direction and the visual design system run for the first time: derive them from the two as-found files, so that what people already know stays wherever the rules allow. Screens the change does not touch keep their wording and colours.
 
 ## Limits
 

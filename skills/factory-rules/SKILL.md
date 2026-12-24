@@ -43,7 +43,7 @@ What each stage must produce is in [reference/stages.md](reference/stages.md). H
 node "${CLAUDE_PLUGIN_ROOT}/scripts/factory.mjs" <command>
 ```
 
-Only the Project Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `reopen`, `prove`, `adopt`, `take-version`, `keep-pin`, `answer`, `restore`, `review`, `save`, `sync`, `branch`, `edition`, `strike`, `unchecked` and `accept-state`. Agents never run them and never edit `state.json`. The orchestrator signs its state files, and the hooks refuse a shell command that writes to them, to the record of the user's messages, to the locks, to the proofs or to the orchestrator's switches: a refusal is reported, never worked around. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `changes`, `sprint <slug>` (the board), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens and the message wording into their work.
+Only the Project Manager (the lead conversation) runs the commands that move the work: `begin`, `submit`, `sprint ... submit`, `sprint ... check`, `audit`, `confirm`, `reopen`, `prove`, `import`, `take-version`, `keep-pin`, `answer`, `restore`, `review`, `save`, `sync`, `branch`, `edition`, `strike`, `unchecked` and `accept-state`. Agents never run them and never edit `state.json`. The orchestrator signs its state files, and the hooks refuse a shell command that writes to them, to the record of the user's messages, to the locks, to the proofs or to the orchestrator's switches: a refusal is reported, never worked around. Agents may run the read-only commands: `verify`, `check`, `trace`, `status`, `changes`, `sprint <slug>` (the board), `system`, `stages`. The Business Analyst may run `render`. The UI Designer and the Software Engineer run `generate`, which writes the design tokens and the message wording into their work.
 
 Every maker, and every auditor that has a shell, starts with:
 
@@ -76,7 +76,7 @@ factory/
                              The edition Base (the core alone) has no file.
     run.json, exports.json   what is chosen for trying, and every export. The orchestrator's.
     run/                     the copy the orchestrator makes for trying. Hands off.
-    adoption/                only for a product that was adopted: the survey, and the
+    import/                only for a product that was imported: the survey, and the
                              orchestrator's own records (baseline.json, *-check.json). Hands off those.
     design/direction/        interaction.md, content-guide.md, messages.json (which messages exist)
     design/direction/system/ this solution's own copy of the rules of the design system:
@@ -196,11 +196,11 @@ When a confirmed stage is reopened, a **change** starts. After the user confirms
 
 For you as an agent this means: when your stage runs again in a change, your task message says why and which ids changed. **As a maker, rework what the change touches and leave the rest exactly as the user confirmed it**: an edit you make elsewhere widens the change for every stage after you. Say in your report what you changed and why. **As an auditor, check the whole stage** as always: the change may have broken something it does not name. Nobody but the orchestrator decides that a stage is untouched. `changes <slug>` shows the record.
 
-## Adopting an existing product
+## Importing an existing product
 
-A product built without the factory is recorded as found, in five steps, before it is changed: `survey`, `process-found`, `design-found`, `architecture-found`, `rollout-found`. When your task message names one of these stages, read [reference/adoption.md](reference/adoption.md) before anything else and follow it. In short: you record what is there and change no file of the product; every fact read from the code names its file and line; what looks wrong is listed as "intended or bug?" and never fixed; a secret is named, never copied.
+A product built without the factory is recorded as found, in five steps, before it is changed: `survey`, `process-found`, `design-found`, `architecture-found`, `rollout-found`. When your task message names one of these stages, read [reference/import.md](reference/import.md) before anything else and follow it. In short: you record what is there and change no file of the product; every fact read from the code names its file and line; what looks wrong is listed as "intended or bug?" and never fixed; a secret is named, never copied.
 
-After an adoption the product's nine stages stand confirmed "as found". What a change touches gets a slice of its own and is held to every standard of this document. What it does not touch stays as found: the trace does not ask old screens for messages, or old code for ids, until a change reaches them. The safety-net tests of the adoption are part of the product's tests and must pass after every change.
+After an import the product's nine stages stand confirmed "as found". What a change touches gets a slice of its own and is held to every standard of this document. What it does not touch stays as found: the trace does not ask old screens for messages, or old code for ids, until a change reaches them. The safety-net tests of the import are part of the product's tests and must pass after every change.
 
 ## Design direction, visual design system and the shared design system
 

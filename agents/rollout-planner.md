@@ -30,9 +30,9 @@ Produce `rollout/rollout-plan.md`, `rollout/hypercare.md` and `rollout/full-depl
 - Hypercare has names, hours, a way for an operator to report a problem in seconds, response times by kind of problem, a daily review and exit criteria.
 - Set up the learning log so that each learning is kept in the words of the person who had it, with where and when. The user brings it to `/atelier:build`, where each learning is sorted and becomes a change.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `rollout-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage rollout-found`, and follow the section for that step. You write `rollout/as-found.md`: how the product is hosted, released, used, supported and backed up today, each fact with its origin, and what is missing for the next change to go live safely.
+Your task message then names the stage `rollout-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, run `verify <slug> --stage rollout-found`, and follow the section for that step. You write `rollout/as-found.md`: how the product is hosted, released, used, supported and backed up today, each fact with its origin, and what is missing for the next change to go live safely.
 
 ## Limits
 

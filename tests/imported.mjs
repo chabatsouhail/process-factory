@@ -1,5 +1,5 @@
 // An existing product, built without the factory, and the files of its
-// adoption. For the tests of adopting a product.
+// import. For the tests of importing a product.
 import fs from 'node:fs';
 import path from 'node:path';
 import { EXAMPLE_SPEC, passAndConfirm } from './helpers.mjs';
@@ -10,7 +10,7 @@ const SURVEY = {
   code_paths: ['src'], test_paths: ['test'], net_path: 'test/spec-tests', can_start: true, can_run_tests: true, cannot_reason: '',
   setup_command: 'node -e 0', start_command: 'node src/leave.js', start_check: '', tests_pass: true, test_command: 'node --test', ignore_paths: [],
   processes: ['Asking for leave'], screens: ['Request form'], secrets: [{ name: 'API_KEY', where: '.env', used_for: 'the mail service' }],
-  verdict: 'adopt', blockers: [], estimate: { agent_runs: 17, note: 'Small product.' },
+  verdict: 'import', blockers: [], estimate: { agent_runs: 17, note: 'Small product.' },
 };
 
 // The product as it stands before anyone from the factory touches it.
@@ -35,13 +35,13 @@ function specAsFound() {
   return spec;
 }
 
-// Takes an existing product through all five steps of its adoption.
-function adoptAll(ws, slug = 'leave') {
+// Takes an existing product through all five steps of its import.
+function importAll(ws, slug = 'leave') {
   existingProduct(ws);
-  ws.must('adopt', slug, '--name', 'Leave desk');
+  ws.must('import', slug, '--name', 'Leave desk');
   ws.must('begin', slug, 'survey');
-  ws.write(`${slug}/adoption/survey.md`, '# Survey\n');
-  ws.write(`${slug}/adoption/survey.json`, SURVEY);
+  ws.write(`${slug}/import/survey.md`, '# Survey\n');
+  ws.write(`${slug}/import/survey.json`, SURVEY);
   ws.must('submit', slug, 'survey');
   ws.say('Yes, go on.');
   ws.must('confirm', slug, 'survey', '--by', 'Tester', '--words', 'Yes, go on.');
@@ -72,4 +72,4 @@ function adoptAll(ws, slug = 'leave') {
   passAndConfirm(ws, slug, 'rollout-found');
 }
 
-export { SURVEY, existingProduct, specAsFound, adoptAll };
+export { SURVEY, existingProduct, specAsFound, importAll };

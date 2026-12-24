@@ -193,20 +193,20 @@ export const roleTitle = (id) => ROLES[id] || id;
 export const who = (id) => (ROLES[id] ? `${ROLES[id]} (agent "${id}")` : `"${id}"`);
 export const whoAll = (ids) => ids.map(who).join(', ');
 
-// Adopting a product that was not built here. Five steps record it "as
+// Importing a product that was not built here. Five steps record it "as
 // found": what it is, how it works, how it looks, how it is built and how it
 // is run today. Nothing of the product is changed. When the last step is
 // confirmed, the nine phases above stand confirmed as found, and the product
 // goes on like one the factory built.
-export const ADOPT_STEPS = [
+export const IMPORT_STEPS = [
   {
     id: 'survey',
     title: 'Survey',
     steps: 'what the product is, what it is made of, whether it starts and its tests run',
     maker: 'architect',
     auditors: [], // the orchestrator checks it itself: it runs the product's own tests
-    artifacts: ['adoption/survey.json', 'adoption/survey.md'],
-    required: ['adoption/survey.json', 'adoption/survey.md'],
+    artifacts: ['import/survey.json', 'import/survey.md'],
+    required: ['import/survey.json', 'import/survey.md'],
   },
   {
     id: 'process-found',
@@ -250,25 +250,25 @@ export const ADOPT_STEPS = [
     required: ['rollout/as-found.md'],
   },
 ];
-// Where an adoption keeps its own records, inside the solution folder.
-export const ADOPTION_DIRNAME = 'adoption';
+// Where an import keeps its own records, inside the solution folder.
+export const IMPORT_DIRNAME = 'import';
 export const NET_STEP = 'architecture-found';
 
 export const STAGE_IDS = STAGES.map((s) => s.id);
-export const ADOPT_IDS = ADOPT_STEPS.map((s) => s.id);
-// A solution is on one pipeline at a time: the adoption steps while it is
-// being adopted, the nine phases otherwise. No id is used by both.
-export const pipelineOf = (state) => (state && state.pipeline === 'adopt' ? ADOPT_STEPS : STAGES);
+export const IMPORT_IDS = IMPORT_STEPS.map((s) => s.id);
+// A solution is on one pipeline at a time: the import steps while it is
+// being imported, the nine phases otherwise. No id is used by both.
+export const pipelineOf = (state) => (state && state.pipeline === 'import' ? IMPORT_STEPS : STAGES);
 export const idsOf = (state) => pipelineOf(state).map((s) => s.id);
-export const adopting = (state) => Boolean(state && state.pipeline === 'adopt');
-const pipelineHolding = (id) => (ADOPT_IDS.includes(id) ? ADOPT_STEPS : STAGES);
+export const importing = (state) => Boolean(state && state.pipeline === 'import');
+const pipelineHolding = (id) => (IMPORT_IDS.includes(id) ? IMPORT_STEPS : STAGES);
 // The place of a stage in its own pipeline, and its definition.
 export const stageIndex = (id) => pipelineHolding(id).findIndex((s) => s.id === id);
 export const stageDef = (id) => pipelineHolding(id).find((s) => s.id === id) || null;
 export const makersOf = (stage) => (Array.isArray(stage.makers) && stage.makers.length ? stage.makers : [stage.maker]);
 // "Phase 3 of 9, Task Analysis and Information Architecture"
-export const phaseName = (id) => `${ADOPT_IDS.includes(id) ? 'Adoption step' : 'Phase'} ${stageIndex(id) + 1} of ${pipelineHolding(id).length}, ${stageDef(id).title}`;
-export const phaseWord = (id) => (ADOPT_IDS.includes(id) ? 'adoption step' : 'phase');
+export const phaseName = (id) => `${IMPORT_IDS.includes(id) ? 'Import step' : 'Phase'} ${stageIndex(id) + 1} of ${pipelineHolding(id).length}, ${stageDef(id).title}`;
+export const phaseWord = (id) => (IMPORT_IDS.includes(id) ? 'import step' : 'phase');
 
 // Folders the factory does not read. The first list is never read, wherever
 // it sits. The second holds names that are also ordinary words (a module for
@@ -507,11 +507,11 @@ export function stageArtifacts(rootDir, solutionDir, stageId) {
   return { base: projectDir, rels, fileRels, testRels: plan ? list(plan.test_paths) : [], ignoreRels: plan ? list(plan.ignore_paths) : [] };
 }
 
-// The survey of an adoption, or null.
+// The survey of an import, or null.
 export function readSurvey(solutionDir) {
-  try { const data = readJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey.json')); return data && typeof data === 'object' && !Array.isArray(data) ? data : null; } catch { return null; }
+  try { const data = readJson(path.join(solutionDir, IMPORT_DIRNAME, 'survey.json')); return data && typeof data === 'object' && !Array.isArray(data) ? data : null; } catch { return null; }
 }
-// The one folder of the product an adoption may add to: the safety net.
+// The one folder of the product an import may add to: the safety net.
 export function netPath(solutionDir) {
   const survey = readSurvey(solutionDir);
   const net = survey && typeof survey.net_path === 'string' ? survey.net_path.trim().replace(/\\/g, '/').replace(/\/+$/, '') : '';

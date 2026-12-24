@@ -15,9 +15,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, adopting, netPath, NET_STEP, ADOPTION_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
+  ROOT_DIRNAME, ROOT_MARKER, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
-  ensureKey, signMessage, signedMarker, STAGE_IDS, ADOPT_IDS,
+  ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
 
@@ -131,8 +131,8 @@ function onEdit(input) {
       deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/factory.mjs review <slug> <stage>');
       return;
     }
-    if ((segments[1] === ADOPTION_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json' || (segments[1] === 'reports' && /^brief-r\d+\.md$/.test(base))) {
-      deny('This file is the orchestrator\'s own record of what it compared, checked or ran. Nobody edits it. It is written again by the command that made it (adopt, submit, sprint submit, prove).');
+    if ((segments[1] === IMPORT_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || segments.slice(1).join('/') === 'reports/build/run-proof.json' || (segments[1] === 'reports' && /^brief-r\d+\.md$/.test(base))) {
+      deny('This file is the orchestrator\'s own record of what it compared, checked or ran. Nobody edits it. It is written again by the command that made it (import, submit, sprint submit, prove).');
       return;
     }
     if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {
@@ -168,13 +168,13 @@ function onEdit(input) {
     if (!state) continue;
     let open;
     try { open = firstOpenStage(root, solutionDir, state); } catch { continue; }
-    // While a product is adopted, no file of it changes. The one place that
+    // While a product is imported, no file of it changes. The one place that
     // is added to is the safety net, while its step is being worked on.
-    if (adopting(state) && !isInside(root, target) && isInside(path.dirname(root), target)) {
+    if (importing(state) && !isInside(root, target) && isInside(path.dirname(root), target)) {
       const net = netPath(solutionDir);
       const netOpen = net && isInside(path.resolve(path.dirname(root), net), target) && open && open.id === NET_STEP && state.stages[NET_STEP].status === 'in_progress';
       if (!netOpen) {
-        deny(`${slug} is being adopted: an adoption records the product as it is and changes no file of it. ${net ? `The only place it adds to is the safety net, ${net}/, while the step "${NET_STEP}" is in progress.` : 'Nothing of the product is written.'} What looks wrong is listed as "intended or bug?" for the user, never fixed here.`);
+        deny(`${slug} is being imported: an import records the product as it is and changes no file of it. ${net ? `The only place it adds to is the safety net, ${net}/, while the step "${NET_STEP}" is in progress.` : 'Nothing of the product is written.'} What looks wrong is listed as "intended or bug?" for the user, never fixed here.`);
         return;
       }
     }
@@ -216,7 +216,7 @@ function onEdit(input) {
 // it. A command that names one of the orchestrator's own records is refused,
 // unless it only reads. What those records hold is also given by the
 // orchestrator's own commands.
-const STAGE_NAMES = [...STAGE_IDS, ...ADOPT_IDS].join('|');
+const STAGE_NAMES = [...STAGE_IDS, ...IMPORT_IDS].join('|');
 const OWN_RECORDS = [
   [/\bstate\.json\b/, 'a state file'],
   [/\.messages\.json\b|(?:^|[\s\/"'=])\.turn\b/, 'the record of the user\'s messages'],

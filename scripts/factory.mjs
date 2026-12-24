@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, ADOPT_STEPS, pipelineOf, idsOf, adopting, stageDef, makersOf, phaseWord, stageIndex, sha256, readJson, writeJson, exists,
+  ROOT_DIRNAME, ROOT_MARKER, STAGES, STAGE_IDS, IMPORT_STEPS, pipelineOf, idsOf, importing, stageDef, makersOf, phaseWord, stageIndex, sha256, readJson, writeJson, exists,
   findRoot, rootsFor, listFiles, stageArtifacts, currentDigest, loadBuildPlan, loadState, saveState, emptyStage,
   chainOf, stageValidity, firstOpenStage, readTurn, readMessages, findQuoted, readAuditReport, isInside, SKIP_DIRS,
   DESIGN_SYSTEM_DIRNAME, DIRECTION_STAGE, VISUAL_STAGE, VERSIONS_DIRNAME, SYSTEM_INDEX, SYSTEM_PARTS, PART_NAMES, partOfStage,
@@ -14,14 +14,14 @@ import {
   publishedVersions, latestVersion, readSystemIndex, readManifest, readPartLock, comparePart, compareSystems, partPinHolds,
   LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords,
   SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
-  ADOPTION_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
+  IMPORT_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
 } from './lib.mjs';
 import { checkSpec, renderSpec, emptySpec, specIds, extensionOwners, withRequired, reachOf } from './spec.mjs';
 import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syncWork } from './git.mjs';
 import { renderReview, renderReviewIndex } from './review.mjs';
 import { changeBetween, idsIn } from './change.mjs';
-import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './adoption.mjs';
+import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
 import os from 'node:os';
 import {
   EDITIONS_DIRNAME, BASE, BASE_NAME, listEditions, readEdition, editionFile, settingsFor, setProblems, fileDigests, allFiles, extensionFolders, copyWithout, productFiles, secretLines, targetProblem, deliver, RUN_MARKER, EXPORT_MARKER,
@@ -153,10 +153,10 @@ function loadSpec(solutionDir) {
 }
 
 // A stage of the pipeline this solution is on: the nine phases, or the five
-// steps of an adoption while it is being adopted.
+// steps of an import while it is being imported.
 function requireStage(ctx, id) {
   const ids = idsOf(ctx.state);
-  if (!ids.includes(id)) refuse(`Unknown stage "${id}". ${adopting(ctx.state) ? `${ctx.slug} is being adopted. Its steps in order` : 'Stages in order'}: ${ids.join(' > ')}.`);
+  if (!ids.includes(id)) refuse(`Unknown stage "${id}". ${importing(ctx.state) ? `${ctx.slug} is being imported. Its steps in order` : 'Stages in order'}: ${ids.join(' > ')}.`);
   return stageDef(id);
 }
 
@@ -259,8 +259,8 @@ function saveWork(ctx, title, body, { quiet = false, withBuild = false } = {}) {
   if (r.status !== 0) return fail(r);
   const paths = [...whole];
   let withheld = '';
-  // During an adoption the one thing added to the product is the safety net.
-  const net = ctx.solutionDir && ctx.state && adopting(ctx.state) ? netPath(ctx.solutionDir) : null;
+  // During an import the one thing added to the product is the safety net.
+  const net = ctx.solutionDir && ctx.state && importing(ctx.state) ? netPath(ctx.solutionDir) : null;
   if (net && exists(path.join(project, net))) {
     r = git(['add', '-A', '--', net]);
     if (r.status !== 0) return fail(r);
@@ -446,7 +446,7 @@ const sprintDir = (id) => `reports/build/sprints/${id}`;
 
 function sprintBoard(ctx) {
   const plan = loadBuildPlan(ctx.solutionDir) || {};
-  // The code of a product that was adopted counts as built: its slice, marked
+  // The code of a product that was imported counts as built: its slice, marked
   // as found, is never built again. Only what a change adds gets a sprint.
   const slices = (Array.isArray(plan.slices) ? plan.slices : []).filter((x) => x && typeof x === 'object' && /^SL-\d{2,}$/.test(String(x.id || '')) && !x.as_found);
   const st = ctx.state.stages.build;
@@ -641,7 +641,7 @@ const reviewPath = (ctx, stageId) => {
 
 function openChange(ctx, targetId, reason, by, kind, full) {
   const { state } = ctx;
-  if (adopting(state)) return null;
+  if (importing(state)) return null;
   if (!state.change) state.change = { n: (Array.isArray(state.changes) ? state.changes.length : 0) + 1, opened_at: now(), root: targetId, reasons: [], wide: [], ids: [], steps: [] };
   const change = state.change;
   if (stageIndex(targetId) < stageIndex(change.root)) change.root = targetId;
@@ -810,7 +810,7 @@ function touchReason(ctx, stageId, { ahead = false } = {}) {
     const off = guarded(() => extensionsProblems(ctx));
     if (off.length) return `its extensions no longer stand apart (${off[0]})`;
   }
-  // A product that was adopted has no design direction and no look of its
+  // A product that was imported has no design direction and no look of its
   // own yet. They are made the first time a change touches a screen.
   if (prev && prev.as_found && [DIRECTION_STAGE, VISUAL_STAGE].includes(stageId)) {
     const screens = (stageId === DIRECTION_STAGE ? ['tasks', 'wireframes', 'prototype'] : ['wireframes', 'prototype']).filter((id) => state.stages[id].previous && touchReason(ctx, id, { ahead: true }));
@@ -946,7 +946,7 @@ function traceReport(ctx) {
   // A message is needed in code unless everything it covers is deliberately not in code.
   const codeMessages = messages.filter((m) => !m.covers.length || !m.covers.every((id) => waived.has(id))).map((m) => m.id);
   const humanActors = (spec.actors || []).filter((a) => a && a.kind === 'human').map((a) => a.id);
-  // What an adopted product already does, recorded as found, is not held to
+  // What an imported product already does, recorded as found, is not held to
   // the standards of a product designed here until a change gives it a slice
   // of its own. Its tests are: the safety net proves every one of them.
   const found = new Set(asFoundIds(solutionDir));
@@ -1463,7 +1463,7 @@ function requireUserWrote(ctx, latest, verb, words) {
   if (words !== undefined) requireUserWords(ctx, words, entry && Number.isFinite(entry.turn) ? entry.turn : null, verb, entry && Number.isFinite(entry.turn) ? entry.at : null);
 }
 
-// The ids an adopted product already realizes, recorded as found: what the
+// The ids an imported product already realizes, recorded as found: what the
 // slices marked as_found cover.
 function asFoundIds(solutionDir) {
   const plan = loadBuildPlan(solutionDir) || {};
@@ -1471,11 +1471,11 @@ function asFoundIds(solutionDir) {
 }
 
 // Which of the factory's standards a build plan must name. A product built
-// here names them all. A product that was adopted is brought to them where a
+// here names them all. A product that was imported is brought to them where a
 // change touches it: a standard counts once the plan names it, or once the
 // design it is generated from exists.
 function planStandards(ctx, plan) {
-  const found = Boolean(ctx.state.adopted) || adopting(ctx.state);
+  const found = Boolean(ctx.state.imported) || importing(ctx.state);
   const named = (k) => typeof plan[k] === 'string' && Boolean(plan[k].trim());
   const has = (rel) => exists(path.join(ctx.solutionDir, rel));
   let settings = 0;
@@ -1578,14 +1578,14 @@ function buildPlanProblems(ctx) {
   const known = new Set(Object.values(ids).flat());
   const owner = extensionOwners(spec);
   const covered = new Set();
-  const found = adopting(ctx.state);
+  const found = importing(ctx.state);
   if (!Array.isArray(plan.slices) || !plan.slices.length) problems.push('"slices" must list at least one build slice.');
   for (const s of plan.slices || []) {
     if (!s || typeof s !== 'object') { problems.push('Every slice is an object with an id and a covers list.'); continue; }
     if (!/^SL-\d{2,}$/.test(String(s.id || ''))) problems.push(`Slice id "${s.id}" should look like SL-01.`);
     for (const id of Array.isArray(s.covers) ? s.covers : []) { if (!known.has(id)) problems.push(`Slice ${s.id} covers unknown id "${id}".`); covered.add(id); }
-    if (found && !s.as_found) problems.push(`Slice ${s.id} is not marked "as_found": true. While a product is adopted nothing is built: its slices record what the code already does.`);
-    if (!found && s.as_found && !ctx.state.adopted) problems.push(`Slice ${s.id} is marked as found, but this product was built here, not adopted.`);
+    if (found && !s.as_found) problems.push(`Slice ${s.id} is not marked "as_found": true. While a product is imported nothing is built: its slices record what the code already does.`);
+    if (!found && s.as_found && !ctx.state.imported) problems.push(`Slice ${s.id} is marked as found, but this product was built here, not imported.`);
     // One sprint builds the standard product or one extension, never a mix.
     const owners = new Set((Array.isArray(s.covers) ? s.covers : []).map((id) => owner.get(id) || 'the standard product'));
     if (owners.size > 1) problems.push(`Slice ${s.id} mixes ${[...owners].join(' and ')}. A slice builds the standard product or one extension, so that each can be built, checked and left out on its own.`);
@@ -1601,7 +1601,7 @@ function buildPlanProblems(ctx) {
   if (uncovered.length) problems.push(`No slice covers: ${uncovered.join(', ')}. Every step, rule, transition, record and exception belongs to a slice or to not_in_code with a reason.`);
   // A change to something recorded as found gives it a slice of its own:
   // from then on it is built, checked and held to the standards like new work.
-  if (ctx.state.adopted && ctx.state.change) {
+  if (ctx.state.imported && ctx.state.change) {
     const moved = asFoundIds(solutionDir).filter((id) => ctx.state.change.ids.includes(id));
     if (moved.length) problems.push(`This change touches ${moved.join(', ')}, which a slice marked as found still covers. Move ${moved.length > 1 ? 'them' : 'it'} to a slice of ${moved.length > 1 ? 'their' : 'its'} own, so that the Software Engineer builds the change and the QA Engineer and the Senior Software Engineer check it.`);
   }
@@ -1625,7 +1625,7 @@ function buildPlanProblems(ctx) {
   }
   for (const x of folders.keys()) if (!extensions.includes(x)) problems.push(`The build plan gives folders to "${x}", which is not an extension of the spec.`);
   if (found) {
-    if (extensions.length) problems.push('A product that is adopted is recorded as one standard product. An extension is carved out later, by a change, in a folder of its own.');
+    if (extensions.length) problems.push('A product that is imported is recorded as one standard product. An extension is carved out later, by a change, in a folder of its own.');
     const net = netPath(solutionDir);
     if (net && !testDirs.some((dir) => isInside(dir, path.resolve(projectDir, net)))) problems.push(`"test_paths" must hold the safety net: "${net}" (from the survey) is inside none of them.`);
   }
@@ -1791,7 +1791,7 @@ function migrateWorkspace(rootDir) {
 }
 
 // A new solution in a workspace, made if it is not there yet. With the
-// pipeline "adopt", the solution starts on the five steps of an adoption.
+// pipeline "import", the solution starts on the five steps of an import.
 function createSolution(opt, slug, pipeline) {
   const existing = workspaceRoot(opt);
   const rootDir = existing || path.join(projectFolder(process.cwd()), ROOT_DIRNAME);
@@ -1812,11 +1812,11 @@ function createSolution(opt, slug, pipeline) {
   // The record of the user's messages and the counter are this machine's, not the project's.
   const ignore = path.join(rootDir, '.gitignore');
   if (!exists(ignore)) fs.writeFileSync(ignore, '.messages.json\n.turn\n.lock\n*.tmp\nstate.json.bak\n');
-  const ids = (pipeline === 'adopt' ? ADOPT_STEPS : STAGES).map((x) => x.id);
+  const ids = (pipeline === 'import' ? IMPORT_STEPS : STAGES).map((x) => x.id);
   const state = { factory_state: 1, slug, name, created_at: now(), stages: Object.fromEntries(ids.map((id) => [id, emptyStage()])), history: [], accepted_words: [], accepted_notes: [], questions: [] };
   if (pipeline) state.pipeline = pipeline;
-  if (pipeline === 'adopt') state.made_workspace = newWorkspace;
-  log(state, pipeline === 'adopt' ? 'adoption-started' : 'created', ids[0], name);
+  if (pipeline === 'import') state.made_workspace = newWorkspace;
+  log(state, pipeline === 'import' ? 'import-started' : 'created', ids[0], name);
   saveState(solutionDir, state);
   const repo = openRepo(rootDir);
   const branch = repo ? productBranch(rootDir, repo) : null;
@@ -1828,19 +1828,19 @@ function createSolution(opt, slug, pipeline) {
   return { ctx: { rootDir, solutionDir, state, slug }, lines, repo };
 }
 
-// ---------- adoption ----------
+// ---------- import ----------
 // A product that was not built here is recorded as found, in five steps.
 // Nothing of it is changed: its files were listed with their fingerprints
 // before the first step, and every step is compared against that list.
 
-const baselineFile = (solutionDir) => path.join(solutionDir, ADOPTION_DIRNAME, 'baseline.json');
+const baselineFile = (solutionDir) => path.join(solutionDir, IMPORT_DIRNAME, 'baseline.json');
 function readBaseline(ctx) {
-  try { return readJson(baselineFile(ctx.solutionDir)); } catch { refuse(`${ADOPTION_DIRNAME}/baseline.json of ${ctx.slug} is missing or damaged: the list of the product's files as they were before the adoption. Without it nothing can be shown untouched. Take the adoption away and start it again: adopt ${ctx.slug} undo --by <name> --words "<their reply>"`); }
+  try { return readJson(baselineFile(ctx.solutionDir)); } catch { refuse(`${IMPORT_DIRNAME}/baseline.json of ${ctx.slug} is missing or damaged: the list of the product's files as they were before the import. Without it nothing can be shown untouched. Take the import away and start it again: import ${ctx.slug} undo --by <name> --words "<their reply>"`); }
   return null;
 }
 
-// Refuses when a file of the product differs from before the adoption, or
-// when a file the adoption wrote holds the value of a secret.
+// Refuses when a file of the product differs from before the import, or
+// when a file the import wrote holds the value of a secret.
 function requireUntouched(ctx, stageId) {
   const projectDir = path.dirname(ctx.rootDir);
   const baseline = readBaseline(ctx);
@@ -1849,7 +1849,7 @@ function requireUntouched(ctx, stageId) {
   const free = net && stageIndex(stageId) >= stageIndex(NET_STEP) ? [net] : [];
   const ignore = Array.isArray(survey.ignore_paths) ? survey.ignore_paths.filter((p) => typeof p === 'string' && p.trim()) : [];
   const drift = productDrift(projectDir, ctx.rootDir, baseline, { free, ignore });
-  if (!drift.clean) refuse(`An adoption changes no file of the product, and these are not as they were before it started.${driftLines(drift, baseline.commit)}${net ? ` The only place an adoption adds to is the safety net, ${net}/, from step ${stageIndex(NET_STEP) + 1} on.` : ''}`);
+  if (!drift.clean) refuse(`An import changes no file of the product, and these are not as they were before it started.${driftLines(drift, baseline.commit)}${net ? ` The only place an import adds to is the safety net, ${net}/, from step ${stageIndex(NET_STEP) + 1} on.` : ''}`);
   const secrets = secretValues(projectDir, ctx.rootDir);
   const written = [...listFiles(ctx.solutionDir), ...(net ? listFiles(path.resolve(projectDir, net)) : [])];
   const holding = filesHolding(written, secrets);
@@ -1868,8 +1868,8 @@ function runProduct(cwd, setup, command) {
 }
 const runLine = (r) => { const x = r.run || r.setup; return `"${x.command}" ${x.timed_out ? `did not finish in ${runTimeout()} seconds` : `ended with exit code ${x.exit}`}${x.tail ? `:\n${x.tail.split('\n').slice(-8).join('\n')}` : ''}`; };
 
-// What the orchestrator itself checks when a step of an adoption is handed in.
-function adoptionGates(ctx, stage, notes) {
+// What the orchestrator itself checks when a step of an import is handed in.
+function importGates(ctx, stage, notes) {
   const { rootDir, solutionDir } = ctx;
   const projectDir = path.dirname(rootDir);
   requireUntouched(ctx, stage.id);
@@ -1879,36 +1879,36 @@ function adoptionGates(ctx, stage, notes) {
     if (problems.length) refuse(`The survey is not complete:\n- ${problems.join('\n- ')}`);
     // The survey's claims are checked by running the product's own commands.
     const check = { at: now(), tests: null, start: null };
-    if (survey.verdict === 'adopt') {
-      if (runsOff()) refuse('The orchestrator checks a survey by running the product\'s own tests, and runs are switched off here (ATELIER_RUN). A product that cannot be run can be read, not adopted.');
+    if (survey.verdict === 'import') {
+      if (runsOff()) refuse('The orchestrator checks a survey by running the product\'s own tests, and runs are switched off here (ATELIER_RUN). A product that cannot be run can be read, not imported.');
       if (typeof survey.tests_pass === 'boolean') {
         const r = runProduct(projectDir, survey.setup_command, survey.test_command);
         check.tests = r;
-        if (r.ok !== survey.tests_pass) { writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check); refuse(`The survey says the product's own tests ${survey.tests_pass ? 'pass' : 'fail'}, and when the orchestrator ran them they ${r.ok ? 'passed' : 'did not'}: ${runLine(r)}\nThe Solution Architect corrects the survey to what is true.`); }
+        if (r.ok !== survey.tests_pass) { writeJson(path.join(solutionDir, IMPORT_DIRNAME, 'survey-check.json'), check); refuse(`The survey says the product's own tests ${survey.tests_pass ? 'pass' : 'fail'}, and when the orchestrator ran them they ${r.ok ? 'passed' : 'did not'}: ${runLine(r)}\nThe Solution Architect corrects the survey to what is true.`); }
       } else {
         const r = runProduct(projectDir, null, survey.setup_command);
         check.setup = r;
-        if (!r.ok) { writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check); refuse(`The survey says a clean copy is made ready with its setup command, and when the orchestrator ran it: ${runLine(r)}\nThe Solution Architect corrects the survey to what is true.`); }
+        if (!r.ok) { writeJson(path.join(solutionDir, IMPORT_DIRNAME, 'survey-check.json'), check); refuse(`The survey says a clean copy is made ready with its setup command, and when the orchestrator ran it: ${runLine(r)}\nThe Solution Architect corrects the survey to what is true.`); }
       }
       if (typeof survey.start_check === 'string' && survey.start_check.trim()) {
         const r = runProduct(projectDir, null, survey.start_check);
         check.start = r;
-        if (!r.ok) { writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check); refuse(`The survey gives a command that shows the product starts ("start_check"), and when the orchestrator ran it: ${runLine(r)}`); }
+        if (!r.ok) { writeJson(path.join(solutionDir, IMPORT_DIRNAME, 'survey-check.json'), check); refuse(`The survey gives a command that shows the product starts ("start_check"), and when the orchestrator ran it: ${runLine(r)}`); }
       }
       // Running must leave the product as it was.
       requireUntouched(ctx, stage.id);
     }
-    writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'survey-check.json'), check);
-    notes.push(survey.verdict === 'adopt'
-      ? `The orchestrator ran the product's own commands and they did what the survey says${check.tests ? ` (its tests ${check.tests.ok ? 'pass' : 'fail, as the survey says: the failures are listed for the user, not fixed'})` : ' (it has no tests of its own)'}. Estimate for the rest of the adoption: about ${survey.estimate.agent_runs} agent runs (${survey.estimate.note}). The user can stop here: the survey alone is theirs to keep.`
-      : `The survey says this product cannot be adopted as it is: ${survey.blockers.join('; ')}. Tell the user. Nothing goes on from here.`);
+    writeJson(path.join(solutionDir, IMPORT_DIRNAME, 'survey-check.json'), check);
+    notes.push(survey.verdict === 'import'
+      ? `The orchestrator ran the product's own commands and they did what the survey says${check.tests ? ` (its tests ${check.tests.ok ? 'pass' : 'fail, as the survey says: the failures are listed for the user, not fixed'})` : ' (it has no tests of its own)'}. Estimate for the rest of the import: about ${survey.estimate.agent_runs} agent runs (${survey.estimate.note}). The user can stop here: the survey alone is theirs to keep.`
+      : `The survey says this product cannot be imported as it is: ${survey.blockers.join('; ')}. Tell the user. Nothing goes on from here.`);
     return;
   }
-  if (!survey) refuse('adoption/survey.json is missing.');
+  if (!survey) refuse('import/survey.json is missing.');
   if (stage.id === 'process-found') {
     const spec = loadSpec(solutionDir);
     const off = asFoundProblems(spec, projectDir, rootDir, solutionDir);
-    if ((spec.extensions || []).length) off.push('A product that is adopted is recorded as one standard product. An extension is carved out later, by a change, in a folder of its own.');
+    if ((spec.extensions || []).length) off.push('A product that is imported is recorded as one standard product. An extension is carved out later, by a change, in a folder of its own.');
     if (off.length) refuse(`The process as found does not say where everything comes from:\n- ${off.slice(0, 40).join('\n- ')}${off.length > 40 ? `\n- and ${off.length - 40} more` : ''}`);
     const fromCode = JSON.stringify(spec).split('"origin":"code"').length - 1;
     notes.push(`${fromCode} item(s) are marked "from the code", each with the file and line it was read from. They stand as found; each is put to the user the first time a change touches it.`);
@@ -1923,16 +1923,16 @@ function adoptionGates(ctx, stage, notes) {
     if (unproven.length) refuse(`The safety net does not hold all of today's behaviour. No test names: ${unproven.join(', ')}. Each rule the system enforces, each transition and each exception gets a test that names it, or an entry in not_in_code with the reason.`);
     if (runsOff()) refuse('The orchestrator runs the safety net itself, and runs are switched off here (ATELIER_RUN).');
     const r = runProduct(projectDir, plan.setup_command, plan.test_command);
-    writeJson(path.join(solutionDir, ADOPTION_DIRNAME, 'net-check.json'), { at: now(), ...r });
+    writeJson(path.join(solutionDir, IMPORT_DIRNAME, 'net-check.json'), { at: now(), ...r });
     if (!r.ok) refuse(`The safety net must pass on the product exactly as it is today, and when the orchestrator ran it: ${runLine(r)}\nA test that fails here describes what someone expected, not what the product does. The QA Engineer corrects the test, never the product; behaviour that looks wrong is listed as "intended or bug?".`);
     requireUntouched(ctx, stage.id);
     notes.push(`The orchestrator ran the tests with the safety net on the untouched product: they pass (${r.run.seconds} s). The same tests must pass after every later change.`);
     // From the first change on, the tests are run in a clean copy that holds
     // only what the build plan names. Whether such a copy is whole is found now.
-    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-adopt-'));
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-import-'));
     try {
       const copy = copyWithout({ projectDir, rootDir, plan, missing: [], dest });
-      if (copy.secrets.length) refuse(`These files of the product look like a secret, and lie in its code or test folders:\n- ${secretLines(copy.secrets).join('\n- ')}\nAn adoption changes no file, so they stay where they are. The Solution Architect lists each in the build plan: under "not_secrets" with the reason if it holds no secret, or, if it does, under "ignore_paths", so that it is never locked, saved, copied or exported, and as a gap for the user in architecture/standards.md (a secret is kept among the code). No copy, save or export of the product ever carries a secret.`);
+      if (copy.secrets.length) refuse(`These files of the product look like a secret, and lie in its code or test folders:\n- ${secretLines(copy.secrets).join('\n- ')}\nAn import changes no file, so they stay where they are. The Solution Architect lists each in the build plan: under "not_secrets" with the reason if it holds no secret, or, if it does, under "ignore_paths", so that it is never locked, saved, copied or exported, and as a gap for the user in architecture/standards.md (a secret is kept among the code). No copy, save or export of the product ever carries a secret.`);
       const c = runProduct(dest, plan.setup_command, plan.test_command);
       if (!c.ok) refuse(`The tests pass in the project but not in a clean copy of what the build plan names (${copy.files} files): ${runLine(c)}\n${COPY_HOLDS} The product needs a file the plan does not name. The Solution Architect adds it under "project_files" (a package file at the top of the project, a lock file, a configuration the tests read). If the product can only be tested with a local file that is never saved (a .env), that is a blocker for the user, listed in architecture/standards.md.`);
       notes.push(`They also pass in a clean copy that holds only what the build plan names (${copy.files} files): that is what every later run, copy and export is made of.`);
@@ -1940,15 +1940,15 @@ function adoptionGates(ctx, stage, notes) {
   }
 }
 
-// The last step of an adoption was confirmed: the product now stands like one
+// The last step of an import was confirmed: the product now stands like one
 // the factory built, with its nine phases confirmed as found.
-function completeAdoption(ctx, by, words) {
+function completeImport(ctx, by, words) {
   const { rootDir, solutionDir, state } = ctx;
   let baseline = {};
   try { baseline = readJson(baselineFile(solutionDir)); } catch { /* told at the steps */ }
-  state.adoption = { finished_at: now(), by, commit: baseline.commit || null, steps: Object.fromEntries(ADOPT_STEPS.map((x) => [x.id, { confirmed: state.stages[x.id].confirmed, round: state.stages[x.id].round }])) };
+  state.import = { finished_at: now(), by, commit: baseline.commit || null, steps: Object.fromEntries(IMPORT_STEPS.map((x) => [x.id, { confirmed: state.stages[x.id].confirmed, round: state.stages[x.id].round }])) };
   delete state.pipeline;
-  state.adopted = { at: now(), by };
+  state.imported = { at: now(), by };
   state.stages = Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()]));
   STAGE_IDS.forEach((id, i) => {
     const st = state.stages[id];
@@ -1961,7 +1961,7 @@ function completeAdoption(ctx, by, words) {
     sealFiles(rootDir, solutionDir, id);
   });
   state.releases = 1;
-  log(state, 'adopted-product', 'rollout', `${by}: the nine phases stand as found`);
+  log(state, 'imported-product', 'rollout', `${by}: the nine phases stand as found`);
 }
 
 // ---------- proof by the orchestrator's own run ----------
@@ -2012,7 +2012,7 @@ function readRunProof(ctx) {
 // every setup of today? Returns what is wrong, as a list.
 function runProofProblems(ctx, digest = currentDigest(ctx.rootDir, ctx.solutionDir, 'build')) {
   const proof = readRunProof(ctx);
-  if (!proof) return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself, in a clean copy${ctx.state.adopted ? ', the safety net among them' : ''}.`];
+  if (!proof) return [`${RUN_PROOF} is missing. Run: prove ${ctx.slug}. The orchestrator runs the tests itself, in a clean copy${ctx.state.imported ? ', the safety net among them' : ''}.`];
   if (proof.digest !== digest) return [`${RUN_PROOF} was made on other files than the ones that stand now. Run again: prove ${ctx.slug}`];
   const failed = proof.runs.filter((r) => !r.ok);
   if (failed.length) return failed.map((r) => `The orchestrator's own run failed for ${r.what}: ${r.line}`);
@@ -2289,7 +2289,7 @@ const COPY_HOLDS = 'A copy holds only what the build plan names: the files under
 const COPY_HINT = `${COPY_HOLDS} If the product needs another file to be set up or tested (a package file at the top of the project, for example), the Solution Architect names it there: reopen the architecture.`;
 
 function requireBuilt(ctx, verb) {
-  if (adopting(ctx.state)) refuse(`${ctx.slug} is being adopted. It can ${verb} once the adoption is finished.`);
+  if (importing(ctx.state)) refuse(`${ctx.slug} is being imported. It can ${verb} once the import is finished.`);
   const plan = loadBuildPlan(ctx.solutionDir);
   if (!plan || !Array.isArray(plan.code_paths) || !plan.code_paths.some((p) => listFiles(path.resolve(path.dirname(ctx.rootDir), String(p))).length)) refuse(`There is no code of ${ctx.slug} yet, so nothing can ${verb}. The build is phase 8.`);
 }
@@ -2382,7 +2382,7 @@ const commands = {
     log(ctx.state, 'began', stage.id, `round ${st.round}${was === 'stale' ? ', rerun after an upstream change' : ''}${typeof opt.reason === 'string' ? ': ' + opt.reason : ''}`);
     saveState(ctx.solutionDir, ctx.state);
     checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} started, round ${st.round}`);
-    if (adopting(ctx.state)) requireUntouched(ctx, stage.id);
+    if (importing(ctx.state)) requireUntouched(ctx, stage.id);
     console.log(`${phaseName(stage.id)} (stage "${stage.id}") is in progress, round ${st.round}. Maker${makersOf(stage).length > 1 ? 's' : ''}: ${whoAll(makersOf(stage))}.${stage.id === 'build' ? '' : ` When the work is done: submit ${ctx.slug} ${stage.id}`}`);
     if (stage.id === 'build') {
       const board = sprintBoard(ctx);
@@ -2408,7 +2408,7 @@ const commands = {
     const notes = [];
     const misquoted = notesProblems(ctx);
     if (misquoted.length) refuse(`The notes of ${ctx.slug} give words as the user's that the user did not write, so nothing can be built on them:\n- ${misquoted.slice(0, 20).join('\n- ')}${misquoted.length > 20 ? `\n- and ${misquoted.length - 20} more` : ''}\n${NOTES_HELP}`);
-    if (adopting(ctx.state)) adoptionGates(ctx, stage, notes);
+    if (importing(ctx.state)) importGates(ctx, stage, notes);
     if (stage.id === 'spec' || stage.id === 'process-found') {
       const result = checkSpec(loadSpec(ctx.solutionDir));
       if (!result.ok) refuse(`The spec has gaps, so it cannot go to audit. Close model gaps from the user's notes, and put every ASK USER point to the user.\n${formatCheck(result)}`);
@@ -2418,9 +2418,9 @@ const commands = {
       const recorded = (where, words) => { if (String(words || '').trim() && !wordsAreTheirs(ctx, words)) notTheirs.push(`ASK USER ${where}: the words recorded as the user's confirmation ("${String(words).trim().slice(0, 120)}") are not in anything they wrote. Record their reply word for word, or ask them.`); };
       recorded('goal', (spec.goal || {}).confirmed_words);
       for (const a of Array.isArray(spec.assumptions) ? spec.assumptions : []) if (a && a.confirmed) recorded(a.id, a.confirmed_words);
-      // What was read from the code of an adopted product stands as found
+      // What was read from the code of an imported product stands as found
       // until a change touches it. Then it is the user's to confirm.
-      if (ctx.state.adopted && st.previous) {
+      if (ctx.state.imported && st.previous) {
         const diff = stageChange(ctx, 'spec');
         const items = new Map();
         const walk = (node) => { if (Array.isArray(node)) node.forEach(walk); else if (node && typeof node === 'object') { if (typeof node.id === 'string') items.set(node.id, node); Object.values(node).forEach(walk); } };
@@ -2556,7 +2556,7 @@ const commands = {
     if (said.length) refuse(`The command does not match report ${opt.report}: ${said.join(', ')}. The report decides. Record the audit with --agent and --report only.`);
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after it was submitted. Run begin, then submit again, and every auditor audits again.`);
-    if (adopting(ctx.state)) requireUntouched(ctx, stage.id);
+    if (importing(ctx.state)) requireUntouched(ctx, stage.id);
     requireSystemBase(ctx, stage.id);
     let target = null;
     let effective = verdict;
@@ -2661,10 +2661,10 @@ const commands = {
       const off = editionProblems(ctx);
       if (off.length) refuse(`The editions no longer fit the spec:\n- ${off.join('\n- ')}\nCorrect each edition with the user (which extensions it includes, which settings differ), then confirm.`);
     }
-    if (adopting(ctx.state)) {
+    if (importing(ctx.state)) {
       requireUntouched(ctx, stage.id);
       const survey = readSurvey(ctx.solutionDir) || {};
-      if (stage.id === 'survey' && survey.verdict !== 'adopt') refuse(`The survey says this product cannot be adopted as it is: ${(survey.blockers || []).join('; ') || 'see the survey'}. The user reads the survey; nothing goes on from here. When what blocks it is settled, run begin and have the survey made again. To take the adoption away: adopt ${ctx.slug} undo --by <name> --words "<their reply>"`);
+      if (stage.id === 'survey' && survey.verdict !== 'import') refuse(`The survey says this product cannot be imported as it is: ${(survey.blockers || []).join('; ') || 'see the survey'}. The user reads the survey; nothing goes on from here. When what blocks it is settled, run begin and have the survey made again. To take the import away: import ${ctx.slug} undo --by <name> --words "<their reply>"`);
     }
     const turn = requireHooks(ctx);
     const waiting = openQuestions(ctx.state);
@@ -2696,8 +2696,8 @@ const commands = {
     log(ctx.state, 'confirmed', stage.id, `${opt.by}: "${opt.words.trim()}"`);
     if (published) log(ctx.state, 'published', stage.id, `design system version ${published.version} (${published.kind})`);
     const settled = settleChange(ctx, stage.id, diff);
-    const lastStep = adopting(ctx.state) && stageIndex(stage.id) === ADOPT_STEPS.length - 1;
-    if (lastStep) completeAdoption(ctx, opt.by, opt.words.trim());
+    const lastStep = importing(ctx.state) && stageIndex(stage.id) === IMPORT_STEPS.length - 1;
+    if (lastStep) completeImport(ctx, opt.by, opt.words.trim());
     saveState(ctx.solutionDir, ctx.state);
     if (published) {
       console.log(`Design system version ${published.version} is published (${published.kind === 'first' ? 'the first version' : published.kind === 'additive' ? 'it only adds to the version before, so no other solution is interrupted' : 'it changes or removes things of the version before'}).`);
@@ -2709,13 +2709,13 @@ const commands = {
     }
     const page = writeReview(ctx, stage.id);
     if (page.error) console.log(page.error);
-    const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by Atelier when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: !adopting(ctx.state) && ctx.state.stages.build.status !== 'pending' });
+    const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by Atelier when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: !importing(ctx.state) && ctx.state.stages.build.status !== 'pending' });
     console.log(`Stage "${stage.id}" is confirmed and locked.${turn === null ? ' NOT CHECKED: no hook runs here and the user switched the check off for this project, so these words were recorded as given. Say so to the user.' : ''}`);
     if (committed) console.log(committed);
     if (stage.id === 'build') { const synced = syncRunFolder(ctx); if (synced) console.log(synced); }
     if (settled.length) console.log(`${settled.join('\n')}\nTell the user which phases did not run again and why, in plain words. They can ask for any of them to run all the same: reopen ${ctx.slug} <stage> --reason "..." --full`);
     if (lastStep) {
-      console.log(`${ctx.state.name || ctx.slug} is adopted. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the factory built: a change is asked for like any other (/atelier:build), reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the factory's standards (architecture/standards.md).`);
+      console.log(`${ctx.state.name || ctx.slug} is imported. Its nine phases stand confirmed as found, exactly as recorded, and no file of the product was changed. From here it goes on like a product the factory built: a change is asked for like any other (/atelier:build), reruns only what it touches, and the safety-net tests must pass after it. Tell the user, with what was listed as "intended or bug?" and what the product lacks against the factory's standards (architecture/standards.md).`);
       return;
     }
     const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
@@ -2813,7 +2813,7 @@ const commands = {
     const all = slugs.map((slug) => {
       try {
         const c = context(opt, slug);
-        return { slug, name: c.state.name, adopting: adopting(c.state), adopted: Boolean(c.state.adopted), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [], agreed: true, standing: null, tested: null }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
+        return { slug, name: c.state.name, importing: importing(c.state), imported: Boolean(c.state.imported), stages: stageRows(c), next: nextAction(c), recent: c.state.history.slice(-6), questions: openQuestions(c.state), change: c.state.change || null, release: c.state.releases || 0, editions: [{ id: BASE, name: BASE_NAME, for: [], extensions: [], settings: 0, problems: [], agreed: true, standing: null, tested: null }, ...editionRows(c)].map((e) => { const last = lastExports(c).get(e.id); return { ...e, exported_release: last ? last.release : null, exported_at: last ? last.at : null, behind: Boolean(last) && last.release < (c.state.releases || 0) }; }) };
       } catch (e) {
         if (!(e instanceof Damaged)) throw e;
         return { slug, damaged: damagedMessage(ctx.rootDir, slug, e) };
@@ -2822,7 +2822,7 @@ const commands = {
     if (opt.json) { console.log(JSON.stringify(all, null, 2)); return; }
     for (const s of all) {
       if (s.damaged) { console.log(`\n${s.slug}\n  ! ${s.damaged}`); continue; }
-      console.log(`\n${s.name} (${s.slug})${s.adopting ? ', being adopted' : s.adopted ? ', adopted' : ''}`);
+      console.log(`\n${s.name} (${s.slug})${s.importing ? ', being imported' : s.imported ? ', imported' : ''}`);
       for (const r of s.stages) console.log(`  ${r.mark} ${r.phase}. ${`${r.title} (${r.id})`.padEnd(62)} ${r.label}`);
       console.log(`  Next: ${s.next.instruction.split('\n')[0]}`);
       if (s.change) console.log(`  Change ${s.change.n} is running${s.change.ids.length ? `: ${short(s.change.ids, 12)}` : ''} (see: changes ${s.slug})`);
@@ -2859,7 +2859,7 @@ const commands = {
 
   'take-version'({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    if (adopting(ctx.state)) refuse(`${ctx.slug} is being adopted: it has no design system of its own yet.`);
+    if (importing(ctx.state)) refuse(`${ctx.slug} is being imported: it has no design system of its own yet.`);
     if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking a design system version is the user\'s decision: --by <name> --words "<their reply>".');
     const { rootDir, solutionDir, state } = ctx;
     const latest = latestVersion(rootDir);
@@ -2930,16 +2930,16 @@ const commands = {
   },
 
   // An existing product, built without the factory, is recorded as found.
-  adopt({ pos, opt }) {
+  import({ pos, opt }) {
     const slug = pos[0];
     if (pos[1] === 'undo') {
       const ctx = context(opt, slug);
       const { state, solutionDir, rootDir } = ctx;
-      if (!adopting(state) && !state.adopted) refuse(`${slug} was built by the factory, not adopted. There is no adoption to take away.`);
-      if (state.adopted && (state.change || (state.changes || []).length || STAGE_IDS.some((id) => !state.stages[id].confirmed || !state.stages[id].confirmed.as_found))) refuse(`${slug} has been changed since it was adopted, so its adoption can no longer be taken away as a whole: the changes build on it.`);
-      if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking an adoption away is the user\'s decision: --by <name> --words "<their reply>".');
+      if (!importing(state) && !state.imported) refuse(`${slug} was built by the factory, not imported. There is no import to take away.`);
+      if (state.imported && (state.change || (state.changes || []).length || STAGE_IDS.some((id) => !state.stages[id].confirmed || !state.stages[id].confirmed.as_found))) refuse(`${slug} has been changed since it was imported, so its import can no longer be taken away as a whole: the changes build on it.`);
+      if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('Taking an import away is the user\'s decision: --by <name> --words "<their reply>".');
       requireHooks(ctx);
-      requireUserWords(ctx, opt.words, null, 'take the adoption away');
+      requireUserWords(ctx, opt.words, null, 'take the import away');
       const projectDir = path.dirname(rootDir);
       let baseline = { files: {} };
       try { baseline = readJson(baselineFile(solutionDir)); } catch { /* nothing recorded: only the solution's folder goes */ }
@@ -2948,46 +2948,46 @@ const commands = {
       for (const f of added) fs.rmSync(f, { force: true });
       if (net) { try { fs.rmdirSync(path.resolve(projectDir, net)); } catch { /* not empty or not there */ } }
       fs.rmSync(solutionDir, { recursive: true, force: true });
-      console.log(`The adoption of ${slug} is taken away: its folder ${ROOT_DIRNAME}/${slug}/ and the ${added.length} safety-net file(s) it added${net ? ` in ${net}/` : ''} are removed. Every other file of the product is as it was${baseline.commit ? ` at commit ${String(baseline.commit).slice(0, 12)}, where the adoption started` : ''}.`);
+      console.log(`The import of ${slug} is taken away: its folder ${ROOT_DIRNAME}/${slug}/ and the ${added.length} safety-net file(s) it added${net ? ` in ${net}/` : ''} are removed. Every other file of the product is as it was${baseline.commit ? ` at commit ${String(baseline.commit).slice(0, 12)}, where the import started` : ''}.`);
       const repo = openRepo(rootDir);
       if (repo && !switchedOff('ATELIER_COMMIT')) {
         const paths = [repo.rel(solutionDir), ...(net ? [net] : [])];
         const known = paths.filter((x) => String(repo.git(['ls-files', '--', x]).stdout || '').trim());
         if (known.length) {
           repo.git(['add', '-A', '--', ...known]);
-          const saved = commitAndPush(rootDir, repo, known, `${state.name || slug}: adoption taken away by ${opt.by}`, `Removed by Atelier at the ${USER_ROLE}'s word: "${opt.words.trim()}".`);
+          const saved = commitAndPush(rootDir, repo, known, `${state.name || slug}: import taken away by ${opt.by}`, `Removed by Atelier at the ${USER_ROLE}'s word: "${opt.words.trim()}".`);
           if (saved.line) console.log(saved.line);
         }
       }
       return;
     }
-    if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || pos.length > 1) refuse('Usage: adopt <slug> --name "Product name"   (or: adopt <slug> undo --by <name> --words "<their reply>"). The slug uses lowercase letters, digits and hyphens.');
+    if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || pos.length > 1) refuse('Usage: import <slug> --name "Product name"   (or: import <slug> undo --by <name> --words "<their reply>"). The slug uses lowercase letters, digits and hyphens.');
     const projectDir = projectFolder(process.cwd());
     const rootDir = workspaceRoot(opt) || path.join(projectDir, ROOT_DIRNAME);
     const files = fingerprints(path.dirname(rootDir), rootDir);
-    if (!Object.keys(files).length) refuse('This project holds no product to adopt. A new product starts with: init <slug> --name "Name"');
-    // One product per adoption, and one adoption at a time in a project.
+    if (!Object.keys(files).length) refuse('This project holds no product to import. A new product starts with: init <slug> --name "Name"');
+    // One product per import, and one import at a time in a project.
     if (exists(path.join(rootDir, ROOT_MARKER))) for (const other of solutions(rootDir)) {
       const st = tryState(path.join(rootDir, other));
-      if (st && adopting(st)) refuse(`"${other}" is being adopted in this project already. One product is adopted at a time: finish it, or take it away with: adopt ${other} undo --by <name> --words "<their reply>"`);
+      if (st && importing(st)) refuse(`"${other}" is being imported in this project already. One product is imported at a time: finish it, or take it away with: import ${other} undo --by <name> --words "<their reply>"`);
     }
-    // The product as it is now must be on record, so that the adoption can be shown to change nothing.
+    // The product as it is now must be on record, so that the import can be shown to change nothing.
     let commit = null;
     const inGit = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: path.dirname(rootDir), encoding: 'utf8' }).status === 0;
     if (inGit) {
       const git = (args) => spawnSync('git', args, { cwd: path.dirname(rootDir), encoding: 'utf8' });
       const dirty = String(git(['status', '--porcelain', '--', '.', `:(exclude)${ROOT_DIRNAME}`]).stdout || '').trim();
-      if (dirty) refuse(`The product has work that is not committed (${dirty.split('\n').slice(0, 5).map((l) => l.trim()).join('; ')}${dirty.split('\n').length > 5 ? '; …' : ''}). Commit it first: the adoption records the commit it starts from, so that everything it adds can be taken away again.`);
+      if (dirty) refuse(`The product has work that is not committed (${dirty.split('\n').slice(0, 5).map((l) => l.trim()).join('; ')}${dirty.split('\n').length > 5 ? '; …' : ''}). Commit it first: the import records the commit it starts from, so that everything it adds can be taken away again.`);
       commit = String(git(['rev-parse', '--verify', '-q', 'HEAD']).stdout || '').trim() || null;
     }
-    const made = createSolution(opt, slug, 'adopt');
-    fs.mkdirSync(path.join(made.ctx.solutionDir, ADOPTION_DIRNAME), { recursive: true });
+    const made = createSolution(opt, slug, 'import');
+    fs.mkdirSync(path.join(made.ctx.solutionDir, IMPORT_DIRNAME), { recursive: true });
     writeJson(baselineFile(made.ctx.solutionDir), { commit, at: now(), files });
-    checkpoint(made.ctx, 'adoption started');
-    console.log(`Adoption of "${made.ctx.state.name}" started in ${path.relative(process.cwd(), made.ctx.solutionDir) || made.ctx.solutionDir}.`);
+    checkpoint(made.ctx, 'import started');
+    console.log(`Import of "${made.ctx.state.name}" started in ${path.relative(process.cwd(), made.ctx.solutionDir) || made.ctx.solutionDir}.`);
     console.log(`${Object.keys(files).length} file(s) of the product are on record with their fingerprints${commit ? `, at commit ${commit.slice(0, 12)}` : ' (this project is not a git repository: the record is the only proof)'}. From now on no file of the product may change: every step is compared against this record, and the edit guard refuses edits to the product.`);
     made.lines.forEach((l) => console.log(l));
-    console.log(`Five steps: ${ADOPT_STEPS.map((x) => x.id).join(' > ')}. To take the adoption away at any point before the first change: adopt ${slug} undo --by <name> --words "<their reply>"`);
+    console.log(`Five steps: ${IMPORT_STEPS.map((x) => x.id).join(' > ')}. To take the import away at any point before the first change: import ${slug} undo --by <name> --words "<their reply>"`);
     console.log(`Next: begin ${slug} survey`);
   },
 
@@ -2995,7 +2995,7 @@ const commands = {
   // extensions also the core alone and the core with each extension alone.
   prove({ pos, opt }) {
     const ctx = context(opt, pos[0]);
-    if (!ctx.state || adopting(ctx.state)) refuse('Usage: prove <slug>, while its build is being worked on or audited, or at any time after the user confirmed it.');
+    if (!ctx.state || importing(ctx.state)) refuse('Usage: prove <slug>, while its build is being worked on or audited, or at any time after the user confirmed it.');
     prove(ctx);
   },
 
@@ -3404,8 +3404,8 @@ const commands = {
   stages() {
     const show = (list) => list.forEach((x, i) => console.log(`${i + 1}. ${x.title} (stage "${x.id}"; model steps: ${x.steps}).\n   Maker${makersOf(x).length > 1 ? 's' : ''}: ${whoAll(makersOf(x))}.\n   ${x.auditors.length ? `Auditors: ${whoAll(x.auditors)}.` : 'Checked by the orchestrator itself, which runs the product\'s own commands.'}${x.id === 'build' ? `\n   In sprints, one per slice: each is checked by ${whoAll(SPRINT_CHECKERS)}; all auditors check the whole product after the last sprint.` : ''}`));
     show(STAGES);
-    console.log(`\nAn existing product is adopted in five steps (adopt <slug> --name "Name"), which change no file of it:`);
-    show(ADOPT_STEPS);
+    console.log(`\nAn existing product is imported in five steps (import <slug> --name "Name"), which change no file of it:`);
+    show(IMPORT_STEPS);
     console.log(`The user is the ${USER_ROLE}: they confirm every phase and every step, last.`);
   },
 };
@@ -3432,8 +3432,8 @@ function stageRows(ctx) {
 
 function nextAction(ctx) {
   const open = firstOpenStage(ctx.rootDir, ctx.solutionDir, ctx.state);
-  if (!open) return { stage: null, action: 'done', instruction: ctx.state.adopted && ctx.state.releases === 1
-    ? 'The product is adopted: its nine phases stand confirmed as found, and no file of it was changed. A change starts with reopen on the earliest phase it touches; only what the change touches runs again, and the safety-net tests must pass after it.'
+  if (!open) return { stage: null, action: 'done', instruction: ctx.state.imported && ctx.state.releases === 1
+    ? 'The product is imported: its nine phases stand confirmed as found, and no file of it was changed. A change starts with reopen on the earliest phase it touches; only what the change touches runs again, and the safety-net tests must pass after it.'
     : 'Every stage is confirmed and unchanged, and the product is ready to deploy. Tell the user where the deployment guide and the go-live checklist are, and which steps are theirs. Changes start with reopen on the earliest stage they touch; only what a change touches runs again.' };
   const stage = pipelineOf(ctx.state)[open.index];
   const st = ctx.state.stages[stage.id];
@@ -3456,7 +3456,7 @@ function nextStep(ctx, open, stage, st, base) {
   if (open.reason === 'upstream-changed' || st.status === 'pending' || st.status === 'stale' || st.status === 'confirmed') {
     const rerun = st.status !== 'pending';
     const because = rerun ? runsBecause(ctx, stage.id) : '';
-    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\n${build ? 'Then run next again: the build runs in sprints, one slice at a time.' : `Then dispatch ${makerLine(stage)}.`}${rerun ? (because || ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.') : ''}${adoptNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}` };
+    return { ...base, action: 'begin', rerun, instruction: `Run: begin ${ctx.slug} ${stage.id}\n${build ? 'Then run next again: the build runs in sprints, one slice at a time.' : `Then dispatch ${makerLine(stage)}.`}${rerun ? (because || ' This is a rerun after an upstream change: the maker rechecks its earlier work against what changed upstream and updates it.') : ''}${importNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}` };
   }
   if (st.status === 'in_progress') {
     const board = build ? sprintBoard(ctx) : null;
@@ -3464,7 +3464,7 @@ function nextStep(ctx, open, stage, st, base) {
     const failure = st.last_failure && st.last_failure.round === st.round - 1 ? ` Give it the audit reports of the failed round and have it answer every finding: ${(st.last_failure.reports || [st.last_failure.report]).join(', ')}.` : '';
     const reopened = st.reopened && !st.audits.length && st.round > 1 ? ` Reason it was reopened: ${st.reopened.reason}` : '';
     if (build && !failure && !reopened) return { ...base, action: 'work', instruction: `Every sprint has passed (${board.passed} of ${board.total}). Run: submit ${ctx.slug} build\nEvery auditor of the phase then checks the whole product once. After submit, run: prove ${ctx.slug} (the orchestrator runs the tests itself in a clean copy; the QA Engineer's pass is recorded only with that run). If submit refuses (the deployment guide, a generated file), dispatch the ${who('builder')} for exactly that, then submit again.${release}` };
-    return { ...base, action: 'work', instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${failure}${reopened}${runsBecause(ctx, stage.id)}${adoptNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
+    return { ...base, action: 'work', instruction: `Dispatch ${makerLine(stage)} for stage "${stage.id}".${failure}${reopened}${runsBecause(ctx, stage.id)}${importNote(ctx, stage)}${earlierScreensNote(ctx, stage.id)}${release}\nWhen ${makersOf(stage).length > 1 ? 'they report' : 'it reports'} done, run: submit ${ctx.slug} ${stage.id}${stage.auditors.length ? '' : ' (the orchestrator then checks the survey itself, by running the product\'s own commands)'}` };
   }
   if (st.status === 'submitted') {
     const waiting = stage.auditors.filter((name) => !st.audits.some((a) => a.agent === name && a.digest === st.digest));
@@ -3486,10 +3486,10 @@ function nextStep(ctx, open, stage, st, base) {
 // Who makes a stage, as one phrase for the dispatch line.
 const makerLine = (stage) => (makersOf(stage).length > 1 ? `the makers, one after the other: ${whoAll(makersOf(stage))}` : `the maker, ${who(stage.maker)}`);
 
-// What every agent of an adoption step is told.
-function adoptNote(ctx, stage) {
-  if (!adopting(ctx.state)) return '';
-  return ` This is an adoption: tell every agent that it records the product as it is today and changes no file of it${stage.id === NET_STEP ? ` (the QA Engineer adds tests in ${netPath(ctx.solutionDir) || 'the folder the survey names'}/ and nowhere else)` : ''}. Every fact read from the code names its file and line; odd behaviour is listed as "intended or bug?" and never fixed here.`;
+// What every agent of an import step is told.
+function importNote(ctx, stage) {
+  if (!importing(ctx.state)) return '';
+  return ` This is an import: tell every agent that it records the product as it is today and changes no file of it${stage.id === NET_STEP ? ` (the QA Engineer adds tests in ${netPath(ctx.solutionDir) || 'the folder the survey names'}/ and nowhere else)` : ''}. Every fact read from the code names its file and line; odd behaviour is listed as "intended or bug?" and never fixed here.`;
 }
 
 // The one step of the sprint that is due: build the slice, or check it.
@@ -3529,7 +3529,7 @@ function damagedMessage(rootDir, slug, e) {
 }
 
 function printNext(r) {
-  if (r.stage) console.log(`${r.word === 'step' ? 'Adoption step' : 'Phase'} ${r.phase} of ${r.of}: ${r.title} (stage "${r.stage}"; model steps ${r.framework_steps})`);
+  if (r.stage) console.log(`${r.word === 'step' ? 'Import step' : 'Phase'} ${r.phase} of ${r.of}: ${r.title} (stage "${r.stage}"; model steps ${r.framework_steps})`);
   if (r.sprint) console.log(`Sprint: ${r.sprint.n} of ${r.sprint.total}, slice ${r.sprint.id}${r.sprint.name ? ` "${r.sprint.name}"` : ''}, round ${r.sprint.round}`);
   console.log(`Action: ${r.action}`);
   console.log(r.instruction);
@@ -3630,9 +3630,9 @@ const HELP = `atelier orchestrator
   prove <slug>                       the orchestrator runs the tests itself, in a clean copy that holds only what an export would hold:
                                      the whole product, the core alone, each extension with what it needs, every edition. At any time
                                      once the build is handed in; after "MORE TO RUN" it is run again and goes on where it stopped
-  adopt <slug> --name "Name"         record an existing product as found, in five steps that change no file of it
-  adopt <slug> undo --by NAME --words "their reply"
-                                     take an adoption away again, with everything it added
+  import <slug> --name "Name"         record an existing product as found, in five steps that change no file of it
+  import <slug> undo --by NAME --words "their reply"
+                                     take an import away again, with everything it added
   verify <slug> [--stage S]          are the stages before S confirmed and unchanged?
   check <slug> [--json]              spec gap checker
   render <slug>                      write spec.md from spec.json
@@ -3651,10 +3651,10 @@ const HELP = `atelier orchestrator
   save <slug> [--note "what"]        commit and push the solution now
   sync                               bring this copy up to the product's branch (first thing in a new session)
   branch [name]                      the branch every session saves to; with a name, set it
-  stages                             the nine phases and the five adoption steps, who makes and who audits each
+  stages                             the nine phases and the five import steps, who makes and who audits each
 
 Stages in order: ${STAGE_IDS.join(' > ')}
-Adoption steps in order: ${ADOPT_STEPS.map((x) => x.id).join(' > ')}
+Import steps in order: ${IMPORT_STEPS.map((x) => x.id).join(' > ')}
 `;
 
 const [cmd, ...rest] = process.argv.slice(2);

@@ -69,7 +69,7 @@ An extension that keeps data gets one test in its tests folder with exactly this
 ## When the build runs again in a change
 
 The task message says why your stage runs again and which ids changed. Rework what that touches and leave everything else exactly as the user confirmed it: the orchestrator compares your files with the confirmed copy, and every id you touch is carried to the stages after yours. Say in your report what you changed and why.
- Sprints whose slices cover nothing that changed stand; you build the slices `next` names. In a product that was adopted, code outside the slices you build stays exactly as it is, however much you would like to tidy it: old code is brought to the factory's standards only where the change touches it, and the safety-net tests must still pass.
+ Sprints whose slices cover nothing that changed stand; you build the slices `next` names. In a product that was imported, code outside the slices you build stays exactly as it is, however much you would like to tidy it: old code is brought to the factory's standards only where the change touches it, and the safety-net tests must still pass.
 
 ## Limits
 

@@ -55,9 +55,9 @@ Under "Domain questions", write every question for the user in plain words they 
 
 An extension is named after what it does. Check that nothing was made an extension, or core, or a setting, on a guess: the notes must show which clients need it, or the user was asked. Check each edition's record in `editions/` against what the user said about that edition and the clients it is for.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `process-found`, `design-found` or `architecture-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You guard the same thing as always: no business fact is guessed. Here that means every item says where it comes from, nothing read from the code is presented as the user's word, and what only the user can know (the goal, why a rule exists, who does what outside the software) was asked and not inferred.
+Your task message then names the stage `process-found`, `design-found` or `architecture-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You guard the same thing as always: no business fact is guessed. Here that means every item says where it comes from, nothing read from the code is presented as the user's word, and what only the user can know (the goal, why a rule exists, who does what outside the software) was asked and not inferred.
 
 ## Limits
 

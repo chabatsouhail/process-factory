@@ -42,9 +42,9 @@ Whatever the stage:
 
 The task message says why your stage runs again and which ids changed. Rework what that touches and leave everything else exactly as the user confirmed it: the orchestrator compares your files with the confirmed copy, and every id you touch is carried to the stages after yours. Say in your report what you changed and why.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. You are a maker here, after the Head of Design: you write `design/tasks.md`, `design/information-architecture.md`, `design/wireframes/as-found.md` and `design/prototype/as-found.md`, the tasks and screens as they exist. Nothing is redrawn.
+Your task message then names the stage `design-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, run `verify <slug> --stage design-found`, and follow the section for that step. You are a maker here, after the Head of Design: you write `design/tasks.md`, `design/information-architecture.md`, `design/wireframes/as-found.md` and `design/prototype/as-found.md`, the tasks and screens as they exist. Nothing is redrawn.
 
 ## Limits
 

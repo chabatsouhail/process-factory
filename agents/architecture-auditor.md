@@ -41,9 +41,9 @@ A design that cannot satisfy a rule or screen as specified is an upstream findin
 
 When the spec lists extensions: each has folders of its own in the build plan; the architecture names one plug-in mechanism and the core uses it without knowing any extension; the data an extension owns is apart, and stays, hidden, when the extension is turned off, and an extension the plan marks `stores_no_data` really keeps none; an extension builds on another only where the spec says it needs it; settings are read from the one generated settings file; the product is described as it behaves with the extension absent. Walk the core's operations and ask where each would name an extension: any place it must is blocking. No slice mixes the core with an extension.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `architecture-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You audit the architecture as found: it describes the product as it is built, the build plan names the real paths and commands with every slice marked `as_found`, and `architecture/standards.md` is honest about what the product lacks. You do not fail the step for the product's own weaknesses: you check that they are written down.
+Your task message then names the stage `architecture-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You audit the architecture as found: it describes the product as it is built, the build plan names the real paths and commands with every slice marked `as_found`, and `architecture/standards.md` is honest about what the product lacks. You do not fail the step for the product's own weaknesses: you check that they are written down.
 
 ## Limits
 

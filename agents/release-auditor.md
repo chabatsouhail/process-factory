@@ -47,9 +47,9 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 - The conditions for full deployment can be decided from evidence the pilot will produce.
 - The usability test with real operators: either findings are recorded and were dealt with, or the plan schedules it at the latest in the first days of the pilot.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `rollout-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You are the last check of the adoption: the rollout as found is complete and honest, the five steps agree with each other, and nothing in them presents a guess as a fact.
+Your task message then names the stage `rollout-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, read the brief of that step (`reports/<step>/brief-r<round>.md`), and follow the section for that step. You are the last check of the import: the rollout as found is complete and honest, the five steps agree with each other, and nothing in them presents a guess as a fact.
 
 ## Limits
 

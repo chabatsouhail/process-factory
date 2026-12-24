@@ -1,4 +1,4 @@
-// A change reruns only what it touches, and an existing product is adopted
+// A change reruns only what it touches, and an existing product is imported
 // without changing a file of it.
 // Run from the plugin root: node --test tests/*.test.mjs
 import test from 'node:test';
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { workspace, record, nextOf, passAndConfirm, denied, PLUGIN } from './helpers.mjs';
 import { product, settle, git, TEST_FILE } from './product.mjs';
-import { SURVEY, existingProduct, specAsFound, adoptAll } from './adopted.mjs';
+import { SURVEY, existingProduct, specAsFound, importAll } from './imported.mjs';
 import { REPORT } from './helpers.mjs';
 
 const confirmNow = (ws, slug, stage) => {
@@ -87,30 +87,30 @@ test('something added to the spec makes every phase that lacks it run again', ()
   assert.doesNotMatch(out, /design-direction"\) does not run again/);
 });
 
-test('adopt: five steps record a product as found, no file of it changes, and it can be taken away again', () => {
+test('import: five steps record a product as found, no file of it changes, and it can be taken away again', () => {
   const ws = workspace();
   existingProduct(ws);
   const before = git(ws.dir, 'ls-files').stdout;
   // Work that is not committed would be lost in the comparison: refused.
   ws.project('src/draft.js', '// not committed\n');
-  assert.match(ws.run('adopt', 'leave', '--name', 'Leave desk').out, /REFUSED/);
+  assert.match(ws.run('import', 'leave', '--name', 'Leave desk').out, /REFUSED/);
   fs.rmSync(path.join(ws.dir, 'src/draft.js'));
-  assert.match(ws.must('adopt', 'leave', '--name', 'Leave desk'), /3 file\(s\) of the product are on record with their fingerprints, at commit [0-9a-f]{12}[^]*Five steps: survey > process-found > design-found > architecture-found > rollout-found/);
-  assert.match(ws.run('adopt', 'second', '--name', 'Second').out, /REFUSED/, 'one product per adoption');
+  assert.match(ws.must('import', 'leave', '--name', 'Leave desk'), /3 file\(s\) of the product are on record with their fingerprints, at commit [0-9a-f]{12}[^]*Five steps: survey > process-found > design-found > architecture-found > rollout-found/);
+  assert.match(ws.run('import', 'second', '--name', 'Second').out, /REFUSED/, 'one product per import');
 
   // The edit guard locks the product from the first minute.
   const edit = (file) => ws.guard('edit', { tool_input: { file_path: path.join(ws.dir, file) } });
   assert.ok(denied(edit('src/leave.js')), 'the product is locked');
-  assert.ok(denied(edit('factory/leave/adoption/baseline.json')), 'and so is the record of it');
+  assert.ok(denied(edit('factory/leave/import/baseline.json')), 'and so is the record of it');
 
   // Step 1: the survey says what is true, and the orchestrator runs the product to check.
   ws.must('begin', 'leave', 'survey');
-  ws.write('leave/adoption/survey.md', '# Survey\n');
-  ws.write('leave/adoption/survey.json', { ...SURVEY, test_command: 'node -e "process.exit(1)"' });
+  ws.write('leave/import/survey.md', '# Survey\n');
+  ws.write('leave/import/survey.json', { ...SURVEY, test_command: 'node -e "process.exit(1)"' });
   assert.match(ws.run('submit', 'leave', 'survey').out, /REFUSED/, 'a survey that says the tests pass when they do not is refused');
-  ws.write('leave/adoption/survey.json', { ...SURVEY, secrets: [{ name: 'API_KEY', where: '.env', used_for: 'sk-live-4f9a8b7c6d5e4f3a2b1c' }] });
+  ws.write('leave/import/survey.json', { ...SURVEY, secrets: [{ name: 'API_KEY', where: '.env', used_for: 'sk-live-4f9a8b7c6d5e4f3a2b1c' }] });
   assert.match(ws.run('submit', 'leave', 'survey').out, /REFUSED[^]*secret/i, 'a secret is named, never copied');
-  ws.write('leave/adoption/survey.json', SURVEY);
+  ws.write('leave/import/survey.json', SURVEY);
   // A file of the product that changed stops the step.
   fs.appendFileSync(path.join(ws.dir, 'src/leave.js'), '// improved\n');
   assert.match(ws.run('submit', 'leave', 'survey').out, /REFUSED[^]*src\/leave\.js/);
@@ -168,28 +168,28 @@ test('adopt: five steps record a product as found, no file of it changes, and it
   ws.must('begin', 'leave', 'rollout-found');
   ws.write('leave/rollout/as-found.md', '# Rollout as found\n');
   ws.must('submit', 'leave', 'rollout-found');
-  assert.match(passAndConfirm(ws, 'leave', 'rollout-found'), /adopted/i);
+  assert.match(passAndConfirm(ws, 'leave', 'rollout-found'), /imported/i);
   const state = ws.read('leave/state.json');
-  assert.ok(state.adopted);
+  assert.ok(state.imported);
   assert.equal(state.releases, 1, 'the existing code counts as one finished release');
   for (const s of ['spec', 'design-direction', 'tasks', 'wireframes', 'visual-system', 'prototype', 'architecture', 'build', 'rollout']) { assert.equal(state.stages[s].status, 'confirmed'); assert.equal(state.stages[s].confirmed.as_found, true); }
   assert.equal(nextOf(ws, 'leave').action, 'done');
   assert.match(ws.must('status', 'leave'), /recorded as found, confirmed by Tester/);
   assert.equal(git(ws.dir, 'diff', '--stat', 'HEAD', '--', 'src', 'test/leave.test.js').stdout, '', 'no file of the product changed');
-  // Base exists from the start, and the adopted product can be tried.
+  // Base exists from the start, and the imported product can be tried.
   assert.match(ws.must('run', 'leave'), /so it is Base/);
 
-  // One command takes the adoption away again, on the user's word.
-  assert.match(ws.run('adopt', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
+  // One command takes the import away again, on the user's word.
+  assert.match(ws.run('import', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
   ws.say('Take it away.');
-  ws.must('adopt', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.');
+  ws.must('import', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.');
   assert.ok(!fs.existsSync(path.join(ws.root, 'leave')) && !fs.existsSync(path.join(ws.dir, 'test/spec-tests')));
   assert.equal(git(ws.dir, 'ls-files', 'src', 'test').stdout, before.split('\n').filter((f) => /^(src|test)\//.test(f)).join('\n') + '\n');
 });
 
-test('after an adoption a change goes through the build, and the safety net must still pass', () => {
+test('after an import a change goes through the build, and the safety net must still pass', () => {
   const ws = workspace();
-  adoptAll(ws);
+  importAll(ws);
   ws.say('The balance check lets one day too many through. Fix it.');
   ws.must('reopen', 'leave', 'build', '--kind', 'defect', '--reason', 'the balance check is off by one', '--by', 'Tester', '--words', 'The balance check lets one day too many through. Fix it.');
   assert.match(ws.must('begin', 'leave', 'build'), /No slice of the build plan needs building\. The Software Engineer makes the change/);
@@ -205,18 +205,18 @@ test('after an adoption a change goes through the build, and the safety net must
   assert.match(ws.run('audit', 'leave', 'build', '--agent', 'tester', '--report', 'reports/build/tester-r2.md').out, /REFUSED[^]*The orchestrator's own run failed for the whole product/);
   fs.writeFileSync(net, held);
   assert.match(ws.must('prove', 'leave'), /PASSED: the whole product/);
-  // An adoption that has been changed since can no longer be taken away.
+  // An import that has been changed since can no longer be taken away.
   ws.say('Take it away.');
-  assert.match(ws.run('adopt', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
+  assert.match(ws.run('import', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
 });
 
-test('the commands the user has are build, run, export, adopt and status, and nothing else', () => {
+test('the commands the user has are build, run, export, import and status, and nothing else', () => {
   const skills = fs.readdirSync(path.join(PLUGIN, 'skills')).sort();
-  assert.deepEqual(skills, ['adopt', 'build', 'design-system', 'export', 'factory-rules', 'process-spec', 'run', 'status']);
-  for (const s of ['adopt', 'build', 'export', 'run', 'status']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
+  assert.deepEqual(skills, ['build', 'design-system', 'export', 'factory-rules', 'import', 'process-spec', 'run', 'status']);
+  for (const s of ['import', 'build', 'export', 'run', 'status']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
   const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   for (const file of [...read('skills'), ...read('agents'), ...read('scripts'), 'README.md']) {
     const text = fs.readFileSync(path.join(PLUGIN, file), 'utf8');
-    assert.doesNotMatch(text, /(atelier|startup|process-factory):(start|learn|client)\b|process[- ]factory(?!` to)|start skill|clients\/|writeZip|\.zip\b(?!`\.| and select|\. It then)/, `${file} still speaks of a command or a file that is gone`);
+    assert.doesNotMatch(text, /(atelier|startup|process-factory):(start|learn|client|adopt)\b|process[- ]factory(?!` to)|start skill|clients\/|writeZip|\.zip\b(?!`\.| and select|\. It then)/, `${file} still speaks of a command or a file that is gone`);
   }
 });

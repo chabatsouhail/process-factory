@@ -47,9 +47,9 @@ The task message says what kind of change it is: core, setting, extension, usabi
 - **A removal for everyone** takes the items out. Never reuse their ids.
 - Change only what the change is about. Every item you touch is carried to every later stage, so an edit made in passing costs the user a rerun.
 
-## When the product is being adopted
+## When the product is being imported
 
-Your task message then names the stage `process-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/adoption.md` first, run `verify <slug> --stage process-found`, and follow the section for that step. You write `spec.json` as the product is today, every numbered item with its origin: read from the code with file and line, or stated by the user with the note that holds their words. The goal, the actors' work context and the outcomes come from the user only. Behaviour you cannot explain is recorded and asked as "intended or bug?".
+Your task message then names the stage `process-found` instead. An existing product is being recorded as found, and you change no file of it. Read `${CLAUDE_PLUGIN_ROOT}/skills/factory-rules/reference/import.md` first, run `verify <slug> --stage process-found`, and follow the section for that step. You write `spec.json` as the product is today, every numbered item with its origin: read from the code with file and line, or stated by the user with the note that holds their words. The goal, the actors' work context and the outcomes come from the user only. Behaviour you cannot explain is recorded and asked as "intended or bug?".
 
 ## Limits
 

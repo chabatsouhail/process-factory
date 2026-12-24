@@ -1,7 +1,7 @@
-// Adopting a product that was not built by the factory: what the orchestrator
+// Importing a product that was not built by the factory: what the orchestrator
 // itself checks. The product's files are listed with their fingerprints
 // before the first step, and compared before and after every step, so that
-// adoption changes nothing of the product. The survey's claims are checked by
+// import changes nothing of the product. The survey's claims are checked by
 // running the product's own commands. Every fact read from the code names
 // the file and the line it was read from. No dependencies beyond Node itself.
 import fs from 'node:fs';
@@ -78,7 +78,7 @@ export const runTimeout = () => {
 };
 
 // The values of the product's local settings files (.env and the like). A
-// secret is named in the survey, never copied: no file an adoption writes may
+// secret is named in the survey, never copied: no file an import writes may
 // hold one of these values.
 export function secretValues(projectDir, rootDir) {
   const values = new Set();
@@ -107,10 +107,10 @@ export function filesHolding(files, values) {
   return out;
 }
 
-// The survey, adoption/survey.json: what the product is and whether it can be adopted.
+// The survey, import/survey.json: what the product is and whether it can be imported.
 export function surveyProblems(survey, projectDir, rootDir, baseline) {
   const problems = [];
-  if (!survey) return ['adoption/survey.json is missing or is not a JSON object.'];
+  if (!survey) return ['import/survey.json is missing or is not a JSON object.'];
   const inProject = (p) => { const abs = path.resolve(projectDir, p); return abs !== projectDir && isInside(projectDir, abs) && !isInside(rootDir, abs); };
   for (const key of ['product', 'summary', 'stack', 'data']) if (!text(survey[key])) problems.push(`"${key}" is empty: ${{ product: 'the product\'s name', summary: 'what the product does, in two or three plain sentences', stack: 'the language, framework and database it is built with', data: 'where its data lives and whether people work with it today' }[key]}.`);
   const paths = (key, needed) => {
@@ -125,9 +125,9 @@ export function surveyProblems(survey, projectDir, rootDir, baseline) {
   paths('code_paths', true);
   paths('test_paths', false);
   const net = text(survey.net_path).replace(/\/+$/, '');
-  if (!net) problems.push(`"net_path" must name the one new folder the safety-net tests will go in, ending in "${AUDIT_TESTS_DIRNAME}", for example "tests/${AUDIT_TESTS_DIRNAME}". It is the only place of the product an adoption adds to.`);
+  if (!net) problems.push(`"net_path" must name the one new folder the safety-net tests will go in, ending in "${AUDIT_TESTS_DIRNAME}", for example "tests/${AUDIT_TESTS_DIRNAME}". It is the only place of the product an import adds to.`);
   else if (!inProject(net) || net.split('/').includes('..') || path.basename(net) !== AUDIT_TESTS_DIRNAME) problems.push(`"net_path" ("${net}") must be a folder inside the project whose name is "${AUDIT_TESTS_DIRNAME}".`);
-  else if (Object.keys((baseline && baseline.files) || {}).some((rel) => rel.startsWith(`${net}/`))) problems.push(`"net_path" ("${net}") already held files before the adoption started. The safety net goes in a folder of its own, so that it can be told apart and taken away.`);
+  else if (Object.keys((baseline && baseline.files) || {}).some((rel) => rel.startsWith(`${net}/`))) problems.push(`"net_path" ("${net}") already held files before the import started. The safety net goes in a folder of its own, so that it can be told apart and taken away.`);
   for (const key of ['can_start', 'can_run_tests']) if (typeof survey[key] !== 'boolean') problems.push(`"${key}" must be true or false: ${key === 'can_start' ? 'can the product be started here' : 'can tests be run here'}.`);
   if ((survey.can_start === false || survey.can_run_tests === false) && !text(survey.cannot_reason)) problems.push('"cannot_reason" must say plainly why the product cannot be started or its tests cannot be run here.');
   if (!text(survey.setup_command)) problems.push('"setup_command" must say how a clean copy of the code is made ready to run.');
@@ -139,7 +139,7 @@ export function surveyProblems(survey, projectDir, rootDir, baseline) {
     else for (const p of survey.ignore_paths) {
       const dir = p.replace(/\/+$/, '');
       if (!inProject(dir)) problems.push(`"ignore_paths" entry "${p}" must be inside the project.`);
-      else if (Object.keys((baseline && baseline.files) || {}).some((rel) => rel === dir || rel.startsWith(`${dir}/`))) problems.push(`"ignore_paths" entry "${p}" held files before the adoption started. Only what a run leaves behind may be listed: a file of the product is never ignored.`);
+      else if (Object.keys((baseline && baseline.files) || {}).some((rel) => rel === dir || rel.startsWith(`${dir}/`))) problems.push(`"ignore_paths" entry "${p}" held files before the import started. Only what a run leaves behind may be listed: a file of the product is never ignored.`);
     }
   }
   if (!Array.isArray(survey.processes) || !survey.processes.length) problems.push('"processes" must list the business processes the product carries out, each in a few plain words.');
@@ -149,11 +149,11 @@ export function surveyProblems(survey, projectDir, rootDir, baseline) {
     else if (Object.keys(s).some((k) => !['name', 'where', 'used_for'].includes(k))) problems.push(`Secret "${s.name}" carries more than its name and where it is kept. A secret is named, never copied.`);
   }
   if (!Array.isArray(survey.secrets)) problems.push('"secrets" must list the secrets the product needs by name (an empty list when it needs none). A secret is named, never copied.');
-  if (!['adopt', 'blocked'].includes(survey.verdict)) problems.push('"verdict" must be "adopt" or "blocked".');
-  if (survey.verdict === 'blocked' && !arr(survey.blockers).some((b) => text(b))) problems.push('A "blocked" verdict lists what blocks the adoption in "blockers", in plain words.');
-  if (survey.verdict === 'adopt' && survey.can_run_tests === false) problems.push('The verdict is "adopt" while tests cannot be run here. The safety net is made of tests that must run: without it a product can be read, not adopted. The verdict is "blocked", with the reason.');
+  if (!['import', 'blocked'].includes(survey.verdict)) problems.push('"verdict" must be "import" or "blocked".');
+  if (survey.verdict === 'blocked' && !arr(survey.blockers).some((b) => text(b))) problems.push('A "blocked" verdict lists what blocks the import in "blockers", in plain words.');
+  if (survey.verdict === 'import' && survey.can_run_tests === false) problems.push('The verdict is "import" while tests cannot be run here. The safety net is made of tests that must run: without it a product can be read, not imported. The verdict is "blocked", with the reason.');
   const est = survey.estimate;
-  if (!est || typeof est !== 'object' || !(Number(est.agent_runs) > 0) || !text(est.note)) problems.push('"estimate" must give the cost of the adoption: { "agent_runs": <number>, "note": "what makes it more or less" }.');
+  if (!est || typeof est !== 'object' || !(Number(est.agent_runs) > 0) || !text(est.note)) problems.push('"estimate" must give the cost of the import: { "agent_runs": <number>, "note": "what makes it more or less" }.');
   return problems;
 }
 
