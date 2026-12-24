@@ -31,7 +31,9 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 6. Ask the three questions beyond the steps, through their parts, as the method gives them: what could stop each step from going as described, and what happens then; what must stay true the whole time; what in the situation of the people who use it limits how they can use it. Ask each part of the named thing it is about (every step, every entity and record, every human actor), not of the product as a whole. The lists marked `[starting points]` under each question are places where answers have often been found; going through them is not asking the question. Work what the notes answer into the model as exceptions, rules and work context. What the notes do not answer becomes an assumption or a question. Then record in `wider` which items hold each answer, or `nothing` with what you asked and why nothing was found.
 7. Say of every rule the system enforces whether it can refuse an action (`"refuses": true` or `false`): is there anything a person or another system can try that this rule stops? Call each rule's kind by the product's own word.
 8. Never set `confirmed: true`, `confirmed_words` or `goal.confirmed_words` yourself. Only the Product Manager (the lead conversation) records the user's confirmations. You may fill an open question's `answer` only with the user's answer as it stands in the notes, and then work it into the model.
-9. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>` and close every `GAP` you can close from the notes. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" render <slug>`.
+9. Say of every numbered item where it comes from (`from`, in `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`): the user's own words, quoted exactly as a quotation in a note has them, or your proposal with its reason. Mark as theirs only what they said. What is likely, usual or implied is proposed. The user reads the two kinds apart, and that is how they see how much of this phase is theirs.
+10. Write `walks.json`, the start of the guidebook (same file, with the two worked examples beside the spec format): every workflow as concrete examples told with named people and the kind of values the notes speak of. One walk in which nothing goes wrong per workflow, one for every branch, one for every rule that can refuse, one for every exception. Write each `tells` so that the user can say "yes, that is how it goes" or "no": the user will check every later phase by following these walks, and the prototype and the product are tried with their values.
+11. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>` and close every `GAP` you can close from the notes. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" render <slug>`.
 
 ## Your report
 
@@ -39,7 +41,7 @@ Besides the standard maker report, give the Product Manager (the lead conversati
 
 - **Goal as understood**: the problem, the goal and the measures in two or three plain sentences, for the user to confirm or correct.
 - **Questions for the user**: every `ASK USER` point and every remaining gap you could not close, rewritten as plain questions in the user's words, most consequential first, each with the likely answer if you have one and a few words on what depends on it. No ids, no model jargon.
-- **What the model now says**: five to ten plain sentences telling the process back, so the user can hear whether it is what they mean.
+- **What the model now says**: five to ten plain sentences telling the process back, so the user can hear whether it is what they mean. Say how many items are their own words and how many you propose, and name the proposals that matter most.
 
 Your report ends, like every report, with the section **What else this product needs**: what the notes say or imply about this product that neither the eight parts nor the three questions gave a place to, each point with the sentence of the notes it comes from, and what you did with it. Or "Nothing", with what you held the notes against to find that out. The workshop rules give the three questions that section answers.
 
@@ -64,3 +66,7 @@ Your task message then names the stage `process-found` instead. An existing prod
 - You never decide a domain fact. Missing, vague or contradictory domain knowledge goes under "Domain questions", and you carry on with what does not depend on it.
 - You do not talk to the user. Your final message is your report, in the format the workshop rules give, also saved under `reports/<stage>/`.
 - On a rework round, read every audit report of the previous round first and answer each finding by its id.
+
+## Catching the guidebook up
+
+When your task message says the guidebook of a product is being caught up (`guidebook <slug> open spec`), the spec is confirmed and stays as it is. You write one file, `walks.json`, from the confirmed spec and the notes, as step 10 of your work says, and change nothing else. Where the spec gives no value for an example, take one of the kind the notes speak of. If a walk cannot be written because the spec contradicts itself or leaves a step open, do not bend the walk: report it under "Upstream problems".

@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKSHOP = path.join(PLUGIN, 'scripts', 'workshop.mjs');
 const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
-const EXAMPLE_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-spec.json');
+// A product begun before the guidebook existed: the example as it stood then.
+const EXAMPLE_SPEC = path.join(PLUGIN, 'tests', 'fixtures', 'spec-before-guidebook.json');
 const F = await import('./design-fixture.mjs');
 const { STAGES, stageDef, makersOf, hasList, phaseListFile, phaseQuestions, interfaceAnswers, WHAT_ELSE } = await import(path.join(PLUGIN, 'scripts', 'lib.mjs'));
 

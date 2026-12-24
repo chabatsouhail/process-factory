@@ -215,10 +215,10 @@ test('after an import a change goes through the build, and the safety net must s
   assert.match(ws.run('import', 'leave', 'undo', '--by', 'Tester', '--words', 'Take it away.').out, /REFUSED/);
 });
 
-test('the commands the user has are build, run, export, import, status and takeover, and nothing else', () => {
+test('the commands the user has are build, run, export, import, status, takeover and guidebook, and nothing else', () => {
   const skills = fs.readdirSync(path.join(PLUGIN, 'skills')).sort();
-  assert.deepEqual(skills, ['build', 'design-system', 'export', 'import', 'process-spec', 'run', 'status', 'takeover', 'workshop-rules']);
-  for (const s of ['import', 'build', 'export', 'run', 'status', 'takeover']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
+  assert.deepEqual(skills, ['build', 'design-system', 'export', 'guidebook', 'import', 'process-spec', 'run', 'status', 'takeover', 'workshop-rules']);
+  for (const s of ['import', 'build', 'export', 'run', 'status', 'takeover', 'guidebook']) assert.match(fs.readFileSync(path.join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${s}\\n`));
   const read = (dir) => fs.readdirSync(path.join(PLUGIN, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? read(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   for (const file of [...read('skills'), ...read('agents'), ...read('scripts'), 'README.md']) {
     const text = fs.readFileSync(path.join(PLUGIN, file), 'utf8');

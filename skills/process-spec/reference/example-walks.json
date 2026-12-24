@@ -1,0 +1,254 @@
+{
+  "cast": [
+    {
+      "id": "P-01",
+      "actor": "A-01",
+      "name": "Amina"
+    },
+    {
+      "id": "P-02",
+      "actor": "A-02",
+      "name": "Karim"
+    },
+    {
+      "id": "P-03",
+      "actor": "A-03",
+      "name": "Salma"
+    },
+    {
+      "id": "P-04",
+      "actor": "A-02",
+      "name": "Youssef"
+    }
+  ],
+  "walks": [
+    {
+      "id": "WK-01",
+      "workflow": "W-01",
+      "name": "Amina asks for three days and Karim approves",
+      "goal": "Get three days off next month and know that it is settled.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina has 12 days left. She asks for Monday 14 to Wednesday 16 of next month, which counts 3 working days, and sends the request."
+        },
+        {
+          "step": "S-02",
+          "tells": "The request appears in Karim's list, and he is notified that Amina asks for the 14th to the 16th."
+        },
+        {
+          "step": "S-03",
+          "who": "P-02",
+          "tells": "Karim sees that nobody else of the line is away on those dates and approves."
+        },
+        {
+          "step": "S-05",
+          "tells": "Amina's balance goes from 12 to 9 days, and she is told the leave is approved."
+        }
+      ]
+    },
+    {
+      "id": "WK-02",
+      "workflow": "W-01",
+      "name": "Karim rejects a request and says why",
+      "goal": "Decide a request that would leave the line short, so that the employee knows where she stands.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina asks for Thursday 24 and Friday 25 of next month, 2 working days."
+        },
+        {
+          "step": "S-02",
+          "tells": "The request appears in Karim's list, and he is notified."
+        },
+        {
+          "step": "S-04",
+          "who": "P-02",
+          "tells": "Two operators of the line are already away on those days. Karim rejects and writes: \"Two of the line are already away on the 24th and 25th.\""
+        }
+      ]
+    },
+    {
+      "id": "WK-03",
+      "workflow": "W-01",
+      "name": "Amina asks for more days than she has left",
+      "goal": "Take two full weeks off.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina has 9 days left and asks for 10 working days. The request is not sent.",
+          "refused_by": "R-01"
+        }
+      ]
+    },
+    {
+      "id": "WK-04",
+      "workflow": "W-01",
+      "name": "Amina asks for the day after tomorrow",
+      "goal": "Take the day after tomorrow off.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina asks for a single day, two days from today, where three days of notice are needed. The request is not sent.",
+          "refused_by": "R-02"
+        }
+      ]
+    },
+    {
+      "id": "WK-05",
+      "workflow": "W-01",
+      "name": "A supervisor of another line tries to decide",
+      "goal": "Help out by deciding a request that waits while Karim is busy.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina asks for Monday 14 to Wednesday 16 of next month."
+        },
+        {
+          "step": "S-02",
+          "tells": "The request appears in Karim's list, and he is notified."
+        },
+        {
+          "step": "S-03",
+          "who": "P-04",
+          "tells": "Youssef, who leads another line, opens Amina's request and tries to approve it. He cannot.",
+          "refused_by": "R-03"
+        }
+      ]
+    },
+    {
+      "id": "WK-06",
+      "workflow": "W-01",
+      "name": "Karim rejects without a reason",
+      "goal": "Reject a request quickly between two other things.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina asks for Thursday 24 and Friday 25 of next month."
+        },
+        {
+          "step": "S-02",
+          "tells": "The request appears in Karim's list, and he is notified."
+        },
+        {
+          "step": "S-04",
+          "who": "P-02",
+          "tells": "Karim presses reject and leaves the reason empty. The rejection is not taken.",
+          "refused_by": "R-04"
+        }
+      ]
+    },
+    {
+      "id": "WK-07",
+      "workflow": "W-01",
+      "name": "Karim is on leave himself when Amina asks",
+      "goal": "Get a decision although the supervisor is away.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Amina asks for Monday 14 to Wednesday 16 of next month."
+        },
+        {
+          "step": "S-02",
+          "tells": "Karim is on approved leave today, so the request goes to Salma in HR instead of his list.",
+          "exception": "EX-02"
+        }
+      ]
+    },
+    {
+      "id": "WK-08",
+      "workflow": "W-01",
+      "name": "Amina sees a balance she does not agree with",
+      "goal": "Ask for leave, and have the number of days left put right first.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "The form shows 4 days left. Amina counts 7. She reports the balance as wrong from the request screen.",
+          "exception": "EX-03"
+        }
+      ]
+    },
+    {
+      "id": "WK-09",
+      "workflow": "W-02",
+      "name": "Amina cancels an approved leave before it starts",
+      "goal": "Give back three days she no longer needs.",
+      "steps": [
+        {
+          "step": "S-06",
+          "who": "P-01",
+          "tells": "A week before the 14th, Amina cancels her approved request. Her balance goes back from 9 to 12 days."
+        }
+      ]
+    },
+    {
+      "id": "WK-10",
+      "workflow": "W-02",
+      "name": "Amina tries to cancel a leave that has started",
+      "goal": "Cancel the rest of a leave on its second day.",
+      "steps": [
+        {
+          "step": "S-06",
+          "who": "P-01",
+          "tells": "On the 15th, the second day of her leave, Amina tries to cancel it. The cancellation is not taken.",
+          "refused_by": "R-05"
+        }
+      ]
+    },
+    {
+      "id": "WK-11",
+      "workflow": "W-02",
+      "name": "Amina came back early and asks HR for her days",
+      "goal": "Get back the two days of leave she did not take.",
+      "steps": [
+        {
+          "step": "S-06",
+          "who": "P-01",
+          "tells": "Amina worked on the 15th and 16th although her leave ran to the 16th. She cannot cancel it any more, and sends the case to HR.",
+          "exception": "EX-04"
+        }
+      ]
+    },
+    {
+      "id": "WK-12",
+      "workflow": "W-03",
+      "name": "A request waits two days and is chased",
+      "goal": "No request stays without a decision.",
+      "steps": [
+        {
+          "step": "S-07",
+          "tells": "Amina's request has waited 2 working days. Karim gets one reminder that names Amina and the 14th to the 16th."
+        },
+        {
+          "step": "S-08",
+          "tells": "Karim decides the same day, so nothing is put in the HR officer's list."
+        }
+      ]
+    },
+    {
+      "id": "WK-13",
+      "workflow": "W-03",
+      "name": "Karim still does not decide after the reminder",
+      "goal": "Have the request decided although the supervisor does not answer.",
+      "steps": [
+        {
+          "step": "S-07",
+          "tells": "Amina's request has waited 2 working days. Karim gets one reminder."
+        },
+        {
+          "step": "S-08",
+          "tells": "The next working day the request is still waiting, and it appears in Salma's list.",
+          "exception": "EX-01"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,223 @@
+{
+  "tasks": [
+    {
+      "id": "TK-01",
+      "name": "Ask for leave",
+      "actor": "A-01",
+      "goal": "Know quickly whether the leave is granted.",
+      "starts": "She wants days off.",
+      "done": "The request is sent, and she sees that it waits for her supervisor.",
+      "often": "A few times a year for each employee; several a day across the plant.",
+      "costs": "A request that never arrives means a leave taken without approval, or not taken at all.",
+      "priority": 1,
+      "steps": [
+        {
+          "id": "TK-01.1",
+          "does": "Opens the request form and reads the days she has left.",
+          "covers": [
+            "S-01"
+          ],
+          "needs": "The days left, and how many working days the chosen dates count."
+        },
+        {
+          "id": "TK-01.2",
+          "does": "Chooses the first and the last day and sends the request.",
+          "covers": [
+            "S-01"
+          ]
+        }
+      ],
+      "paths": [
+        {
+          "when": "R-01",
+          "at": "TK-01.2",
+          "steps": [
+            {
+              "id": "TK-01.A1",
+              "does": "Reads that the dates ask for more days than she has left, and shortens the period."
+            }
+          ]
+        },
+        {
+          "when": "R-02",
+          "at": "TK-01.2",
+          "steps": [
+            {
+              "id": "TK-01.B1",
+              "does": "Reads that the leave starts too soon, and chooses a later first day."
+            }
+          ]
+        },
+        {
+          "when": "EX-03",
+          "at": "TK-01.1",
+          "steps": [
+            {
+              "id": "TK-01.C1",
+              "does": "Reports the balance as wrong from the request screen, and says what she counts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TK-02",
+      "name": "Cancel a request",
+      "actor": "A-01",
+      "goal": "Give back days she no longer needs.",
+      "starts": "Her plans change.",
+      "done": "The request is cancelled, and the days are back in her balance.",
+      "often": "Rarely: a few times a month across the plant.",
+      "costs": "Days counted as taken that were worked.",
+      "priority": 2,
+      "steps": [
+        {
+          "id": "TK-02.1",
+          "does": "Opens her request and cancels it.",
+          "covers": [
+            "S-06"
+          ]
+        }
+      ],
+      "paths": [
+        {
+          "when": "R-05",
+          "at": "TK-02.1",
+          "steps": [
+            {
+              "id": "TK-02.A1",
+              "does": "Reads that a leave that has started cannot be cancelled."
+            }
+          ]
+        },
+        {
+          "when": "EX-04",
+          "at": "TK-02.1",
+          "steps": [
+            {
+              "id": "TK-02.B1",
+              "does": "Sends the case to HR from the refusal, with the days she worked."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TK-03",
+      "name": "Decide a request",
+      "actor": "A-02",
+      "goal": "Keep the line staffed, and decide without paperwork.",
+      "starts": "A request of someone of his line waits.",
+      "done": "The request is approved or rejected, and the employee is told.",
+      "often": "Several times a week.",
+      "costs": "A line left short of people, or an employee who waits days for an answer.",
+      "priority": 1,
+      "steps": [
+        {
+          "id": "TK-03.1",
+          "does": "Opens the waiting request and looks who else of the line is away on those dates.",
+          "covers": [
+            "S-03",
+            "S-04"
+          ],
+          "needs": "Who else of the line is away on those dates, and the minimum staffing of the line."
+        },
+        {
+          "id": "TK-03.2",
+          "does": "Approves the request.",
+          "covers": [
+            "S-03"
+          ]
+        },
+        {
+          "id": "TK-03.3",
+          "does": "Rejects the request and writes the reason.",
+          "covers": [
+            "S-04"
+          ]
+        }
+      ],
+      "paths": [
+        {
+          "when": "R-03",
+          "at": "TK-03.2",
+          "steps": [
+            {
+              "id": "TK-03.A1",
+              "does": "Reads that only the employee's own supervisor decides this request."
+            }
+          ]
+        },
+        {
+          "when": "R-04",
+          "at": "TK-03.3",
+          "steps": [
+            {
+              "id": "TK-03.B1",
+              "does": "Reads that a rejection needs a reason, and writes one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TK-04",
+      "name": "Settle what a request could not settle by itself",
+      "actor": "A-03",
+      "goal": "Keep balances right, and get every request decided.",
+      "starts": "A case appears in her list.",
+      "done": "The case is settled, with its reason on record.",
+      "often": "A few times a month.",
+      "costs": "A wrong balance, or a request nobody decides.",
+      "priority": 1,
+      "steps": [
+        {
+          "id": "TK-04.1",
+          "does": "Opens the list of cases that wait for HR."
+        }
+      ],
+      "paths": [
+        {
+          "when": "EX-01",
+          "at": "TK-04.1",
+          "steps": [
+            {
+              "id": "TK-04.A1",
+              "does": "Contacts the supervisor. If he cannot be reached, names a replacing supervisor for this request."
+            }
+          ]
+        },
+        {
+          "when": "EX-02",
+          "at": "TK-04.1",
+          "steps": [
+            {
+              "id": "TK-04.B1",
+              "does": "Names a replacing supervisor for the request."
+            }
+          ]
+        },
+        {
+          "when": "EX-03",
+          "at": "TK-04.1",
+          "steps": [
+            {
+              "id": "TK-04.C1",
+              "does": "Checks the balance, corrects it and writes the reason."
+            }
+          ]
+        },
+        {
+          "when": "EX-04",
+          "at": "TK-04.1",
+          "steps": [
+            {
+              "id": "TK-04.D1",
+              "does": "Gives back the days that were not taken and writes the reason."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

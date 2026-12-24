@@ -26,7 +26,7 @@ import path from 'node:path';
 import {
   ROOT_NAMES, TURN_FILE, MESSAGES_FILE, MESSAGES_KEPT, MESSAGE_MAX_CHARS, LOCK_FILE, LOCKS_DIRNAME, REVIEW_DIRNAME, WORDS_DIRNAME, WORDS_MAX_CHARS, WORKSPACE_FILE, readMessages, idsOf, importing, netPath, NET_STEP, IMPORT_DIRNAME, findRoot, rootsFor, exists, loadState, stageArtifacts,
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
-  ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS, TAKEOVER_FILE, AWAY_PAGE,
+  ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS, TAKEOVER_FILE, AWAY_PAGE, GUIDE_LAYERS, GUIDE_ROUTE_NAME, GUIDE_DIRNAME,
   TAKEOVER_WAITS, NEVER_IN_TAKEOVER, takeoverStanding, readTakeover, allowedIn, keyDir,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
@@ -250,6 +250,10 @@ function onEdit(input) {
       deny('This file is the orchestrator\'s own record of what it computed, compared, checked or ran. Nobody edits it. It is written again by the command that made it (import, step submit, submit, sprint submit, sprint check, prove).');
       return;
     }
+    if (segments[1] === GUIDE_DIRNAME) {
+      deny('The guidebook page, what the orchestrator found when it followed each walk, and its pictures are written by the orchestrator, so that the instructions the user follows are what is really there. Nobody edits them. A layer of the guidebook is changed in its phase (the walks, the task steps, where each step happens, the routes); then run: node scripts/workshop.mjs guidebook <slug>');
+      return;
+    }
     if (segments[1] === 'run' || (segments.length === 2 && (base === 'run.json' || base === 'exports.json'))) {
       deny('This belongs to the orchestrator: the edition chosen for trying, the copy made to try it, and the exports. A copy is made again each time, so an edit there is lost and never reaches the product. Change the product in its own code, through the build, and the choice with: node scripts/workshop.mjs run <slug> --edition <name>');
       return;
@@ -319,6 +323,9 @@ function onEdit(input) {
         // The QA Engineer's own tests are free while the build is worked on or audited.
         if (inSpecTests(art, target) && open && open.index === i && ['in_progress', 'submitted', 'ready'].includes(st.status)) continue;
       }
+      // Catching the guidebook up: one confirmed phase gains its layer, and nothing else of it is written.
+      const adding = state.guidebook && state.guidebook.adding === id;
+      if (adding && (id === 'build' ? inSpecTests(art, target) && path.basename(target) === GUIDE_ROUTE_NAME : path.resolve(solutionDir, GUIDE_LAYERS[id]) === target)) continue;
       if (open && i === open.index && open.reason === 'drift') {
         deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To see what changed and put it back as confirmed, run: node scripts/workshop.mjs restore ${slug} ${id} . To change the stage properly, run: node scripts/workshop.mjs reopen ${slug} ${id} --reason "..." .`);
         return;
@@ -352,6 +359,7 @@ const OWN_RECORDS = [
   [/\.claude\/atelier\b|\bATELIER_HOME\b/, 'the keys that sign the records'],
   [/\brun-proof\.json\b|\bbreaks-proof\.json\b|\brun-r\d+\.json\b|\bbaseline\.json\b|\bexports\.json\b|\bcosts\.jsonl\b|\bbrief-r\d+\.md\b/, 'a record the orchestrator wrote of what it ran or checked'],
   [/\btakeover\.json\b|\bwhile-you-were-away\.html\b/, 'the record of a takeover'],
+  [new RegExp(`\\/${GUIDE_DIRNAME}\\/(?:index\\.html|prototype\\.json|build\\.json|shots\\b)`), 'the guidebook as the orchestrator wrote it'],
   [/\bATELIER_(?:RUN|COMMIT|PUSH|RUN_TIMEOUT)\s*=/, 'a switch of the orchestrator'],
 ];
 function onBash(input) {

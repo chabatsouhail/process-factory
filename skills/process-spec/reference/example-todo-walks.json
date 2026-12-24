@@ -1,0 +1,119 @@
+{
+  "cast": [
+    {
+      "id": "P-01",
+      "actor": "A-01",
+      "name": "Noor"
+    }
+  ],
+  "walks": [
+    {
+      "id": "WK-01",
+      "workflow": "W-01",
+      "name": "Noor notes a task for Friday and ticks it off",
+      "goal": "Get \"call the dentist\" out of her head and not forget it.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "On the train, Noor notes \"Call the dentist\" with Friday as its day."
+        },
+        {
+          "step": "S-02",
+          "who": "P-01",
+          "tells": "On Friday she calls, and ticks the task off. It leaves the open list."
+        }
+      ]
+    },
+    {
+      "id": "WK-02",
+      "workflow": "W-01",
+      "name": "Noor drops a task she will not do",
+      "goal": "Stop seeing a task that no longer matters.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Noor notes \"Return the library book\", with no day."
+        },
+        {
+          "step": "S-03",
+          "who": "P-01",
+          "tells": "A friend returns it for her. Noor drops the task, and it leaves the open list as dropped, not done."
+        }
+      ]
+    },
+    {
+      "id": "WK-03",
+      "workflow": "W-01",
+      "name": "Noor saves a task with no text",
+      "goal": "Note something quickly, one-handed.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Noor taps save before she has typed anything. Nothing is added to the list.",
+          "refused_by": "R-01"
+        }
+      ]
+    },
+    {
+      "id": "WK-04",
+      "workflow": "W-01",
+      "name": "Noor ticks off the wrong task",
+      "goal": "Tick off \"Buy milk\" in a hurry.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Noor notes \"Buy milk\" and \"Pay the rent\", both for today."
+        },
+        {
+          "step": "S-02",
+          "who": "P-01",
+          "tells": "In the shop she ticks off \"Pay the rent\" by mistake, and sees it at once.",
+          "exception": "EX-01"
+        }
+      ]
+    },
+    {
+      "id": "WK-05",
+      "workflow": "W-01",
+      "name": "Noor gets a new phone",
+      "goal": "Carry on with her list on the new phone.",
+      "steps": [
+        {
+          "step": "S-01",
+          "who": "P-01",
+          "tells": "Noor opens the list on her new phone to note a task, and the list is empty: it lived on the old phone only.",
+          "exception": "EX-02"
+        }
+      ]
+    },
+    {
+      "id": "WK-06",
+      "workflow": "W-02",
+      "name": "A new day begins",
+      "goal": "See what is due without looking for it.",
+      "steps": [
+        {
+          "step": "S-04",
+          "tells": "At midnight \"Call the dentist\", due today, moves under due, and \"Pay the rent\", due yesterday and still open, moves under late."
+        }
+      ]
+    },
+    {
+      "id": "WK-07",
+      "workflow": "W-03",
+      "name": "Noor takes a closing back",
+      "goal": "Have \"Pay the rent\" back on the list.",
+      "steps": [
+        {
+          "step": "S-05",
+          "who": "P-01",
+          "tells": "Noor finds \"Pay the rent\" among the done tasks and reopens it. It is open again, with its day."
+        }
+      ]
+    }
+  ]
+}

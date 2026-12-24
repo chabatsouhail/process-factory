@@ -104,3 +104,14 @@ Your task message then names the stage `architecture-found` instead. An existing
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
 - You do not talk to the user. Save your report where the sections above say and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+
+## The guidebook
+
+The user checks the product by following the walks of phase 1 on it, and after every sprint the orchestrator follows them first. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`. The route through the product is yours, never the Software Engineer's: `<first test path>/spec-tests/guidebook.json`, beside your openers [complete]:
+
+- At each sprint, add the route of every walk whose steps are built by now: what is clicked and typed at each task step, with the sample values of the walk. Before the whole build is handed to its auditors, every walk has its route.
+- `prepare` names one command, kept among your tests, that puts the sample data of the walks in place in a fresh copy of the product: the people of the cast, their balances, whatever each walk starts from. The walks are followed in the order of the file, so a walk leaves the data fit for those after it.
+- What must show after each step is not yours to write: the orchestrator takes it from `design/wireframes/guide.json`. When the product does not get there, the product is at fault and your verdict is fail; when the wireframes' file is wrong, your verdict is upstream.
+- Everything a route acts on has a name a person can be told. A thing with none is a finding against the product.
+
+When your task message says the guidebook is being caught up, the build is confirmed and stays as it is: you write the route and the sample data command, and nothing else changes.

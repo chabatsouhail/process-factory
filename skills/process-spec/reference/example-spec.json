@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 3,
+  "workshop_spec": 4,
   "version": 1,
   "solution": {
     "name": "Leave requests",
@@ -27,8 +27,14 @@
     "platform_reason": "Operators have only their own phones on the floor and supervisors share an office PC, so a responsive web app reaches both without installs.",
     "interface": "Employees, supervisors and the HR officer use it in a browser, on a phone or the office PC: they fill in short forms and tap to decide, and they get back lists, the state of each request and the leave balance. Nothing else exchanges with it.",
     "devices": [
-      { "name": "operator's own phone", "kind": "phone" },
-      { "name": "shared office PC", "kind": "computer" }
+      {
+        "name": "operator's own phone",
+        "kind": "phone"
+      },
+      {
+        "name": "shared office PC",
+        "kind": "computer"
+      }
     ],
     "stack": "open",
     "hosting": "open",
@@ -45,7 +51,11 @@
       "measures": [
         "Share of requests decided within 2 working days",
         "Number of balance corrections per month"
-      ]
+      ],
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "every request has to get an answer the employee can see, and the balance has to be right"
+      }
     }
   ],
   "actors": [
@@ -61,7 +71,11 @@
         "Uses a personal phone during breaks",
         "Many read French with difficulty"
       ],
-      "work_context": "On the production floor, a few minutes at a time, on a small phone screen."
+      "work_context": "On the production floor, a few minutes at a time, on a small phone screen.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "the operators ask from their own phone during the break"
+      }
     },
     {
       "id": "A-02",
@@ -74,7 +88,11 @@
       "constraints": [
         "Decides between other duties, often interrupted"
       ],
-      "work_context": "Shared office PC at shift start and end, phone the rest of the day."
+      "work_context": "Shared office PC at shift start and end, phone the rest of the day.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "the supervisor of the line decides, nobody else"
+      }
     },
     {
       "id": "A-03",
@@ -85,21 +103,31 @@
         "Answer disputes with evidence"
       ],
       "constraints": [],
-      "work_context": "Office PC, full working day."
+      "work_context": "Office PC, full working day.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "I am the one who keeps the balances and settles disputes"
+      }
     },
     {
       "id": "A-04",
       "name": "System",
       "kind": "system",
       "goals": [],
-      "constraints": []
+      "constraints": [],
+      "from": {
+        "proposed": "The product itself does the steps no person does. It is listed so that each of those steps names who does it."
+      }
     },
     {
       "id": "A-05",
       "name": "Reminder job",
       "kind": "scheduled",
       "goals": [],
-      "constraints": []
+      "constraints": [],
+      "from": {
+        "proposed": "Reminders must go out without anyone starting them, so a scheduled job is listed as the one that sends them."
+      }
     }
   ],
   "entities": [
@@ -211,7 +239,11 @@
           "by": "EV-03",
           "rules": []
         }
-      ]
+      ],
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "a request is for a period of paid leave, from one day to another"
+      }
     },
     {
       "id": "E-02",
@@ -235,7 +267,11 @@
           "required": true
         }
       ],
-      "relationships": []
+      "relationships": [],
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "each employee has a supervisor and a number of days left"
+      }
     }
   ],
   "events": [
@@ -243,25 +279,40 @@
       "id": "EV-01",
       "name": "Employee wants leave",
       "kind": "user",
-      "description": "An employee decides to ask for leave."
+      "description": "An employee decides to ask for leave.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "it starts when someone wants days off"
+      }
     },
     {
       "id": "EV-02",
       "name": "Request waiting too long",
       "kind": "time",
-      "description": "A submitted request has had no decision for the configured number of working days."
+      "description": "A submitted request has had no decision for the configured number of working days.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "if nothing happens for two days somebody has to chase it"
+      }
     },
     {
       "id": "EV-03",
       "name": "Leave period ended",
       "kind": "time",
-      "description": "The end date of an approved request has passed."
+      "description": "The end date of an approved request has passed.",
+      "from": {
+        "proposed": "The balance stays right only if the end of an approved leave is noticed. Nobody mentioned it; the team adds it."
+      }
     },
     {
       "id": "EV-04",
       "name": "Employee changes plans",
       "kind": "user",
-      "description": "The employee no longer wants the leave."
+      "description": "The employee no longer wants the leave.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "people change their mind and want to cancel"
+      }
     }
   ],
   "workflows": [
@@ -286,7 +337,11 @@
           ],
           "next": [
             "S-02"
-          ]
+          ],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "they choose the dates and send it"
+          }
         },
         {
           "id": "S-02",
@@ -298,7 +353,10 @@
           "next": [
             "S-03",
             "S-04"
-          ]
+          ],
+          "from": {
+            "proposed": "The supervisor must learn of a request without the employee telling them. A notification is the team's proposal."
+          }
         },
         {
           "id": "S-03",
@@ -315,7 +373,11 @@
           ],
           "next": [
             "S-05"
-          ]
+          ],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "the supervisor approves after looking who else is away"
+          }
         },
         {
           "id": "S-04",
@@ -330,7 +392,11 @@
           "records": [
             "RC-02"
           ],
-          "next": []
+          "next": [],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "or refuses and says why"
+          }
         },
         {
           "id": "S-05",
@@ -341,7 +407,10 @@
           "records": [
             "RC-03"
           ],
-          "next": []
+          "next": [],
+          "from": {
+            "proposed": "Nobody should correct a balance by hand, so the product deducts the days itself when a request is approved."
+          }
         }
       ]
     },
@@ -367,7 +436,11 @@
           "transition": [
             "T-03",
             "T-04"
-          ]
+          ],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "the employee can cancel as long as the leave has not started"
+          }
         }
       ]
     },
@@ -389,7 +462,10 @@
           "decision": "Has the supervisor decided by the next working day?",
           "next": [
             "S-08"
-          ]
+          ],
+          "from": {
+            "proposed": "One reminder before HR is alerted spares the HR officer. The team proposes it."
+          }
         },
         {
           "id": "S-08",
@@ -400,7 +476,11 @@
           "records": [
             "RC-04"
           ],
-          "next": []
+          "next": [],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "after that it has to come to me"
+          }
         }
       ]
     }
@@ -416,7 +496,11 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "HR officer"
+      "source": "HR officer",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "nobody can ask for more days than they have left"
+      }
     },
     {
       "id": "R-02",
@@ -428,7 +512,11 @@
       ],
       "enforced_by": "system",
       "variability": "config",
-      "source": "HR policy"
+      "source": "HR policy",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "they have to ask at least three days ahead"
+      }
     },
     {
       "id": "R-03",
@@ -441,7 +529,11 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "HR officer"
+      "source": "HR officer",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "only their own supervisor can say yes or no"
+      }
     },
     {
       "id": "R-04",
@@ -453,7 +545,11 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "Supervisor interviews"
+      "source": "Supervisor interviews",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "when it is refused the employee must be told why"
+      }
     },
     {
       "id": "R-05",
@@ -465,7 +561,11 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "HR officer"
+      "source": "HR officer",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "once the leave has started it cannot be cancelled any more"
+      }
     },
     {
       "id": "R-06",
@@ -476,7 +576,11 @@
       ],
       "enforced_by": "human",
       "variability": "core",
-      "source": "Supervisor interviews"
+      "source": "Supervisor interviews",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "the supervisor should keep enough people on the line"
+      }
     }
   ],
   "records": [
@@ -486,7 +590,10 @@
       "evidence_of": "Who asked for which dates, and when.",
       "created_at_step": "S-01",
       "entity": "E-01",
-      "retention": "5 years"
+      "retention": "5 years",
+      "from": {
+        "proposed": "To answer a dispute with evidence, as the HR officer asked, who asked for which dates is kept. Five years is a proposal."
+      }
     },
     {
       "id": "RC-02",
@@ -494,7 +601,10 @@
       "evidence_of": "Who decided, when, and why.",
       "created_at_step": "S-03",
       "entity": "E-01",
-      "retention": "5 years"
+      "retention": "5 years",
+      "from": {
+        "proposed": "To answer a dispute with evidence, who decided and why is kept. Five years is a proposal."
+      }
     },
     {
       "id": "RC-03",
@@ -502,7 +612,10 @@
       "evidence_of": "Each change to a leave balance and the request that caused it.",
       "created_at_step": "S-05",
       "entity": "E-02",
-      "retention": "5 years"
+      "retention": "5 years",
+      "from": {
+        "proposed": "Every change of a balance is kept with its reason, so that a balance can be explained. The team proposes it."
+      }
     },
     {
       "id": "RC-04",
@@ -510,7 +623,10 @@
       "evidence_of": "Each reminder and each alert to HR, with its time.",
       "created_at_step": "S-07",
       "entity": "E-01",
-      "retention": "5 years"
+      "retention": "5 years",
+      "from": {
+        "proposed": "Who was reminded and alerted, and when, is kept so that a late decision can be explained. The team proposes it."
+      }
     }
   ],
   "exceptions": [
@@ -523,7 +639,11 @@
       ],
       "handled_by": "A-03",
       "handling": "The HR officer contacts the supervisor, who still decides. If the supervisor cannot be reached, HR names a replacing supervisor for this request.",
-      "result": "The request is decided by the supervisor or the replacing supervisor."
+      "result": "The request is decided by the supervisor or the replacing supervisor.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "if the supervisor still does not answer I call them myself"
+      }
     },
     {
       "id": "EX-02",
@@ -534,7 +654,11 @@
       ],
       "handled_by": "A-03",
       "handling": "The system routes the request to the HR officer, who names a replacing supervisor for it.",
-      "result": "The replacing supervisor decides under R-03."
+      "result": "The replacing supervisor decides under R-03.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "when the supervisor is on leave themselves I name someone else"
+      }
     },
     {
       "id": "EX-03",
@@ -545,7 +669,11 @@
       ],
       "handled_by": "A-03",
       "handling": "The employee reports it from the request screen. HR corrects the balance with a reason, which creates a balance movement record.",
-      "result": "The employee submits again with the corrected balance."
+      "result": "The employee submits again with the corrected balance.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "sometimes the balance shown is wrong and they come to me"
+      }
     },
     {
       "id": "EX-04",
@@ -556,13 +684,33 @@
       ],
       "handled_by": "A-03",
       "handling": "The system refuses the cancellation under R-05 and offers to send the case to HR. The HR officer corrects the balance by hand with a reason if days were not taken.",
-      "result": "The request stays approved and any correction is a balance movement record."
+      "result": "The request stays approved and any correction is a balance movement record.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "if they come after the leave started I correct the days by hand"
+      }
     }
   ],
   "wider": {
-    "stops": { "found": ["EX-01", "EX-02", "EX-03", "EX-04"] },
-    "always": { "found": ["R-03"] },
-    "situation": { "found": ["A-01", "A-02"] }
+    "stops": {
+      "found": [
+        "EX-01",
+        "EX-02",
+        "EX-03",
+        "EX-04"
+      ]
+    },
+    "always": {
+      "found": [
+        "R-03"
+      ]
+    },
+    "situation": {
+      "found": [
+        "A-01",
+        "A-02"
+      ]
+    }
   },
   "config": [
     {
@@ -572,7 +720,11 @@
       "default": 3,
       "used_by": [
         "R-02"
-      ]
+      ],
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "the three days may change one day"
+      }
     },
     {
       "id": "C-02",
@@ -581,7 +733,10 @@
       "default": 2,
       "used_by": [
         "EV-02"
-      ]
+      ],
+      "from": {
+        "proposed": "The user said two days without a decision is too long. Making the number a setting is the team's proposal."
+      }
     }
   ],
   "assumptions": [

@@ -4,7 +4,7 @@ A workshop that takes a software solution from idea to finished project, built o
 
 A product that exists keeps changing, and the workshop is built for that too: every change comes in through the same door, reruns only the phases it touches, and a product that was built elsewhere can be imported without changing a file of it.
 
-It is a Claude Code plugin: nine skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.19.0.
+It is a Claude Code plugin: ten skills, fifteen agents, four hooks and one orchestrator script, packaged together. This is version 0.20.0.
 
 ## How it works
 
@@ -60,6 +60,27 @@ These things are enforced by a script and hooks, not left to the model's good wi
 - **Nothing is lost.** When the project is a git repository, the orchestrator commits and pushes the work after every step: each hand-in, each audit, each sprint, each confirmation. Work you have not confirmed is saved too and says so in its title. What you write is saved the moment you send it. Only the workshop's own paths are committed, never a local settings file, never what else you have staged, and nothing is ever forced.
 - **A guard that breaks blocks.** When a hook crashes or takes too long, the action it was checking is refused and you are told why. Only you can lift that, by writing `unblock atelier` on a line of its own; it holds for a day, and only for actions whose check fails.
 - **What you confirmed can be put back.** The orchestrator keeps a copy of every confirmed phase. When a confirmed file changes outside the workshop it names the files and, if you say so, restores them exactly.
+
+### A guidebook that grows with the phases
+
+Being asked to confirm a phase is only worth something if you know what to check. So every review page opens with the guidebook, and `/atelier:guidebook` brings it up at any other time.
+
+The guidebook is every workflow of your product as **walks**: concrete examples with named people and sample values. There is one walk for the plain case of each workflow, one for each branch, one for each rule that can refuse and one for each exception. They are written once, in phase 1, and each later phase adds a layer to the same walks:
+
+| Phase | What each walk gains | What you check with it |
+| --- | --- | --- |
+| 1 Discovery and Requirements | The story, step by step. Every statement of the phase is marked as your own words (with the words) or as the team's proposal (with the reason) | Is this how it goes? Which proposals are wrong? |
+| 2 UX and Content Guidelines | Under each refusal and exception, what the product must tell the person | Is that what they need to hear? |
+| 3 Task Analysis | The steps of the person's task, and which tasks matter most | Is this the order you would do it in? |
+| 4 Wireframing | Where each step happens and what shows afterwards, with a button that shows the screen | Is everything you need there? |
+| 6 UI Design and Prototyping | What to click and type in the prototype, with a picture of each action | Try it with only the goal first. Then: did you see what the guide says? |
+| 8 Development and Testing | The same on the product, after every sprint for the walks built so far | The same, on the real thing |
+
+Three things make it trustworthy. What must happen after a step always comes from an earlier phase you confirmed, never from whoever built the thing being checked. Nobody writes the instructions: the orchestrator follows every walk itself in a browser, at the sizes of your users' devices, checks after each step that the place, the state and the message are the ones the wireframes promised, and writes "Click **Send request**" from the name the button really carries. And a walk it cannot follow stops the hand-in, so you are never given instructions that do not work.
+
+You mark each walk **Works** or **Something's wrong**, and paste your results into the chat like comments. A walk you marked as wrong blocks every confirmation until it is put right and you mark it again, or you take the mark back. You may still confirm without following every walk; the record then says how many you had checked. When anything a walk rests on changes later, the guidebook says "changed since you checked". With little time, a ten-minute route takes you through the most important task of each person.
+
+A product without screens has a guidebook too: for one used by commands the steps are the commands and what they print. A product started before version 0.20 can be caught up without opening any phase again (see Updating).
 
 ### A review page for every phase
 
@@ -263,6 +284,7 @@ and say what you want, in any order. Add more whenever it comes to mind. You nev
 | `/atelier:takeover` | Let the Product Manager stand in for you while you are away, with or without instructions after the command. It ends with your next message. |
 | `/atelier:run` | Try the product as one of its editions. Remembers the edition, makes and tests a copy, also in a folder on your computer that it keeps up to date. |
 | `/atelier:export` | Put the source code of one edition into a repository or folder of its own, or update the one that holds an older release of it. |
+| `/atelier:guidebook` | Bring up the guidebook: every workflow as walks you can follow, as far as the work has come. Also records the results you paste, and catches up a product started before it existed. |
 | `/atelier:status` | Where things stand, which sprint the build is in, what waits on you, what came back and why. |
 | `/atelier:import` | Bring a product that was built without the workshop under its care: five steps record it as found, no file of it is changed, and it can be taken away again. |
 
@@ -280,6 +302,7 @@ skills/
   export/                      delivering an edition's source code to a repository or folder of its own
   takeover/                    standing in for you while you are away, and what you are shown when you are back
   status/                      plain status report
+  guidebook/                   the guidebook at any time, your results, and catching up an older product
   import/                      importing a product that was built without the workshop
   process-spec/                how to write the process spec: method, format, two worked examples (a to-do list for one person, leave requests in a company)
   design-system/               the shared design system: its six layers, a guide for each of the six steps, the marks, and the file formats
@@ -311,6 +334,9 @@ scripts/
   import.mjs                   the orchestrator's own checks during an import: untouched files, the survey, origins
   editions.mjs                 the editions, the product copied as one edition, and exporting it
   review.mjs                   makes the review page of each phase from its files
+  guidebook.mjs                the guidebook: its layers and their checks, the user's marks, the page
+  walk-browser.mjs             follows the walks in a headless browser and takes the pictures
+  browser.mjs                  the headless browser both browser programs speak to
   git.mjs                      saves the work: commits, the product's branch, pushing, bringing a new session up to date
   spec.mjs                     the spec gap checker and the spec.md generator
   guard.mjs                    what the hooks call: runs the rules below, and refuses when they give no answer
@@ -349,6 +375,7 @@ workshop/
     reports/                   every maker and audit report, by phase and round, and by step of the design system;
                                for the build also by sprint, with the orchestrator's own run of the tests
     review/                    the review page of each phase, and index.html listing them (written by the orchestrator)
+    guidebook/                 the guidebook page, what was found when each walk was followed, and the pictures (written by the orchestrator)
     versions/                  earlier confirmed versions of the spec
     locks/                     a copy of every confirmed phase, and of every file no open work may touch, to compare
                                with and restore from (owned by the orchestrator)
@@ -368,6 +395,11 @@ The code itself is written in your project, outside `workshop/`, in the folders 
   - Core, setting, extension and edition are defined by who gets what. A second worked example, a to-do list, stands beside the leave requests.
   - A spec written before this version is still read; a new one says what its interface is (`technology.interface`).
 - **Version 0.14 calls itself a workshop, for any software solution.** What was "the factory" is now "the workshop" everywhere, and nothing assumes a company any more: the same nine phases and the same process model carry a notepad or a to-do list as they carry a system for many people, each at its own size. A new product keeps its files in `workshop/`. A product that was started earlier carries on in its `factory/` folder, which keeps its name, and places that hold an earlier export are recognized and updated as before.
+- **Version 0.20 adds the guidebook.** What you will notice:
+  - **Every review page opens with it**, and `/atelier:guidebook` writes it at any time (`workshop/<slug>/guidebook/index.html`).
+  - **A new product** gets walks in phase 1 and every statement of that phase marked as yours or proposed; the tasks become data (`design/tasks.json`, from which `tasks.md` is written); phases 4, 6 and 8 each add a file the orchestrator checks. No agent was added and no agent runs more often. The prototype and each sprint take a little longer, because every walk is followed in a browser.
+  - **A product you already started keeps working as it is**: nothing new is asked of it. To give it a guidebook, say so (`/atelier:guidebook`). Each phase you confirmed then gains its layer without being opened again: about one agent run per confirmed phase, plus two auditors for the walks. Where each statement of phase 1 comes from is not marked for such a product. A phase is reopened only when a walk shows a real fault in it, and you decide.
+  - **After a sprint, "how to try it" is no longer written by the Software Engineer.** You get the walks the orchestrator followed on the product.
 - **Version 0.19 closes the gaps that were left in the checks.** What you will notice:
   - **Tests are tested.** The Software Engineer writes `breaks.json` with each sprint, and the orchestrator breaks each rule in a copy and requires its test to fail. The tests run once more for every rule, so a sprint check takes longer; it runs in parts and goes on where it stopped. A build confirmed before this version stands and gains this at its next change.
   - **Every screen is opened at the sizes of your users' devices**, phones included. The spec lists each device with its kind and, when known, its size. A spec that names devices in plain words is still read; where the words do not say what it is, a phone and a computer are used.

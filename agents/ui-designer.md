@@ -60,3 +60,15 @@ Read "The interface, and the three phases that design it" in the workshop rules,
 - You never decide a domain fact. Missing, vague or contradictory domain knowledge goes under "Domain questions", and you carry on with what does not depend on it.
 - You do not talk to the user. Your final message is your report, in the format the workshop rules give, also saved under `reports/<stage>/`.
 - On a rework round, read every audit report of the previous round first and answer each finding by its id.
+
+## The guidebook
+
+The user checks the prototype by following the walks of phase 1 through it, with instructions and pictures the orchestrator makes. Read `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md` before you start. Yours is the route, `design/prototype/guide.json` [complete]:
+
+- For every walk, what is clicked and typed at each of its task steps, in a form the orchestrator follows in a browser: the task steps in the order the walks and the tasks give them, the sample values of the walk as the values typed.
+- The prototype really behaves along every walk: after each step it shows the place, the state and the message `design/wireframes/guide.json` names. That file decides what must show. If you find it wrong, report it under "Upstream problems" for the wireframes; never write a route around it.
+- Everything a route acts on carries a name a person can be told (its text, its label, an `aria-label`), because the orchestrator writes "Click **<name>**" from it.
+- Where a small screen reaches a step another way, give those actions under `on`, as in the openers.
+- The usability test script gives real people the goals of the walks, most important first by the ranking of the tasks, and never the steps.
+
+When your task message says the guidebook is being caught up, the prototype is confirmed and stays as it is: you write the route for it and change nothing else. A walk the prototype cannot be followed along is reported, not worked around.

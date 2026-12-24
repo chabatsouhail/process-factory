@@ -14,6 +14,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" next <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" sprint <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" guidebook <slug> --json
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" costs <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" changes <slug>
 node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" system

@@ -103,7 +103,7 @@ export const STAGES = [
     steps: '1 Process research, 2 User research',
     maker: 'spec-writer',
     auditors: ['spec-auditor', 'domain-guardian'],
-    artifacts: ['spec.json'],
+    artifacts: ['spec.json', 'walks.json'],
     required: ['spec.json'],
   },
   {
@@ -127,7 +127,7 @@ export const STAGES = [
     steps: '3 Task analysis, 4 Information architecture',
     maker: 'solution-designer',
     auditors: ['design-auditor', 'usability-auditor', 'domain-guardian'],
-    artifacts: ['design/tasks.md', 'design/information-architecture.md', 'design/tasks'],
+    artifacts: ['design/tasks.md', 'design/tasks.json', 'design/information-architecture.md', 'design/tasks'],
     required: ['design/tasks.md'],
     questions: [
       { id: 'tasks', fixed: true, question: 'What does each actor come to the product to get done, step by step, and what happens in each task when a step fails?' },
@@ -639,6 +639,11 @@ const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db', '.phpunit.result.cache']);
 // out of the build's lock digest so that writing them does not look like the
 // builder changing the submission.
 export const AUDIT_TESTS_DIRNAME = 'spec-tests';
+// The guidebook: the file each phase adds to the walks, and the folder the
+// orchestrator keeps what it found when it followed them.
+export const GUIDE_LAYERS = { spec: 'walks.json', tasks: 'design/tasks.json', wireframes: 'design/wireframes/guide.json', prototype: 'design/prototype/guide.json' };
+export const GUIDE_ROUTE_NAME = 'guidebook.json';
+export const GUIDE_DIRNAME = 'guidebook';
 // Files of the build that are not part of its lock: the QA Engineer's own tests
 // (a spec-tests folder inside a test path) and whatever the confirmed build
 // plan lists under ignore_paths (files that running the tests leaves behind).

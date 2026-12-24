@@ -721,7 +721,7 @@ function checksTab(ctx) {
 
 // ---------- the page ----------
 
-const STYLE = `
+export const STYLE = `
 :root{--bg:#f6f5f2;--panel:#fff;--ink:#1c1b19;--muted:#6b6862;--line:#dedbd3;--accent:#1f4e79;--accent-ink:#fff;--ok:#1d6b43;--warn:#a04a00;--soft:#eef2f6}
 @media (prefers-color-scheme:dark){:root{--bg:#15161a;--panel:#1e2026;--ink:#ecebe7;--muted:#a09d96;--line:#33363d;--accent:#8ab8e6;--accent-ink:#10202f;--ok:#6fcf97;--warn:#f0a35e;--soft:#252a33}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
@@ -874,7 +874,8 @@ export function renderReview(ctx) {
   const names = specNames(spec);
   const name = state.name || slug;
   const phase = `${importStep ? 'import step' : 'phase'} ${stageIndex(stageId) + 1}, ${stage.title}`;
-  const tabs = [...stageTabs(ctx, spec, names), checksTab(ctx)];
+  // The guidebook comes first: it says what to check before anything is read.
+  const tabs = [...(ctx.guidebook ? [{ label: 'Guidebook', html: ctx.guidebook.html }] : []), ...stageTabs(ctx, spec, names), checksTab(ctx)];
   const status = statusLine(state, stageId, ctx.sprints);
   const meta = JSON.stringify({ slug, stage: stageId, name, phase }).replace(/</g, '\\u003c');
   return `<!doctype html>
@@ -883,7 +884,7 @@ export function renderReview(ctx) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(name)}: ${esc(stage.title)}</title>
-<style>${STYLE}</style>
+<style>${STYLE}${ctx.guidebook ? ctx.guidebook.style : ''}</style>
 </head>
 <body>
 <header class="top">
@@ -902,7 +903,7 @@ ${tabs.map((t) => `<div class="tab" data-label="${esc(t.label)}"${t.wide ? ' dat
   <div id="sheet" hidden><label class="muted" for="general">A comment on the phase as a whole</label><textarea id="general" style="min-height:60px;font:inherit"></textarea><p class="muted">What will be pasted into the chat:</p><textarea id="out" readonly></textarea></div>
 </div>
 <script type="application/json" id="meta">${meta}</script>
-<script>${SCRIPT}</script>
+<script>${SCRIPT}</script>${ctx.guidebook ? `\n<script>${ctx.guidebook.script}</script>` : ''}
 </body>
 </html>
 `;
@@ -921,7 +922,7 @@ export function renderReviewIndex({ solutionDir, slug, state }) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(name)}: review pages</title><style>${STYLE}</style></head>
 <body><header class="top"><div class="eyebrow">Review pages</div><h1>${esc(name)}</h1><p class="muted">One page per phase, made by the workshop from the files of that phase when its audits pass, and again when you confirm it.</p></header>
-<main><ul class="phases">${rows}</ul></main></body></html>
+<main>${exists(path.join(solutionDir, 'guidebook', 'index.html')) ? '<p class="lead"><a href="../guidebook/index.html">The guidebook</a>: every workflow as examples you can follow, as far as the work has come.</p>' : ''}<ul class="phases">${rows}</ul></main></body></html>
 `;
 }
 

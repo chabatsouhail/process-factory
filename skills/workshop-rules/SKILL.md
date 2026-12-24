@@ -145,7 +145,7 @@ An interface is any point where someone, or something, exchanges with the produc
 
 Where these documents speak of screens, pages, HTML files and their marks, they describe the form for a product people use through screens, and for such a product every word of it holds. For another form, read the same demand in that form: what a screen must show, the chosen form must show; an id a screen carries in a `data-task` mark is written out where the task is answered. A solution with no `interface.json` was designed before this existed and is drawn as screens.
 
-What each stage must produce is in [reference/stages.md](reference/stages.md). How audits are graded and reported is in [reference/audit-standard.md](reference/audit-standard.md). Read the section for your stage before you start.
+What each stage must produce is in [reference/stages.md](reference/stages.md). The guidebook, which the user checks every phase with and which phases 1, 3, 4, 6 and 8 each add a layer to, is in [reference/guidebook.md](reference/guidebook.md). How audits are graded and reported is in [reference/audit-standard.md](reference/audit-standard.md). Read the section for your stage before you start.
 
 ## The orchestrator decides
 
@@ -201,7 +201,10 @@ workshop/
                              system.json, principles.md, patterns.json, content-guide.md. The
                              Head of Design changes them here, in the design direction.
                              system-lock.json beside it is the pin, written by the orchestrator.
-    design/tasks.md
+    walks.json               the walks of the guidebook: every workflow as examples with named
+                             people (phase 1)
+    design/tasks.json        the tasks as data; design/tasks.md is written from it by the
+                             orchestrator
     design/information-architecture.md   usual; design/tasks/ for anything else of phase 3
     design/wireframes/       phase 4 in the form interface.json names (for screens: low-fidelity
                              pages, index.html first); messages.json (the wording of every
@@ -218,6 +221,10 @@ workshop/
                              prototype, index.html first; tokens.css and components.css,
                              generated; openers.json, how each place is opened)
     design/usability-test.md usual
+    guidebook/               written by the orchestrator: the guidebook page, what it found when
+                             it followed each walk, and its pictures. The layers of the guidebook
+                             are guide.json in design/wireframes/ and design/prototype/, and the
+                             QA Engineer's route among its tests.
     architecture/build-plan.json
     architecture/            usual: architecture.md, data-model.md
     rollout/                 usual: rollout-plan.md, hypercare.md, full-deployment.md, and guides/
@@ -369,7 +376,7 @@ End your work with a report, also saved as `reports/<stage>/<agent>-r<round>.md`
 3. **Decisions**: notable choices inside your craft, with reasons.
 4. **Domain questions**: what only the user can answer, or "none".
 5. **Upstream problems**: anything in a confirmed stage that looks wrong, with the id and the reason, or "none". You do not fix it. You report it.
-6. **For the user**: three to six plain sentences, shown to the user as you wrote them, on the review page and by the Product Manager (the lead conversation). Say what there is to look at and what to try. For a sprint: what works now, how to start the product and try it, and what a later sprint still brings.
+6. **For the user**: three to six plain sentences, shown to the user as you wrote them, on the review page and by the Product Manager (the lead conversation). Say what there is to look at. What to try is never yours to write: it is the walks of the guidebook, which the orchestrator follows and writes out itself. For a sprint: what works now, and what a later sprint still brings.
 7. **What else this product needs**: see the section of that name above. Required in every report.
 
 Use exactly these headings (`## For the user`, `## Decisions`, `## Domain questions`, `## What else this product needs`): the orchestrator reads the report by them, and refuses a hand-in without the report or without the last section.

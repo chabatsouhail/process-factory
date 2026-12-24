@@ -11,37 +11,10 @@ import path from 'node:path';
 import {
   PLUGIN, F, passSteps, BUILDER_REPORT, workspace, passAndConfirm, writeRules, setProfile, LOOK, changelog, nextOf, mustProve, sprintHandIn, sprintCheck, MAKER_REPORT,
 } from './helpers.mjs';
+import { INTERFACE, RELEASE, RISKS, list } from './todo-fixture.mjs';
 
-const TODO_SPEC = path.join(PLUGIN, 'skills', 'process-spec', 'reference', 'example-todo.json');
+const TODO_SPEC = path.join(PLUGIN, 'tests', 'fixtures', 'todo-before-guidebook.json');
 const S = 'todo';
-
-const INTERFACE = {
-  interface: 'One person uses it in a terminal on their own computer: they type a command with its arguments and read the lines it prints back.',
-  read_as: 'terminal',
-  answers: {
-    wireframes: { form: 'an annotated transcript of every command, what is typed and what comes back, in every state', why: 'What this person meets is text in a terminal, so the text itself is what they can judge.', open: 'design/wireframes/session.md' },
-    'visual-system': { form: 'the rules for the printed text: order, alignment, the marks that set a late task apart', why: 'It presents itself through how its lines are laid out and marked, not through colours on a page.', open: 'design/visual/output.md' },
-    prototype: { applies: false, why: 'Nothing is exchanged before the first command runs, so there is nothing to try that the transcript of phase 4 does not already show in full.' },
-  },
-};
-
-const RELEASE = {
-  what: 'One program the person installs on their own computer and runs from a terminal.',
-  answers: {
-    reaches_users: 'They copy the folder and run the install command from the release guide; nothing is hosted.',
-    first_use: 'Nothing: the first command makes the file that holds the tasks.',
-    data_safety: 'The tasks are one file in their home folder, written whole on every change, with the last version kept beside it.',
-    update_and_rollback: 'A new release replaces the program and reads the same file; the release before stays in a folder beside it.',
-    when_it_fails: 'The command prints what went wrong and what to do, and ends with a code a script can read.',
-  },
-};
-
-const RISKS = [
-  { id: 'RK-01', harm: 'The file of tasks (E-01) is cut off halfway when the computer loses power during a write, and A-01 loses every task.', prevented_by: 'build/store.js writes a new file and renames it over the old one, so one of the two is always whole.' },
-  { id: 'RK-02', harm: 'A task text that A-01 pastes holds a line break, and the next read takes it for two tasks.', prevented_by: 'build/store.js refuses a text with a line break before it is written.' },
-];
-
-const list = (phase, needs, extra = {}) => ({ phase, needs: needs.map(([answers, file, need]) => ({ answers, in: [].concat(file), need })), ...extra });
 
 test('a product with no screen, no server and no database goes through all nine phases with answers and file names of its own', () => {
   const ws = workspace();

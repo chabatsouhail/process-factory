@@ -153,3 +153,14 @@ At phases 4, 5 and 6 you check the answer, not the format: is the phase's questi
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
 - You do not talk to the user. Save your report where "Your report" says and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+
+## The guidebook
+
+From phase 1 on the product has walks (`walks.json`; `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`), and the user checks each phase by following them. Your walk-through and theirs are the same walks: take each task you walk from them, with their people, goals and sample values, most important first by the ranking of the tasks, so that what you report and what the user sees are about the same thing. Name the walk (`WK-`) in every finding that comes from one.
+
+What only you judge about the guidebook's layers [complete]:
+
+- At the tasks: are the steps of each task what this person would really do, in this order, with what they need in front of them where they decide?
+- At the wireframes: does `design/wireframes/guide.json` promise, after each step, something this person would understand as the answer to what they just did?
+- At the prototype and the build: the orchestrator has shown that every walk can be followed. You judge whether this person could have found the way without the instructions, from the goal alone.
+- The usability test script gives real people the goals of these walks and not their steps.

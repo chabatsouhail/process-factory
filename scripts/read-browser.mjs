@@ -8,16 +8,12 @@
 // Input:  { chrome, cwd, start, base, wait, openers: [{ place, state, url, steps, on }], sizes: [{ width, height, kind, touch }], model }
 // Output: { ok, error, places: [{ place, state, size, opened, error, findings: [{ rule, text }] }] }
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { sleep, LOAD_MS, launch, connect, startProduct, waitForBase, address } from './browser.mjs';
 
 const [inputFile, outputFile] = process.argv.slice(2);
 const input = JSON.parse(fs.readFileSync(inputFile, 'utf8'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const LOAD_MS = 20000;
 
 // ---------- what runs inside the page ----------
 // One function, sent to the page as text. It compares what the page shows
@@ -228,68 +224,6 @@ function inspectForced(model, n, id, variant, state) {
   return out;
 }
 
-// ---------- the browser ----------
-function launch(chrome) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-browser-'));
-  const child = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--no-default-browser-check', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const ready = new Promise((resolve, reject) => {
-    let err = '';
-    const timer = setTimeout(() => reject(new Error(`The browser did not start in 30 seconds.${err ? ` It said: ${err.slice(-300)}` : ''}`)), 30000);
-    child.stderr.on('data', (d) => { err += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(err); if (m) { clearTimeout(timer); resolve(m[1]); } });
-    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`The browser could not be started (${e.message}).`)); });
-    child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`The browser stopped at once (exit code ${code}).${err ? ` It said: ${err.slice(-300)}` : ''}`)); });
-  });
-  const close = () => { try { child.kill('SIGKILL'); } catch { /* gone */ } try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* left for the system */ } };
-  return { ready, close };
-}
-
-function connect(url) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
-    let id = 0;
-    const waiting = new Map();
-    const listeners = new Set();
-    ws.addEventListener('message', (e) => {
-      const msg = JSON.parse(e.data);
-      if (msg.id && waiting.has(msg.id)) { const w = waiting.get(msg.id); waiting.delete(msg.id); if (msg.error) w.reject(new Error(msg.error.message)); else w.resolve(msg.result); } else for (const l of listeners) l(msg);
-    });
-    ws.addEventListener('error', () => reject(new Error('The browser\'s debugging channel could not be reached.')));
-    ws.addEventListener('open', () => resolve({
-      send: (method, params = {}, sessionId) => new Promise((res, rej) => { const n = ++id; waiting.set(n, { resolve: res, reject: rej }); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); }),
-      once: (method, sessionId, ms) => new Promise((res, rej) => {
-        const timer = setTimeout(() => { listeners.delete(l); rej(new Error(`nothing came in ${Math.round(ms / 1000)} seconds`)); }, ms);
-        const l = (msg) => { if (msg.method === method && (!sessionId || msg.sessionId === sessionId)) { clearTimeout(timer); listeners.delete(l); res(msg.params); } };
-        listeners.add(l);
-      }),
-      close: () => ws.close(),
-    }));
-  });
-}
-
-// The product itself, when it must be started to be opened.
-function startProduct() {
-  if (!input.start) return { stop: () => {} };
-  const child = spawn(input.start, { cwd: input.cwd, shell: true, detached: true, stdio: 'ignore', env: { ...process.env, CI: '1' } });
-  let ended = null;
-  child.on('exit', (code) => { ended = code; });
-  return { child, ended: () => ended, stop: () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } } };
-}
-async function waitForBase(product) {
-  if (!input.base) return;
-  const until = Date.now() + (Number(input.wait) > 0 ? Number(input.wait) : 60) * 1000;
-  while (Date.now() < until) {
-    if (product.ended && product.ended() !== null) throw new Error(`The product stopped right after "${input.start}" (exit code ${product.ended()}), so no place of it can be opened.`);
-    try { await fetch(input.base, { signal: AbortSignal.timeout(3000) }); return; } catch { await sleep(400); }
-  }
-  throw new Error(`Nothing answered at ${input.base}${input.start ? ` after "${input.start}"` : ''}.`);
-}
-function address(url) {
-  if (/^https?:\/\//i.test(url)) return url;
-  if (input.base) return new URL(url, input.base).href;
-  const m = /^([^?#]*)(.*)$/.exec(url);
-  return pathToFileURL(path.resolve(input.cwd, m[1])).href + m[2];
-}
-
 async function openOne(cdp, opener, assets, size, first) {
   const out = { place: opener.place, state: opener.state, size: `${size.width}x${size.height}`, opened: false, findings: [] };
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -308,9 +242,9 @@ async function openOne(cdp, opener, assets, size, first) {
     await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, screenWidth: size.width, screenHeight: size.height, deviceScaleFactor: 1, mobile: size.touch });
     if (size.touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
     const loaded = cdp.once('Page.loadEventFired', sessionId, LOAD_MS);
-    const nav = await send('Page.navigate', { url: address(opener.url) });
-    if (nav.errorText) throw new Error(`${address(opener.url)} does not open (${nav.errorText}).`);
-    await loaded.catch(() => { throw new Error(`${address(opener.url)} did not finish loading in ${LOAD_MS / 1000} seconds.`); });
+    const nav = await send('Page.navigate', { url: address(opener.url, input) });
+    if (nav.errorText) throw new Error(`${address(opener.url, input)} does not open (${nav.errorText}).`);
+    await loaded.catch(() => { throw new Error(`${address(opener.url, input)} did not finish loading in ${LOAD_MS / 1000} seconds.`); });
     await sleep(150);
     // A place may be reached another way on a small screen: "on" holds the steps for that kind of device.
     const own = opener.on && Array.isArray(opener.on[size.kind]) ? opener.on[size.kind] : null;
@@ -369,10 +303,10 @@ async function openOne(cdp, opener, assets, size, first) {
 async function main() {
   if (typeof WebSocket === 'undefined') throw new Error('Reading a product in a browser needs Node 22 or later.');
   const assets = new Set(input.model.assets || []);
-  const product = startProduct();
+  const product = startProduct(input);
   const browser = launch(input.chrome);
   try {
-    await waitForBase(product);
+    await waitForBase(product, input);
     const cdp = await connect(await browser.ready);
     const places = [];
     for (const opener of input.openers) for (const size of input.sizes) places.push(await openOne(cdp, opener, assets, size, size === input.sizes[0]));

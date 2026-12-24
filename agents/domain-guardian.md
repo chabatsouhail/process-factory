@@ -100,3 +100,12 @@ Your task message then names the stage `process-found`, `design-found` or `archi
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
 - You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+
+## The guidebook
+
+From phase 1 on, the product has walks (`walks.json`; `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`): every workflow as examples the user follows to check each phase. They carry the domain to every later phase, so hold them to the notes as you hold the spec [complete]:
+
+- At phase 1: is each walk something that happens in this domain, with people, amounts, dates and words the notes would recognise? Is an item marked as the user's own words really what those words mean in this domain?
+- At every later phase: does the layer that phase added (the task steps, where each step happens, the route) still tell the same story as the walk, or did the story change on the way without the spec changing?
+
+When your task message says the guidebook is being caught up, you read `walks.json` against the notes and the confirmed spec on the first point only, and save `reports/guidebook/domain-guardian.md` with your findings and one line `Verdict: pass` or `Verdict: fail`.

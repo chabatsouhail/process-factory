@@ -71,3 +71,7 @@ Your task message then names the stage `process-found` or `architecture-found` i
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
 - You do not talk to the user. Return your report as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+
+## The guidebook
+
+The QA Engineer's route through the product (`spec-tests/guidebook.json`) and its sample data command are among the tests you review. A route that reaches a step by a way no person could take (a hidden control, an address typed by hand where the product offers a link) proves nothing about the product: it is a finding against the tests.

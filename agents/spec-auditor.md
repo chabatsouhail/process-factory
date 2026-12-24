@@ -55,3 +55,13 @@ Your task message then names the stage `process-found` instead. An existing prod
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
 - You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+
+## The guidebook
+
+Phase 1 holds two things the user checks every later phase with (`${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`). The orchestrator has checked their form: every item says where it comes from, every quotation is in the notes, every step, branch, refusing rule and exception has a walk. What it cannot check is yours [complete]:
+
+- **Where each item comes from.** For every item marked as the user's, read the quoted words in their note: do they say what the item says, all of it? An item that says more than the words do is a major finding: the part beyond them is a proposal and must be marked so. For every item marked as proposed: do the notes say it after all, or say otherwise?
+- **The walks, against the spec.** Does each walk tell what the spec says happens, with every rule of its steps respected by its sample values? A walk whose values could not occur (a date that breaks a rule in a walk where nothing goes wrong) is a major finding.
+- **The walks, as examples.** Could the user tell from each `tells`, without knowing the model, whether this is how it goes? Vague telling ("the request is processed") is a finding. Are the cases that matter most to the goal among the walks, beyond the one the orchestrator requires for each branch, rule and exception?
+
+When your task message says the guidebook is being caught up, you read `walks.json` against the confirmed spec and the notes on these points only, and save `reports/guidebook/spec-auditor.md` with your findings and one line `Verdict: pass` or `Verdict: fail`.

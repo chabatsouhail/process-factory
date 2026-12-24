@@ -83,7 +83,7 @@ Nothing is redrawn. The files describe the interface that exists, whatever its f
 | --- | --- | --- |
 | `design/direction/as-found.md` | Head of Design | How the product speaks and behaves today: its interaction habits, its wording, its messages, where it is inconsistent. |
 | `design/visual/as-found.md` | Head of Design | Its look today: colours, type, spacing and components as they are, where they are defined in the code (file and line), and what a design system would have to settle. |
-| `design/tasks.md`, `design/information-architecture.md` | UX Designer | The tasks each actor does today (`TK-` ids, tied to the steps of the spec) and where each lives in the product. |
+| `design/tasks.md`, `design/information-architecture.md` | UX Designer | The tasks each actor does today (`TK-` ids, tied to the steps of the spec) and where each lives in the product. Written by hand here: an imported product has no guidebook until the first change to its spec. |
 | `design/wireframes/as-found.md` | UX Designer | Every screen: what is on it, what can be done, which states and messages it shows, with the file that renders it. |
 | `design/prototype/as-found.md` | UX Designer | How to start the product and walk each task through the real screens: the running product is the prototype. |
 

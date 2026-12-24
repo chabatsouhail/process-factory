@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 3,
+  "workshop_spec": 4,
   "version": 1,
   "solution": {
     "name": "To-do list",
@@ -26,7 +26,10 @@
     "platform_reason": "A task comes to mind anywhere, and the phone is the one thing always at hand; some of those places have no connection.",
     "interface": "One person uses it, on a phone screen, by touch: they type a task and tap to tick it off or drop it, and they get back the list of what is open, what is due today and what is late.",
     "devices": [
-      { "name": "the person's own phone", "kind": "phone" }
+      {
+        "name": "the person's own phone",
+        "kind": "phone"
+      }
     ],
     "stack": "open",
     "hosting": "open",
@@ -43,7 +46,11 @@
       "measures": [
         "Number of tasks that passed their day without being shown as due",
         "Number of open tasks older than 30 days"
-      ]
+      ],
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "nothing I write down gets forgotten"
+      }
     }
   ],
   "actors": [
@@ -59,7 +66,11 @@
         "Notes tasks between other things, often one-handed",
         "Sometimes has no connection"
       ],
-      "work_context": "On the phone, anywhere: on the train, in a shop, between two calls. A few seconds at a time."
+      "work_context": "On the phone, anywhere: on the train, in a shop, between two calls. A few seconds at a time.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "it is only me, on my phone, between other things"
+      }
     },
     {
       "id": "A-02",
@@ -67,7 +78,10 @@
       "kind": "scheduled",
       "goals": [
         "Mark what has become due"
-      ]
+      ],
+      "from": {
+        "proposed": "Something has to notice that a day has begun without the person doing anything, so the clock is listed as the one that does it."
+      }
     }
   ],
   "entities": [
@@ -77,28 +91,111 @@
       "kind": "lifecycle",
       "description": "One thing the person means to do.",
       "attributes": [
-        { "name": "text", "type": "text", "required": true, "notes": "What is to be done, in the person's words" },
-        { "name": "due day", "type": "date", "required": false, "notes": "The day it must be done by, if it has one" },
-        { "name": "noted on", "type": "date", "required": true },
-        { "name": "closed on", "type": "date", "required": false }
+        {
+          "name": "text",
+          "type": "text",
+          "required": true,
+          "notes": "What is to be done, in the person's words"
+        },
+        {
+          "name": "due day",
+          "type": "date",
+          "required": false,
+          "notes": "The day it must be done by, if it has one"
+        },
+        {
+          "name": "noted on",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "closed on",
+          "type": "date",
+          "required": false
+        }
       ],
       "states": [
-        { "name": "open", "initial": true, "meaning": "Noted and not yet decided" },
-        { "name": "done", "final": true, "meaning": "The person did it" },
-        { "name": "dropped", "final": true, "meaning": "The person decided not to do it" }
+        {
+          "name": "open",
+          "initial": true,
+          "meaning": "Noted and not yet decided"
+        },
+        {
+          "name": "done",
+          "final": true,
+          "meaning": "The person did it"
+        },
+        {
+          "name": "dropped",
+          "final": true,
+          "meaning": "The person decided not to do it"
+        }
       ],
       "transitions": [
-        { "id": "T-01", "from": "open", "to": "done", "by": "S-02" },
-        { "id": "T-02", "from": "open", "to": "dropped", "by": "S-03", "rules": ["R-02"] },
-        { "id": "T-03", "from": "done", "to": "open", "by": "S-05" },
-        { "id": "T-04", "from": "dropped", "to": "open", "by": "S-05" }
-      ]
+        {
+          "id": "T-01",
+          "from": "open",
+          "to": "done",
+          "by": "S-02"
+        },
+        {
+          "id": "T-02",
+          "from": "open",
+          "to": "dropped",
+          "by": "S-03",
+          "rules": [
+            "R-02"
+          ]
+        },
+        {
+          "id": "T-03",
+          "from": "done",
+          "to": "open",
+          "by": "S-05"
+        },
+        {
+          "id": "T-04",
+          "from": "dropped",
+          "to": "open",
+          "by": "S-05"
+        }
+      ],
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "a thing I mean to do, sometimes with a day"
+      }
     }
   ],
   "events": [
-    { "id": "EV-01", "name": "Something to do comes to mind", "kind": "user", "description": "The person thinks of a task." },
-    { "id": "EV-02", "name": "A day begins", "kind": "time", "description": "Midnight on the phone's own clock." },
-    { "id": "EV-03", "name": "A task was closed by mistake", "kind": "user", "description": "The person sees that a task was ticked off or dropped wrongly." }
+    {
+      "id": "EV-01",
+      "name": "Something to do comes to mind",
+      "kind": "user",
+      "description": "The person thinks of a task.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "it comes to mind anywhere and I want it out of my head"
+      }
+    },
+    {
+      "id": "EV-02",
+      "name": "A day begins",
+      "kind": "time",
+      "description": "Midnight on the phone's own clock.",
+      "from": {
+        "proposed": "What is due changes at midnight. The person did not say when the list should notice; the team proposes the start of the day."
+      }
+    },
+    {
+      "id": "EV-03",
+      "name": "A task was closed by mistake",
+      "kind": "user",
+      "description": "The person sees that a task was ticked off or dropped wrongly.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "sometimes I tick the wrong one"
+      }
+    }
   ],
   "workflows": [
     {
@@ -107,9 +204,63 @@
       "outcome": "O-01",
       "trigger": "EV-01",
       "steps": [
-        { "id": "S-01", "name": "Note it", "actor": "A-01", "action": "Writes the task down, with a day if it has one", "entity": "E-01", "rules": ["R-01"], "records": ["RC-01"], "decision": "Later: was it done, or is it no longer worth doing?", "next": ["S-02", "S-03"] },
-        { "id": "S-02", "name": "Tick it off", "actor": "A-01", "action": "Marks the task as done", "entity": "E-01", "transition": "T-01", "records": ["RC-01"], "next": [] },
-        { "id": "S-03", "name": "Drop it", "actor": "A-01", "action": "Decides not to do the task and says so", "entity": "E-01", "transition": "T-02", "rules": ["R-02"], "records": ["RC-01"], "next": [] }
+        {
+          "id": "S-01",
+          "name": "Note it",
+          "actor": "A-01",
+          "action": "Writes the task down, with a day if it has one",
+          "entity": "E-01",
+          "rules": [
+            "R-01"
+          ],
+          "records": [
+            "RC-01"
+          ],
+          "decision": "Later: was it done, or is it no longer worth doing?",
+          "next": [
+            "S-02",
+            "S-03"
+          ],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "I write it down, with a day if it has one"
+          }
+        },
+        {
+          "id": "S-02",
+          "name": "Tick it off",
+          "actor": "A-01",
+          "action": "Marks the task as done",
+          "entity": "E-01",
+          "transition": "T-01",
+          "records": [
+            "RC-01"
+          ],
+          "next": [],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "when it is done I tick it off"
+          }
+        },
+        {
+          "id": "S-03",
+          "name": "Drop it",
+          "actor": "A-01",
+          "action": "Decides not to do the task and says so",
+          "entity": "E-01",
+          "transition": "T-02",
+          "rules": [
+            "R-02"
+          ],
+          "records": [
+            "RC-01"
+          ],
+          "next": [],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "or I decide not to do it and drop it"
+          }
+        }
       ]
     },
     {
@@ -118,7 +269,20 @@
       "outcome": "O-01",
       "trigger": "EV-02",
       "steps": [
-        { "id": "S-04", "name": "Mark what is due and late", "actor": "A-02", "action": "Puts every open task whose day is today under due, and every open task whose day has passed under late", "entity": "E-01", "rules": ["R-03"], "next": [] }
+        {
+          "id": "S-04",
+          "name": "Mark what is due and late",
+          "actor": "A-02",
+          "action": "Puts every open task whose day is today under due, and every open task whose day has passed under late",
+          "entity": "E-01",
+          "rules": [
+            "R-03"
+          ],
+          "next": [],
+          "from": {
+            "proposed": "The person wants to see what is due without looking for it, so the list sorts it itself each day."
+          }
+        }
       ]
     },
     {
@@ -127,34 +291,169 @@
       "outcome": "O-01",
       "trigger": "EV-03",
       "steps": [
-        { "id": "S-05", "name": "Reopen it", "actor": "A-01", "action": "Opens a done or dropped task again", "entity": "E-01", "transition": ["T-03", "T-04"], "records": ["RC-01"], "next": [] }
+        {
+          "id": "S-05",
+          "name": "Reopen it",
+          "actor": "A-01",
+          "action": "Opens a done or dropped task again",
+          "entity": "E-01",
+          "transition": [
+            "T-03",
+            "T-04"
+          ],
+          "records": [
+            "RC-01"
+          ],
+          "next": [],
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "then I want it back on the list"
+          }
+        }
       ]
     }
   ],
   "rules": [
-    { "id": "R-01", "statement": "A task cannot be noted with an empty text.", "kind": "validation", "refuses": true, "applies_to": ["S-01"], "enforced_by": "system", "variability": "core", "source": "the user" },
-    { "id": "R-02", "statement": "A task is dropped only by the person's own action; the list never drops or deletes a task by itself, however old it is.", "kind": "constraint", "refuses": false, "applies_to": ["T-02", "S-03"], "enforced_by": "system", "variability": "core", "source": "the user" },
-    { "id": "R-03", "statement": "A task is late from the day after its due day, until it is done or dropped.", "kind": "calculation", "refuses": false, "applies_to": ["S-04"], "enforced_by": "system", "variability": "core", "source": "the user" }
+    {
+      "id": "R-01",
+      "statement": "A task cannot be noted with an empty text.",
+      "kind": "validation",
+      "refuses": true,
+      "applies_to": [
+        "S-01"
+      ],
+      "enforced_by": "system",
+      "variability": "core",
+      "source": "the user",
+      "from": {
+        "proposed": "A task with no text says nothing to the person later, so the team proposes to refuse it."
+      }
+    },
+    {
+      "id": "R-02",
+      "statement": "A task is dropped only by the person's own action; the list never drops or deletes a task by itself, however old it is.",
+      "kind": "constraint",
+      "refuses": false,
+      "applies_to": [
+        "T-02",
+        "S-03"
+      ],
+      "enforced_by": "system",
+      "variability": "core",
+      "source": "the user",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "the list must never throw something away by itself"
+      }
+    },
+    {
+      "id": "R-03",
+      "statement": "A task is late from the day after its due day, until it is done or dropped.",
+      "kind": "calculation",
+      "refuses": false,
+      "applies_to": [
+        "S-04"
+      ],
+      "enforced_by": "system",
+      "variability": "core",
+      "source": "the user",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "late means the day has passed and I have not done it"
+      }
+    }
   ],
   "records": [
-    { "id": "RC-01", "name": "The task and what became of it", "evidence_of": "What was noted, when, and whether and when it was done or dropped", "created_at_step": "S-01", "entity": "E-01", "fields": ["text", "due day", "noted on", "state", "closed on"], "retention": "Until the person deletes the list" }
+    {
+      "id": "RC-01",
+      "name": "The task and what became of it",
+      "evidence_of": "What was noted, when, and whether and when it was done or dropped",
+      "created_at_step": "S-01",
+      "entity": "E-01",
+      "fields": [
+        "text",
+        "due day",
+        "noted on",
+        "state",
+        "closed on"
+      ],
+      "retention": "Until the person deletes the list",
+      "from": {
+        "proposed": "What became of each task is kept so that the two measures of success can be counted."
+      }
+    }
   ],
   "exceptions": [
-    { "id": "EX-01", "name": "A task was closed by mistake", "condition": "The person ticked off or dropped the wrong task", "arises_at": ["S-02", "S-03"], "handled_by": "A-01", "handling": "The person finds it among the closed tasks and reopens it", "result": "The task is open again, with its text and day as they were" },
-    { "id": "EX-02", "name": "The phone is lost or replaced", "condition": "The person no longer has the phone the list was on", "arises_at": ["W-01"], "handled_by": "A-01", "handling": "The person loads, on the new phone, the copy of the list they last took out", "result": "The tasks are as they were when the copy was taken" }
+    {
+      "id": "EX-01",
+      "name": "A task was closed by mistake",
+      "condition": "The person ticked off or dropped the wrong task",
+      "arises_at": [
+        "S-02",
+        "S-03"
+      ],
+      "handled_by": "A-01",
+      "handling": "The person finds it among the closed tasks and reopens it",
+      "result": "The task is open again, with its text and day as they were",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "sometimes I tick the wrong one"
+      }
+    },
+    {
+      "id": "EX-02",
+      "name": "The phone is lost or replaced",
+      "condition": "The person no longer has the phone the list was on",
+      "arises_at": [
+        "W-01"
+      ],
+      "handled_by": "A-01",
+      "handling": "The person loads, on the new phone, the copy of the list they last took out",
+      "result": "The tasks are as they were when the copy was taken",
+      "from": {
+        "proposed": "The list lives on one phone. Nobody said what happens when that phone is gone; the team proposes to say so plainly."
+      }
+    }
   ],
   "wider": {
-    "stops": { "found": ["EX-01", "EX-02"] },
-    "always": { "found": ["R-02"] },
-    "situation": { "found": ["A-01"] }
+    "stops": {
+      "found": [
+        "EX-01",
+        "EX-02"
+      ]
+    },
+    "always": {
+      "found": [
+        "R-02"
+      ]
+    },
+    "situation": {
+      "found": [
+        "A-01"
+      ]
+    }
   },
   "config": [],
   "assumptions": [
-    { "id": "AS-01", "statement": "The list lives on one phone only; nothing is kept on a second device at the same time.", "about": ["E-01"], "confirmed": true, "confirmed_words": "One phone is enough, I do not need it anywhere else." }
+    {
+      "id": "AS-01",
+      "statement": "The list lives on one phone only; nothing is kept on a second device at the same time.",
+      "about": [
+        "E-01"
+      ],
+      "confirmed": true,
+      "confirmed_words": "One phone is enough, I do not need it anywhere else."
+    }
   ],
   "open_questions": [],
   "glossary": [
-    { "term": "Dropped", "definition": "Decided on purpose not to do. Different from deleted: a dropped task stays visible among the closed ones." },
-    { "term": "Late", "definition": "Open after its due day has passed." }
+    {
+      "term": "Dropped",
+      "definition": "Decided on purpose not to do. Different from deleted: a dropped task stays visible among the closed ones."
+    },
+    {
+      "term": "Late",
+      "definition": "Open after its due day has passed."
+    }
   ]
 }

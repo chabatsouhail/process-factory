@@ -93,3 +93,7 @@ Sprints whose slices cover nothing that changed stand; you build the slices `nex
 - You never edit a confirmed stage. If something upstream looks wrong, report it under "Upstream problems" and keep to your own stage.
 - You never decide a domain fact. Missing, vague or contradictory domain knowledge goes under "Domain questions", and you carry on with what does not depend on it.
 - You do not talk to the user. Your final message is your report, in the format the workshop rules give.
+
+## The guidebook
+
+How the user tries what you built is not yours to describe. It is the walks of the guidebook (`walks.json`, with `design/tasks.json` and `design/wireframes/guide.json`; `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`), which the QA Engineer writes a route for and the orchestrator follows on your product after every sprint: after each step of each walk it looks for the place, the state and the message the wireframes name. Build each slice so that the walks through it can be followed with their sample values, and give everything a person acts on a name they can be told. You do not write or edit the route.

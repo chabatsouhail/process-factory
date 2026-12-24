@@ -568,7 +568,7 @@ export function renderSpec(spec, lockLine) {
 
 export function emptySpec(name, slug) {
   return {
-    workshop_spec: 3,
+    workshop_spec: 4,
     version: 1,
     solution: { name, slug, summary: '', current_process: '', target_process: '', out_of_scope: [] },
     goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },

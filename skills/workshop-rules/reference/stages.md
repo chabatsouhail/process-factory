@@ -20,6 +20,10 @@ What the phase holds [complete]:
 - `spec.md`: generated with `render`, for reading.
 - The gap checker reports no `GAP` and no `ASK USER` line before the stage can be submitted. `ASK USER` points are closed by the user, through the Product Manager (the lead conversation).
 
+**The guidebook starts here.** Two things of this phase are what the user checks every later phase with (formats and rules in [guidebook.md](guidebook.md)) [complete]:
+- Every numbered item of the spec says where it comes from (`from`): the user's own words, quoted from a note, or the team's proposal with its reason. The orchestrator looks every quotation up in the notes and refuses the hand-in for an item that is marked as theirs and is not.
+- `walks.json`: every workflow as concrete examples told with named people and sample values. One walk in which nothing goes wrong per workflow, one per branch, one per rule that can refuse, one per exception. The orchestrator refuses the hand-in while a step, a branch, a refusing rule or an exception has no walk, or a walk does not follow the workflow.
+
 ## design-direction: UX and Content Guidelines (the interaction and content rules for steps 3 to 8)
 
 Maker: the Head of Design (`design-lead`). Auditors: the Design QA Analyst (`design-auditor`), the UX Researcher (`usability-auditor`), the Domain Expert (`domain-guardian`). Method and file formats: the `design-system` skill.
@@ -76,13 +80,15 @@ The questions of this phase [complete]:
 
 | Id | The question | Where the answer is kept |
 | --- | --- | --- |
-| `tasks` | What does each actor come to the product to get done, step by step, and what happens in each task when a step fails? | Always: `design/tasks.md` |
+| `tasks` | What does each actor come to the product to get done, step by step, and what happens in each task when a step fails? | Always: `design/tasks.json`, from which the orchestrator writes `design/tasks.md` |
 | `places` | Where does each task start, and how does a person get from one task to the next? | Most products: `design/information-architecture.md`. Anything else of this phase goes in `design/tasks/` |
 
-`design/tasks.md` [complete]:
-- One task per thing a human actor must accomplish, with id `TK-01` onward, each under its own heading that starts with the id (`## TK-01 Request leave`), because the review page turns every such heading into a card the user flips through: the actor, the goal in the actor's words, what starts it, the steps and decision points, the information needed at each decision, what done looks like, how often it happens, and the workflow steps (`S-`) and exceptions (`EX-`) it covers.
+`design/tasks.json` [complete]:
+- The tasks are data (format in [guidebook.md](guidebook.md)), and the orchestrator writes `design/tasks.md` from them at every hand-in, each task under its own heading (`## TK-01 Request leave`), which the review page turns into a card the user flips through. Nobody edits `tasks.md`. A product whose tasks were confirmed before this keeps the `tasks.md` it has.
+- One task per thing a human actor must accomplish, with id `TK-01` onward: the actor, the goal in the actor's words, what starts it, the steps and decision points, the information needed at each decision, what done looks like, how often it happens, and the workflow steps (`S-`) and exceptions (`EX-`) it covers.
 - Every step performed by a human actor belongs to a task. Every exception belongs to the task where it surfaces, with the path the actor takes.
-- Tasks ranked by frequency and consequence per actor. The ranking drives everything after.
+- Tasks ranked by frequency and consequence per actor, as a number (`priority`) with the two reasons beside it (`often`, `costs`). The ranking drives everything after, and the guidebook shows the walks through the most important tasks first.
+- The steps of each task carry ids (`TK-01.1`), because the walks of the guidebook are laid over them: every walk of phase 1 can be followed through the task steps, with a path for each refusal and exception on its way. The orchestrator refuses the hand-in otherwise.
 
 **The answer to `places`** holds, for every product [complete]:
 - Where each actor starts when they come to the product, from their work context in the spec.
@@ -123,6 +129,8 @@ What follows describes the form for a product people use through screens. It hol
 - A pattern or a meaning the direction lacks is not added here: see "What the system lacks" in the workshop rules.
 - Layout fits the platform and devices in the spec. Labels use the interface language in the spec.
 - Every sample value is one that could appear in the user's notes: a name, an amount, a date or a text of the kind the notes speak of. No filler text.
+
+**The guidebook's layer of this phase** is `design/wireframes/guide.json` (format in [guidebook.md](guidebook.md)): for every step of every task, the place and state the person is in, the marks they act on, and what shows afterwards, with its message. It is what the prototype and the product are later held to, step by step, so it is written as a promise. The orchestrator refuses the hand-in when a task step has no entry, an entry names something the marks do not hold, a refusal or an exception does not end in its message, or, for pages, a walk cannot be clicked through from place to place.
 
 ## visual-system: Visual Design (the look for steps 6 to 8)
 
@@ -191,6 +199,8 @@ What follows describes the form for a product with screens.
 - Where the results go: the user brings them back and they are saved, as the user gave them, in `notes/usability-results-<date>.md`. From then on every stage reads them, and each stall a real operator hit is sent upstream to the stage it concerns.
 
 The UX Researcher walks every task as each actor and reports where an operator would stall, and checks the test script. That walk-through is an expert review. It does not replace the test with real operators, which the user runs when they choose, before or during the first limited release. When the user confirms this stage, the Product Manager (the lead conversation) asks whether the test was run, and records the answer in `notes/`.
+
+**The guidebook's layer of this phase** is `design/prototype/guide.json` (format in [guidebook.md](guidebook.md)): for every walk, what is clicked and typed at each task step, with the sample values of the walk. The orchestrator follows every route itself at every window size of the spec, and after each step looks for the place, the state and the message the wireframes named. It refuses the hand-in for a walk it cannot follow. The instructions and pictures the user then reads are written by the orchestrator from what it found. The usability test script (`trial`) gives real people the goals of these same walks, in the order of the ranking, and never the steps.
 
 ## architecture: Solution Architecture (step 9)
 
@@ -304,11 +314,13 @@ Maker: the Software Engineer (`builder`). Sprint checkers: the QA Engineer (`tes
 
 The build runs in sprints, one per slice of the confirmed build plan, in the plan's order. The confirmed build plan is the list of this phase: it names what is built, in which folders, and what is left out of the code and why. One sprint [complete]:
 
-1. The Software Engineer builds the slice: everything in its `covers` list and nothing else, with its own tests, and saves its sprint report as `reports/build/sprints/<slice>/builder-r<round>.md`. The "For the user" section of that report says what works now and how to try it.
+1. The Software Engineer builds the slice: everything in its `covers` list and nothing else, with its own tests, and saves its sprint report as `reports/build/sprints/<slice>/builder-r<round>.md`. The "For the user" section of that report says what works now. How to try it is not written by anyone: it is the guidebook's walks, followed on the product by the orchestrator.
 2. The Product Manager (the lead conversation) hands the slice in with `sprint <slug> submit`. The orchestrator writes the generated files, reads the interface code of the product for any look value that is not a token of the design system and any component built twice, and refuses without code, without the sprint report and its section "What else this product needs", or with one such value.
 3. The QA Engineer checks the slice first and saves its report as `reports/build/sprints/<slice>/tester-r<round>.md`. When its pass is recorded with `sprint <slug> check`, the orchestrator runs the tests itself in a clean copy, reads the result of every single test, and opens every place built so far in every state (`run-r<round>.json` beside the reports holds what it found). The pass is refused when a test fails, when an id the slices cover has no passing test of the QA Engineer named with it, or when something shows that the design system does not give. Then the Senior Software Engineer checks the slice and the QA Engineer's tests, and its report holds the section `## The QA Engineer's tests`. The first heading of each report names the slice: `# Build sprint SL-01 audit by tester, round 1`.
 4. A fail is fixed by the Software Engineer before any other slice is touched, and both check the fix in a new round. Nothing is carried from a failed round. An upstream verdict reopens the earlier stage, as in any audit.
-5. When both pass, the orchestrator writes the review page of the build again and the user gets a short note: what works now and how to try it. The note asks for nothing, and the next sprint starts by itself.
+5. When both pass, the orchestrator writes the review page of the build again and the user gets a short note: what works now, and which walks of the guidebook can now be followed on the product. The note asks for nothing, and the next sprint starts by itself.
+
+**The guidebook's layer of this phase** is the QA Engineer's route through the product, `<first test path>/spec-tests/guidebook.json` (format in [guidebook.md](guidebook.md)), with one command that puts the sample data of the walks in place. At each sprint it holds a route for every walk whose steps are built by then, and the orchestrator follows them in the clean copy, after the tests. Before the whole build goes to its auditors every walk has its route, and `prove` follows them all.
 
 A sprint passes only when what its slice covers is in the code and in tests, and the orchestrator's own run holds a passing test of the QA Engineer for every system rule, transition, exception and risk the slices built so far cover. Every test runs at every sprint, those of earlier slices included: a slice that breaks an earlier one fails.
 
@@ -347,6 +359,8 @@ The UX Researcher starts the finished product and walks every task of every acto
 
 When a confirmed build is reopened, the confirmed release stays in `locks/build/files/`. The new build takes over what the old release kept, by the way the plan's `update_and_rollback` says, and the QA Engineer proves the upgrade on data the old release made.
 
+
+
 ## rollout: Rollout and Adoption (steps 11, 12 and 13: first limited release, close watch, release to everyone)
 
 Maker: the Launch Manager (`rollout-planner`). Auditors: the Release Manager (`release-auditor`), the Design QA Analyst (`design-auditor`), the Domain Expert (`domain-guardian`). The workshop prepares the rollout. The user carries it out.
@@ -382,3 +396,5 @@ No file name of this phase is fixed. A product whose help lives inside it, or in
 **The answer to `everyone`** holds, for every product [complete]:
 - What the first limited release must have shown before the product is released to everyone, the order in which the others get it, and who helps them afterwards.
 - When the product is meant for more than one group: what someone new is asked about how they work, which settings they must give a value, which extensions exist for them to choose from, each named with what it adds, and which editions exist already.
+
+**The guides name the walks.** A guide for a person who uses the product tells their tasks by the walks of the guidebook (`walks.json`), with the same sample values, and for each refusal and exception what the product says and what to do. The guidebook itself is not a guide for users: it is the Product Owner's way to check the product.

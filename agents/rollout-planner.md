@@ -55,3 +55,7 @@ Your task message then names the stage `rollout-found` instead. An existing prod
 - You never decide a domain fact. Missing, vague or contradictory domain knowledge goes under "Domain questions", and you carry on with what does not depend on it.
 - You do not talk to the user. Your final message is your report, in the format the workshop rules give, also saved under `reports/<stage>/`.
 - On a rework round, read every audit report of the previous round first and answer each finding by its id.
+
+## The guidebook
+
+The product has walks (`walks.json`; `${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`): every workflow as examples with named people and sample values, each followed on the finished product by the orchestrator. Tell each person's tasks in their guide by these walks, with the same values, and for each refusal and exception say what the product tells them and what they do. Do not copy the guidebook: it is how the Product Owner checks the product, with steps written from the real screens; a guide is for the person at work.

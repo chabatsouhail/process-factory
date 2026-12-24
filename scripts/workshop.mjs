@@ -14,7 +14,7 @@ import {
   publishedVersions, latestVersion, readSystemIndex, readManifest, readPartLock, comparePart, compareSystems, partPinHolds,
   LOCKS_DIRNAME, acquireLock, Damaged, inIgnored, isRuntimeFile, specTestsDigest, trustedMessages, messagesAfter, plainWords, asTyped,
   SPRINT_CHECKERS, REVIEW_DIRNAME, WORDS_DIRNAME, WORKSPACE_FILE, readWorkspace, writeFileAtomic, roleTitle, who, whoAll, phaseName, USER_ROLE,
-  IMPORT_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME,
+  IMPORT_DIRNAME, NET_STEP, readSurvey, netPath, AUDIT_TESTS_DIRNAME, GUIDE_LAYERS,
   secretReason, declaredNotSecret, Tampered, forgetStateSignature, TURN_FILE, MESSAGES_FILE,
   INTERFACE_FILE, DESIGN_PHASES, DESIGN_PHASE_IDS, interfaceAnswers, requiredFiles, notApplicableFile,
   phaseListFile, phaseQuestions, hasList, readPhaseList, WHAT_ELSE, whatElseProblem, brandKeys, TOOL_DIRS,
@@ -25,7 +25,8 @@ import { switchedOff, openRepo, productBranch, currentBranch, commitAndPush, syn
 import { COSTS_FILE, note as noteCost, readCosts, sumCosts } from './costs.mjs';
 import { compareWithSaved, takeSaved, signedHere } from './origin.mjs';
 import { startList, saveAsLeft, touchedSince } from './unsaved.mjs';
-import { renderReview, renderReviewIndex, renderAway } from './review.mjs';
+import { renderReview, renderReviewIndex, renderAway, STYLE as REVIEW_STYLE } from './review.mjs';
+import * as G from './guidebook.mjs';
 import { changeBetween, idsIn } from './change.mjs';
 import { fingerprints, productDrift, driftLines, runCommand, runTimeout, secretValues, filesHolding, surveyProblems, asFoundProblems } from './import.mjs';
 import os from 'node:os';
@@ -721,7 +722,163 @@ function sprintCheck(ctx, opt) {
   console.log(`${sprintLabel(board, row)} passed: ${after.passed} of ${after.total} sprints done.`);
   const synced = syncRunFolder(ctx, `sprint ${row.n} of ${board.total}, not confirmed yet`);
   if (synced) console.log(synced);
-  console.log(`Tell the user now, in a short note that asks for nothing: what works now and how to try it, from the "For the user" section of ${sprintDir(row.id)}/builder-r${rec.round}.md${page.rel ? `, and that the review page shows it with the tests that prove each rule: ${page.rel}` : ''}. Do not wait for a reply: ${after.current ? `the next sprint starts by itself. Next: ${sprintLabel(after, after.current)}.` : `every sprint has passed. Next: submit ${ctx.slug} build, and every auditor of the phase checks the whole product once.`}`);
+  let run = {};
+  try { run = readJson(path.join(ctx.solutionDir, sprintDir(row.id), `run-r${rec.round}.json`)); } catch { /* no run on record */ }
+  const tryIt = run.walks && run.walks.followed.length ? ` How to try it is not yours to write: the orchestrator followed ${run.walks.followed.length} of the ${run.walks.of} walk(s) of the guidebook on the product (${run.walks.followed.join(', ')}), and the guidebook now gives their steps on the product, with a picture of each. Name those walks and say the guidebook is the first tab of that page.` : '';
+  console.log(`Tell the user now, in a short note that asks for nothing: what works now, from the "For the user" section of ${sprintDir(row.id)}/builder-r${rec.round}.md${page.rel ? `, and that the review page shows it with the tests that prove each rule: ${page.rel}` : ''}.${tryIt} Do not wait for a reply: ${after.current ? `the next sprint starts by itself. Next: ${sprintLabel(after, after.current)}.` : `every sprint has passed. Next: submit ${ctx.slug} build, and every auditor of the phase checks the whole product once.`}`);
+}
+
+// ---------- the guidebook ----------
+// One set of walks, written in phase 1, that each later phase adds a layer
+// to (guidebook.mjs). The orchestrator holds every layer to the one before
+// it, follows the routes of phases 6 and 8 itself, and keeps the user's marks.
+// A product begun before the guidebook existed has none until it is caught
+// up: nothing here is asked of it before that.
+function guideSpec(ctx) { try { return loadSpec(ctx.solutionDir); } catch { return null; } }
+function guidebookOn(ctx) {
+  if (importing(ctx.state)) return false;
+  if (G.hasWalks(ctx.solutionDir)) return true;
+  const spec = guideSpec(ctx);
+  return Boolean(spec && Number(spec.workshop_spec) >= 4);
+}
+const guideMarks = (ctx) => (ctx.state.guidebook && ctx.state.guidebook.marks) || {};
+function guideBook(ctx) {
+  const spec = guideSpec(ctx);
+  return spec && !importing(ctx.state) ? G.readGuidebook(ctx.rootDir, ctx.solutionDir, spec) : null;
+}
+// Where a walk stands, by the phase that added its last layer.
+function walkLabel(ctx, w) {
+  const st = ctx.state.stages[w.level] || {};
+  const n = stageIndex(w.level) + 1;
+  if (st.status === 'confirmed') return { text: `confirmed in phase ${n}`, cls: 'passed' };
+  if (st.status === 'ready') return { text: `phase ${n}: passed by the auditors, waits for you`, cls: 'checking' };
+  if (st.status === 'submitted') return { text: `phase ${n}: with the auditors`, cls: '' };
+  return { text: `phase ${n}: being worked on`, cls: 'building' };
+}
+const GUIDE_NOTES = {
+  'design-direction': 'What is decided here is how the product behaves and speaks everywhere: under each refusal and exception below is what the product must tell the person, from the message catalogue of this phase.',
+  'visual-system': 'What is decided here is the look. The walks stay as they are; they are followed again, with this look, in the prototype.',
+  architecture: 'What is decided here is how the product is built. The walks stay as they are; each sprint of the next phase is checked by following them on the product.',
+  rollout: 'What is decided here is how the product reaches its people. Their guides name the walks below.',
+};
+function guidebookPart(ctx, stageId = null) {
+  const book = guideBook(ctx);
+  if (!book) return null;
+  const html = G.guidebookHtml({ solutionDir: ctx.solutionDir, slug: ctx.slug, name: ctx.state.name || ctx.slug, book, marks: guideMarks(ctx), stageId, labelOf: (w) => walkLabel(ctx, w), note: stageId ? GUIDE_NOTES[stageId] || '' : '' });
+  return { book, html, style: G.GUIDE_STYLE, script: G.GUIDE_SCRIPT };
+}
+function writeGuidebook(ctx) {
+  const part = guidebookPart(ctx);
+  if (!part) return null;
+  const file = path.join(ctx.solutionDir, G.GUIDE_PAGE);
+  writeFileAtomic(file, G.guidebookPage({ name: ctx.state.name || ctx.slug, html: part.html, pageStyle: REVIEW_STYLE }));
+  return { book: part.book, rel: path.relative(path.dirname(ctx.rootDir), file).split(path.sep).join('/') };
+}
+// What the Product Manager tells the user to check, written by code.
+function guideLines(ctx, book) {
+  const stand = new Map(G.standing(book, guideMarks(ctx)).map((s) => [s.id, s]));
+  const short = G.shortRoute(book);
+  const lines = G.ordered(book).map((w) => {
+    const s = stand.get(w.walk.id);
+    const mark = !s.mark ? 'not checked' : s.current ? (s.mark === 'works' ? 'works' : `WRONG${s.m.comment ? `: "${s.m.comment}"` : ''}`) : `${s.mark === 'works' ? 'works' : 'WRONG'}, and changed since they checked`;
+    return `  ${w.walk.id}  ${String(w.walk.name).trim()}  [${walkLabel(ctx, w).text}; ${mark}]${short.includes(w.walk.id) ? '  (ten-minute route)' : ''}`;
+  });
+  const c = G.checkedCount(book, guideMarks(ctx));
+  return { lines, short, count: c };
+}
+function guideHint(ctx) {
+  if (!guidebookOn(ctx)) return '';
+  const book = guideBook(ctx);
+  if (!book) return '';
+  const { short, count } = guideLines(ctx, book);
+  return `\nThe first tab of the review page is the guidebook: ${book.walks.length} walk(s) the user can follow to check this phase, ${count.checked} of them marked as working so far. Tell them to start there, and that with ten minutes the route is ${short.join(', ')}. They mark each walk, press "Copy my results" and paste them into the chat; then run: guidebook ${ctx.slug} record. A walk they mark as wrong blocks the confirmation until it is put right.`;
+}
+
+// The layer a phase adds, checked against the layers before it.
+// Returns { due, checks: [{ name, problems, help }], notes }.
+function guideLayer(ctx, stageId, { catchUp = false } = {}) {
+  const out = { due: false, checks: [], notes: [] };
+  if (!guidebookOn(ctx) || !G.LAYER_STAGES.includes(stageId)) return out;
+  const spec = loadSpec(ctx.solutionDir);
+  const answers = interfaceAnswers(ctx.solutionDir);
+  if (stageId === 'spec') {
+    out.due = true;
+    if (Number(spec.workshop_spec) >= 4) out.checks.push({ name: 'where each statement comes from', problems: G.originProblems(spec, noteQuotes(ctx.solutionDir)), help: G.ORIGIN_HELP });
+    out.checks.push({ name: 'the walks against the process', problems: G.walksProblems(spec, G.readWalks(ctx.solutionDir)), help: G.WALKS_HELP });
+    return out;
+  }
+  const walks = G.readWalks(ctx.solutionDir);
+  const before = walks.problem ? [walks.problem] : G.walksProblems(spec, walks);
+  if (before.length) { out.due = true; out.checks.push({ name: 'the walks against the process', problems: [`The walks of phase 1 do not hold, so nothing can be added to them: ${before[0]}${before.length > 1 ? ` (and ${before.length - 1} more)` : ''}`], help: `A product begun before the guidebook gets its walks with: guidebook ${ctx.slug} open spec` }); return out; }
+  if (stageId === 'tasks') {
+    out.due = true;
+    const tasks = G.readTasks(ctx.solutionDir);
+    const problems = G.tasksProblems(spec, walks, tasks);
+    if (!problems.length && catchUp) {
+      // The tasks the user confirmed stay as they read: the new file names the same tasks.
+      let doc = '';
+      try { doc = fs.readFileSync(path.join(ctx.solutionDir, G.TASKS_DOC), 'utf8'); } catch { /* compared with nothing */ }
+      const inDoc = [...new Set([...doc.matchAll(/^#{1,4}\s+(TK-\d{2,})\b/gm)].map((m) => m[1]))].sort();
+      const inFile = tasks.tasks.map((t) => t.id).sort();
+      if (inDoc.length && JSON.stringify(inDoc) !== JSON.stringify(inFile)) problems.push(`${G.TASKS_DOC}, which the user confirmed, holds the tasks ${inDoc.join(', ')}, and ${G.TASKS_FILE} holds ${inFile.join(', ')}. Catching up adds the steps of the same tasks; it does not change them.`);
+    }
+    out.checks.push({ name: 'the task steps against the walks', problems, help: G.TASKS_HELP });
+    return out;
+  }
+  const tasks = exists(path.join(ctx.solutionDir, G.TASKS_FILE)) ? G.readTasks(ctx.solutionDir) : null;
+  if (!tasks) { out.notes.push(`The guidebook of ${ctx.slug} stops at the story of each walk: its tasks were confirmed before task steps were written down. To take it further: guidebook ${ctx.slug} open tasks`); return out; }
+  if (tasks.problem) { out.due = true; out.checks.push({ name: 'the task steps against the walks', problems: [tasks.problem], help: G.TASKS_HELP }); return out; }
+  if (stageId === 'wireframes') {
+    if (!answers.phases.wireframes.applies) return out;
+    out.due = true;
+    out.checks.push({ name: 'where each task step happens', problems: G.placesProblems(ctx.solutionDir, spec, walks, tasks.tasks, G.readPlaces(ctx.solutionDir)), help: G.PLACES_HELP });
+    return out;
+  }
+  if (stageId === 'prototype') {
+    if (!answers.phases.prototype.applies) return out;
+    out.due = true;
+    const followed = followWalks(ctx, 'prototype', { cwd: ctx.solutionDir, complete: true });
+    out.checks.push({ name: 'every walk followed in the prototype', problems: followed.problems, help: followed.followed ? `The ${roleTitle('ui-designer')} corrects the prototype or the route. What must show after a step comes from the wireframes: if that is what is wrong, it is phase 4 that changes.` : G.ROUTE_HELP });
+    if (followed.followed && !followed.problems.length) out.notes.push(`The orchestrator followed every walk through the prototype itself (${followed.count} walk(s)${followed.sizes ? `, at ${followed.sizes} window size(s)` : ''}): after each step it found the place, the state and the message the wireframes name. The instructions in the guidebook are written from what it found.`);
+    return out;
+  }
+  return out;
+}
+function guideGate(ctx, stageId, opts) {
+  const layer = guideLayer(ctx, stageId, opts);
+  for (const check of layer.checks) {
+    ranCheck(ctx, stageId, `guidebook: ${check.name}`, check.problems.length);
+    if (check.problems.length) refuse(`The guidebook cannot take the layer of "${stageId}" (${check.name}):\n${listed(check.problems)}\n${check.help}`);
+  }
+  return layer;
+}
+// Follows the routes of a level. complete: every walk must have its route.
+function followWalks(ctx, level, { cwd, complete, where = null }) {
+  const none = { applies: false, followed: false, problems: [], count: 0 };
+  if (!guidebookOn(ctx) || !exists(path.join(ctx.solutionDir, G.TASKS_FILE))) return none;
+  const spec = loadSpec(ctx.solutionDir);
+  const walks = G.readWalks(ctx.solutionDir);
+  const tasks = G.readTasks(ctx.solutionDir);
+  if (walks.problem || tasks.problem) return { ...none, applies: true, problems: [walks.problem || tasks.problem] };
+  const all = G.resolveAll(spec, walks, tasks.tasks).filter((r) => r.human_steps.length);
+  if (!all.length) return none;
+  const plan = loadBuildPlan(ctx.solutionDir) || {};
+  const rel = level === 'prototype' ? G.PROTOTYPE_ROUTE : G.productRouteRel(plan);
+  const file = rel ? (level === 'prototype' ? path.join(ctx.solutionDir, rel) : path.resolve(cwd, rel)) : null;
+  const author = roleTitle(level === 'prototype' ? 'ui-designer' : 'tester');
+  if (!file || !exists(file)) return complete ? { ...none, applies: true, problems: [`${rel || 'The route through the product'} is missing: the route of every walk through the ${level === 'prototype' ? 'prototype' : 'product'}. The ${author} writes it${level === 'build' ? ', among its tests' : ''}.`] } : none;
+  const kind = interfaceAnswers(ctx.solutionDir).read_as || 'terminal';
+  const route = G.readRoute(file, rel);
+  const due = complete ? all : all.filter((r) => route.walks.has(r.walk.id));
+  const off = G.routeProblems(route, due, kind, rel);
+  if (off.length) return { ...none, applies: true, problems: off };
+  if (!due.length) return none;
+  if (runsOff()) return { ...none, applies: true, problems: ['The orchestrator follows every walk itself, and runs are switched off here (ATELIER_RUN). Nobody\'s word stands in for that.'] };
+  const sizes = kind === 'browser' ? screenSizes(spec) : [];
+  const i = level === 'build' ? planInterface(plan) : null;
+  const res = G.followRoute({ solutionDir: ctx.solutionDir, level, route, due, kind, sizes, cwd, start: i ? i.open.start || null : null, base: i ? i.open.base || null : null, wait: i ? i.open.wait : null, timeout: runTimeout() });
+  if (res.record) writeJson(path.join(ctx.solutionDir, G.ROUTE_RECORDS[level]), { ...res.record, ...(where ? { where } : {}), routes: Object.fromEntries(due.map((r) => [r.walk.id, sha256(JSON.stringify(route.walks.get(r.walk.id)))])) });
+  return { applies: true, followed: Boolean(res.record), problems: res.problems, count: due.length, of: all.length, ids: due.map((r) => r.walk.id), sizes: sizes.length };
 }
 
 // ---------- review pages ----------
@@ -736,7 +893,10 @@ function writeReview(ctx, stageId) {
     try { trace = traceReport(ctx); } catch { /* no spec to trace yet */ }
     const dir = path.join(ctx.solutionDir, REVIEW_DIRNAME);
     const file = path.join(dir, stageId, 'index.html');
-    writeFileAtomic(file, renderReview({ rootDir: ctx.rootDir, solutionDir: ctx.solutionDir, slug: ctx.slug, state: ctx.state, stageId, trace, sprints: stageId === 'build' ? sprintBoard(ctx) : null }));
+    // The guidebook opens every review page, and stands on a page of its own too.
+    const guidebook = guidebookPart(ctx, stageId);
+    if (guidebook) writeGuidebook(ctx);
+    writeFileAtomic(file, renderReview({ rootDir: ctx.rootDir, solutionDir: ctx.solutionDir, slug: ctx.slug, state: ctx.state, stageId, trace, guidebook, sprints: stageId === 'build' ? sprintBoard(ctx) : null }));
     writeFileAtomic(path.join(dir, 'index.html'), renderReviewIndex({ solutionDir: ctx.solutionDir, slug: ctx.slug, state: ctx.state }));
     return { rel: path.relative(path.dirname(ctx.rootDir), file).split(path.sep).join('/') };
   } catch (e) {
@@ -1764,6 +1924,13 @@ function sprintRun(ctx, row, rec, mustProve, places) {
       record.read = shown.record;
       if (shown.record) ranCheck(ctx, 'build', 'screens opened and read at the users\' sizes', shown.problems.length, { where: row.id });
       problems.push(...shown.problems);
+      // Every walk the QA Engineer wrote a route for so far is followed on the product.
+      if (!problems.length) {
+        const walked = followWalks(ctx, 'build', { cwd: dest, complete: false, where: row.id });
+        if (walked.applies) ranCheck(ctx, 'build', 'guidebook: walks followed on the product', walked.problems.length, { where: row.id });
+        if (walked.applies) record.walks = { followed: walked.ids || [], of: walked.of || 0 };
+        if (walked.problems.length) problems.push(`The orchestrator followed the walks of the guidebook on the product, and:\n${listed(walked.problems, 20)}`);
+      }
       if (!problems.length) {
         const b = breakRules(ctx, plan, dest, mustProve, read.tests, kept, started);
         record.broken = b.record;
@@ -2217,6 +2384,91 @@ function reseal(rootDir, solutionDir, state, stageId, lastIdx) {
 // for what they said. Only the user can switch that check off for a project
 // ("unchecked on"), and every confirmation recorded without it says so.
 const unchecked = (ctx) => Boolean(readWorkspace(ctx.rootDir).unchecked);
+// A product begun before the guidebook is caught up one phase at a time,
+// without opening any phase again: "open" lets the layer of one confirmed
+// phase be written, and "add" checks it, as a hand-in would, and seals it
+// into that phase. Nothing the user confirmed may change on the way: only
+// the layer is added. A phase that is still to come adds its layer when it
+// is handed in.
+const CATCH_UP_AUDITORS = ['spec-auditor', 'domain-guardian'];
+function layerFileOf(ctx, stageId) {
+  if (stageId !== 'build') return GUIDE_LAYERS[stageId];
+  return G.productRouteRel(loadBuildPlan(ctx.solutionDir) || {});
+}
+function catchUp(ctx, sub, stageId, opt) {
+  if (!G.LAYER_STAGES.includes(stageId)) refuse(`The guidebook gains a layer in these phases: ${G.LAYER_STAGES.join(', ')}. Usage: guidebook ${ctx.slug} ${sub} <phase>`);
+  const g = ctx.state.guidebook;
+  const st = ctx.state.stages[stageId];
+  const idx = stageIndex(stageId);
+  const rel = layerFileOf(ctx, stageId);
+  const maker = roleTitle({ spec: 'spec-writer', tasks: 'solution-designer', wireframes: 'solution-designer', prototype: 'ui-designer', build: 'tester' }[stageId]);
+  if (st.status !== 'confirmed') refuse(`"${stageId}" is ${st.status.replace('_', ' ')}, not confirmed. Catching up is for phases the user already confirmed; this one adds its layer of the guidebook when it is handed in.`);
+  if (stageId !== 'spec' && !G.hasWalks(ctx.solutionDir)) refuse(`The walks come first: guidebook ${ctx.slug} open spec`);
+  if (['wireframes', 'prototype', 'build'].includes(stageId) && !exists(path.join(ctx.solutionDir, G.TASKS_FILE))) refuse(`The task steps come before this layer: guidebook ${ctx.slug} open tasks`);
+  if (['wireframes', 'prototype'].includes(stageId) && !interfaceAnswers(ctx.solutionDir).phases[stageId].applies) refuse(`The question of "${stageId}" does not apply to ${ctx.slug}, so the guidebook has no layer there.`);
+  if (!rel) refuse('The build plan names no test folder, so there is nowhere for the route through the product.');
+  const projectDir = path.dirname(ctx.rootDir);
+  const file = stageId === 'build' ? path.resolve(projectDir, rel) : path.join(ctx.solutionDir, rel);
+  if (sub === 'open') {
+    if (exists(file) && !(g.adding === stageId)) refuse(`${rel} is already there: "${stageId}" has its layer of the guidebook.`);
+    if (g.adding && g.adding !== stageId) refuse(`The layer of "${g.adding}" is open and not added yet. Finish it first: guidebook ${ctx.slug} add ${g.adding}`);
+    if (!stageValidity(ctx.rootDir, ctx.solutionDir, ctx.state, idx).valid) refuse(`"${stageId}" does not stand as the user confirmed it, so nothing is added to it. See: next ${ctx.slug}`);
+    g.adding = stageId;
+    log(ctx.state, 'guidebook-open', stageId, rel);
+    saveState(ctx.solutionDir, ctx.state);
+    console.log(`"${stageId}" stays confirmed and locked, except for one new file: ${stageId === 'build' ? rel : `${ctx.slug}/${rel}`}. Dispatch the ${maker} to write it from what the user confirmed, changing nothing else.`);
+    console.log({ spec: G.WALKS_HELP, tasks: G.TASKS_HELP, wireframes: G.PLACES_HELP, prototype: G.ROUTE_HELP, build: G.ROUTE_HELP }[stageId]);
+    if (stageId === 'spec') console.log(`The walks are then checked by a fresh ${whoAll(CATCH_UP_AUDITORS)}, each writing reports/guidebook/<agent>.md with one line "Verdict: pass" or "Verdict: fail". Then: guidebook ${ctx.slug} add spec`);
+    else console.log(`Then: guidebook ${ctx.slug} add ${stageId} (the orchestrator checks the layer itself${['prototype', 'build'].includes(stageId) ? ', by following every walk' : ''}).`);
+    return;
+  }
+  if (g.adding !== stageId) refuse(`Nothing is open for "${stageId}". Start with: guidebook ${ctx.slug} open ${stageId}`);
+  if (!exists(file)) refuse(`${rel} is not written yet. The ${maker} writes it.`);
+  // Only the layer was added: everything the user confirmed is byte for byte the same.
+  if (stageId === 'build') {
+    if (currentDigest(ctx.rootDir, ctx.solutionDir, 'build') !== st.confirmed.digest) refuse(`Files of the product changed while the route was written. Catching up adds ${rel} and nothing else. See what changed: restore ${ctx.slug} build`);
+  } else {
+    const diff = lockDiff(ctx.rootDir, ctx.solutionDir, stageId);
+    const others = diff ? [...diff.changed, ...diff.removed, ...diff.added.filter((x) => x !== rel)] : [];
+    if (others.length) refuse(`Catching up adds ${rel} to "${stageId}" and changes nothing else of what the user confirmed. These differ: ${others.join(', ')}. Put them back: restore ${ctx.slug} ${stageId}`);
+  }
+  const layer = stageId === 'build'
+    ? (() => { const followed = followWalks(ctx, 'build', { cwd: projectDir, complete: true, where: 'catching up' }); return { checks: [{ name: 'every walk followed on the product', problems: followed.problems, help: G.ROUTE_HELP }], notes: [] }; })()
+    : guideLayer(ctx, stageId, { catchUp: true });
+  for (const check of layer.checks) {
+    ranCheck(ctx, stageId, `guidebook: ${check.name}`, check.problems.length, { where: 'catching up' });
+    if (check.problems.length) refuse(`The layer of "${stageId}" does not hold (${check.name}):\n${listed(check.problems)}\n${check.help}`);
+  }
+  let audits = [];
+  if (stageId === 'spec') {
+    // Nobody judges walks they wrote: the two auditors of phase 1 read them.
+    for (const agent of CATCH_UP_AUDITORS) {
+      const report = `reports/guidebook/${agent}.md`;
+      const reportFile = path.join(ctx.solutionDir, report);
+      if (!exists(reportFile) || fs.statSync(reportFile).size < MIN_REPORT_BYTES) refuse(`The walks are checked by a fresh ${who(agent)} before they join what the user confirmed. Its report is missing: ${report}, with one line "Verdict: pass" or "Verdict: fail".`);
+      const verdicts = [...fs.readFileSync(reportFile, 'utf8').matchAll(/^[ \t]*(?:\*\*)?Verdict:(?:\*\*)?[ \t]*(pass|fail)\b/gmi)].map((m) => m[1].toLowerCase());
+      if (verdicts.length !== 1) refuse(`${report} holds ${verdicts.length ? 'more than one verdict' : 'no line "Verdict: pass" or "Verdict: fail"'}. The ${roleTitle(agent)} corrects its report.`);
+      if (verdicts[0] !== 'pass') refuse(`The ${roleTitle(agent)} did not pass the walks (${report}). The ${maker} corrects ${rel}, and a fresh ${roleTitle(agent)} reads them again.`);
+      ranAgent(ctx, 'spec', agent, 'checker', { where: 'guidebook walks', ...counted('pass', { blocking: 0, major: 0, minor: 0 }) });
+      keepReport(ctx, report);
+      audits.push(agent);
+    }
+  }
+  if (stageId === 'build') st.confirmed.spec_tests = specTestsDigest(ctx.rootDir, ctx.solutionDir);
+  else reseal(ctx.rootDir, ctx.solutionDir, ctx.state, stageId, STAGE_IDS.length - 1);
+  g.adding = null;
+  (g.caught_up ||= {})[stageId] = { at: now(), file: rel, ...(audits.length ? { audits } : {}) };
+  log(ctx.state, 'guidebook-added', stageId, rel);
+  saveState(ctx.solutionDir, ctx.state);
+  const page = writeGuidebook(ctx);
+  const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: guidebook layer of ${stageId} added`, `Added by Atelier while catching the guidebook up (solution "${ctx.slug}"). Nothing the ${USER_ROLE} confirmed was changed.`, { withBuild: stageId === 'build' });
+  console.log(`The layer of "${stageId}" holds and is part of that phase now. The phase stays confirmed as it was: only ${rel} was added.`);
+  for (const n of layer.notes) console.log(n);
+  if (committed) console.log(committed);
+  const next = G.LAYER_STAGES.slice(G.LAYER_STAGES.indexOf(stageId) + 1).find((id) => ctx.state.stages[id].status === 'confirmed' && !exists(id === 'build' ? path.resolve(projectDir, layerFileOf(ctx, id) || '-') : path.join(ctx.solutionDir, GUIDE_LAYERS[id])) && (!DESIGN_PHASES[id] || interfaceAnswers(ctx.solutionDir).phases[id].applies));
+  console.log(`${page ? `The guidebook: ${page.rel}. ` : ''}${stageId === 'spec' ? 'Give it to the user now: they read the walks and mark them, and a walk they mark as wrong is theirs to have put right. ' : ''}${next ? `Next: guidebook ${ctx.slug} open ${next}` : 'Every confirmed phase has its layer. The phases still to come add theirs when they are handed in.'}`);
+}
+
 function requireHooks(ctx) {
   const turn = readTurn(ctx.rootDir);
   if (turn !== null) { if (ctx.state) ctx.state.hooks_seen = true; return turn; }
@@ -2977,6 +3229,12 @@ function prove(ctx) {
         if (shown.record) ranCheck(ctx, 'build', 'screens opened and read at the users\' sizes', shown.problems.length, { where: 'the whole product' });
         if (shown.record) writeJson(path.join(solutionDir, 'reports/build/read.json'), { at: now(), digest, ...shown.record });
       }
+      // Every walk of the guidebook is followed on the whole product.
+      if (ok && i === 0) {
+        const walked = followWalks(ctx, 'build', { cwd: dest, complete: true, where: 'the whole product' });
+        if (walked.applies) ranCheck(ctx, 'build', 'guidebook: walks followed on the product', walked.problems.length, { where: 'the whole product' });
+        if (walked.problems.length) { ok = false; line = `The tests pass, and the walks of the guidebook cannot all be followed on the product:\n${listed(walked.problems, 20)}\nThe route is the ${roleTitle('tester')}'s (${G.productRouteRel(plan) || 'among its tests'}); what must show after a step comes from the wireframes.`; }
+      }
       // Each rule is broken on purpose. What the sprints showed stands for
       // every rule whose code, tests and break are still the same. A build
       // confirmed before breaks were written down cannot gain them without
@@ -3557,6 +3815,11 @@ const commands = {
     if (st.status !== 'in_progress') refuse(`Stage "${stage.id}" is ${st.status}. Run "begin ${ctx.slug} ${stage.id}" before submitting work.`);
     // What code derives is written by code, at every hand-in.
     const wroteNow = stage.id === 'prototype' ? writeGenerated(ctx, 'prototype') : [];
+    // The tasks are data, and the document people read is written from them.
+    if (stage.id === 'tasks' && guidebookOn(ctx)) {
+      guideGate(ctx, 'tasks');
+      writeFileAtomic(path.join(ctx.solutionDir, G.TASKS_DOC), G.renderTasksDoc(loadSpec(ctx.solutionDir), G.readTasks(ctx.solutionDir).tasks));
+    }
     const missing = requiredFiles(ctx.solutionDir, stage).filter((rel) => !exists(path.join(ctx.solutionDir, rel)));
     // A phase that builds the design system is handed in when its steps
     // stand: what the orchestrator writes at the last step is not asked for before.
@@ -3616,6 +3879,8 @@ const commands = {
       if (result.warnings.length) notes.push(`${result.warnings.length} warning(s) for the auditor to judge. Run: check ${ctx.slug}`);
       const forged = takeoverMarkProblems(ctx, spec);
       if (forged.length) refuse(`The spec cannot go to audit:\n${forged.join('\n')}`);
+      // Every statement says whose it is, and every part of the process has its example.
+      if (stage.id === 'spec') guideGate(ctx, 'spec');
     }
     st.system = null;
     const part = partOfStage(stage.id);
@@ -3638,6 +3903,7 @@ const commands = {
         const off = D.has(ctx.solutionDir, D.MARKS_FILE) ? solutionModel(ctx).marks.problems : D.readMarks(ctx.solutionDir).problems;
         if (off.length) refuse(`The wireframes are not ready: the marks do not hold.\n${listed([...new Set(off)])}`);
       }
+      notes.push(...guideGate(ctx, 'wireframes').notes);
     }
     if (stage.id === 'prototype') {
       if (exists(path.join(ctx.solutionDir, PROTOTYPE_OVERLAY)) && !D.isFlatTokens(mergedTokens(ctx.solutionDir))) refuse(`${PROTOTYPE_OVERLAY} adds tokens for the prototype alone. Every look value comes from the design system: a value that is lacking is added there by the ${who('design-lead')} (reopen ${ctx.slug} ${VISUAL_STAGE} --reason "..."), and this file is taken away.`);
@@ -3647,6 +3913,7 @@ const commands = {
       if (checked.applies) ranCheck(ctx, 'prototype', 'screens opened and read at the users\' sizes', checked.problems.length);
       if (checked.problems.length) refuse(`The prototype does not follow the design system. The orchestrator read its files and opened every place in every state:\n${listed(checked.problems)}\nThe ${who(stage.maker)} corrects the prototype. A value, a component or a variant that is lacking is added to the design system by the ${who('design-lead')}, never worked around. The full list: ${checked.rel}`);
       if (checked.applies) notes.push(`The orchestrator checked the prototype against the design system: its source, the component each mark shows as, and what each of the ${checked.record.running ? checked.record.running.of : 0} place-and-state pairs really shows. All hold (${checked.rel}).`);
+      notes.push(...guideGate(ctx, 'prototype').notes);
     }
     if (stage.id === 'architecture') validateBuildPlan(ctx);
     if (stage.id === 'build') {
@@ -3717,7 +3984,7 @@ const commands = {
       saveState(ctx.solutionDir, ctx.state);
       const page = writeReview(ctx, stage.id);
       checkpoint(ctx, `${phaseWord(stage.id)} ${stageIndex(stage.id) + 1} ${stage.id} checked by the workshop, waits for the ${USER_ROLE}`);
-      console.log(`Stage "${stage.id}" is handed in and passed the orchestrator's own checks. It now waits for the user. Present it to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}`);
+      console.log(`Stage "${stage.id}" is handed in and passed the orchestrator's own checks. It now waits for the user. Present it to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}${guideHint(ctx)}`);
       for (const n of notes) console.log(n);
       if (page.error) console.log(page.error);
       return;
@@ -3861,7 +4128,7 @@ const commands = {
     saveState(ctx.solutionDir, ctx.state);
     const page = writeReview(ctx, stage.id);
     checkpoint(ctx, `${phase} passed its audits, waits for the ${USER_ROLE}`);
-    console.log(`All audits passed for "${stage.id}". It now waits for the user. Present the phase to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}`);
+    console.log(`All audits passed for "${stage.id}". It now waits for the user. Present the phase to them with its review page${page.rel ? ` (${page.rel})` : ''}, end your turn, and record their answer with: confirm ${ctx.slug} ${stage.id} --by <name> --words "<their reply>"${questionsNote(ctx)}${guideHint(ctx)}`);
     if (page.error) console.log(page.error);
   },
 
@@ -3879,6 +4146,12 @@ const commands = {
     const digest = currentDigest(ctx.rootDir, ctx.solutionDir, stage.id);
     if (digest !== st.digest) refuse(`Files of stage "${stage.id}" changed after the audits. Run begin and submit again so the auditors see what the user will confirm.`);
     requireSystemBase(ctx, stage.id);
+    // A walk the user marked as wrong stands in the way until they say otherwise.
+    const book = guidebookOn(ctx) ? guideBook(ctx) : null;
+    if (book) {
+      const wrong = G.wrongMarks(book, guideMarks(ctx));
+      if (wrong.length) refuse(`"${stage.id}" cannot be confirmed while the user's own check says something is wrong:\n${listed(wrong.map((w) => `${w.id}${w.m.step ? `, step ${w.m.step}` : ''}: "${w.m.comment || 'no comment given'}" (marked ${String(w.m.at).slice(0, 10)}${w.current ? '' : ', and the walk has changed since'})`))}\nPut it right in the phase it belongs to, give the user the fresh guidebook (guidebook ${ctx.slug}), and record their new results: guidebook ${ctx.slug} record. If they say the mark no longer stands, take it back in their words: guidebook ${ctx.slug} withdraw <walk> --by <name> --words "<their reply>". Nobody else clears it.`);
+    }
     if (stage.id === 'spec' || stage.id === 'build') {
       const off = editionProblems(ctx);
       if (off.length) refuse(`The editions no longer fit the spec:\n- ${off.join('\n- ')}\nCorrect each edition with the user (which extensions it includes, which settings differ), then confirm.`);
@@ -3905,6 +4178,8 @@ const commands = {
       ctx.state.releases = (ctx.state.releases || 0) + 1;
     }
     sealFiles(ctx.rootDir, ctx.solutionDir, stage.id);
+    // How much of the guidebook the user had checked when they said yes.
+    if (book) st.confirmed.walks = G.checkedCount(book, guideMarks(ctx));
     if (quoted) st.confirmed.message_turn = quoted.turn;
     else st.confirmed.unchecked = true;
     if (stand) {
@@ -3937,6 +4212,7 @@ const commands = {
     const page = writeReview(ctx, stage.id);
     if (page.error) console.log(page.error);
     const committed = saveWork(ctx, `${ctx.state.name || ctx.slug}: ${stage.id} confirmed by ${opt.by}`, `Committed by Atelier when the ${USER_ROLE} confirmed ${phaseName(stage.id)} (solution "${ctx.slug}", round ${st.round}).`, { withBuild: !importing(ctx.state) && ctx.state.stages.build.status !== 'pending' });
+    if (book) console.log(`On record with this confirmation: the user had marked ${st.confirmed.walks.checked} of the ${st.confirmed.walks.of} walk(s) of the guidebook as working.${st.confirmed.walks.checked < st.confirmed.walks.of ? ' Say so to them in one line: they can still follow the others at any time (/atelier:guidebook), and a fault found later reopens the phase it belongs to.' : ''}`);
     console.log(`Stage "${stage.id}" is confirmed${stand ? ` for ${stand.tk.by}, in takeover ${stand.tk.n}, and locked. It is theirs to keep or reopen when they are back: until they keep it in their own words it counts as not endorsed, and the product is not exported.` : ' and locked.'}${turn === null ? ' NOT CHECKED: no hook runs here and the user switched the check off for this project, so these words were recorded as given. Say so to the user.' : ''}`);
     if (committed) console.log(committed);
     if (stage.id === 'build') { const synced = syncRunFolder(ctx); if (synced) console.log(synced); }
@@ -4754,6 +5030,88 @@ const commands = {
     for (const b of boards) for (const r of b.rows) console.log(`  ${r.status === 'confirmed' ? 'x' : ' '} ${r.n}. ${r.title} (${phaseName(b.stage)}): ${label[r.status]}${r.round ? `, round ${r.round}` : ''}${r.confirmed ? (r.confirmed.as_published ? `, as published in version ${r.confirmed.as_published}` : `. Why: ${r.confirmed.why}`) : ''}`);
   },
 
+  // The guidebook: every workflow as walks the user can follow, as far as the
+  // work has come. With no more words it writes the page and changes nothing.
+  guidebook({ pos, opt }) {
+    const ctx = context(opt, pos[0]);
+    if (!ctx.state) refuse('Usage: guidebook <slug> [record | withdraw <walk> | open <phase> | add <phase>]');
+    const sub = pos[1] || 'show';
+    if (importing(ctx.state)) refuse(`${ctx.slug} is being imported: an import records the product as it is. Its walks come with the first change made to it.`);
+    const g = (ctx.state.guidebook ||= { marks: {} });
+    g.marks ||= {};
+    if (sub === 'open' || sub === 'add') return catchUp(ctx, sub, pos[2], opt);
+    if (!G.hasWalks(ctx.solutionDir)) {
+      const spec = guideSpec(ctx);
+      refuse(spec && Number(spec.workshop_spec) >= 4 ? `${ctx.slug} has no guidebook yet: its walks are written in phase 1, with the spec (${G.WALKS_FILE}).` : `${ctx.slug} was begun before the guidebook existed, so it has none yet. It can be caught up without opening any phase again, one phase at a time, starting with the walks: guidebook ${ctx.slug} open spec`);
+    }
+    if (sub === 'show') {
+      const page = writeGuidebook(ctx);
+      if (!page) refuse(`The guidebook of ${ctx.slug} cannot be made: ${G.readWalks(ctx.solutionDir).problem || 'its spec cannot be read'}`);
+      const { lines, short, count } = guideLines(ctx, page.book);
+      if (opt.json) { console.log(JSON.stringify({ page: page.rel, walks: page.book.walks.map((w) => ({ id: w.walk.id, name: w.walk.name, workflow: w.workflow.id, kind: w.kind, level: w.level, digest: w.digest })), marks: G.standing(page.book, g.marks).map(({ m, ...rest }) => ({ ...rest, comment: m ? m.comment : undefined })), ten_minutes: short, checked: count }, null, 2)); return; }
+      console.log(`Wrote ${page.rel}: the guidebook of ${ctx.state.name || ctx.slug}, ${page.book.walks.length} walk(s), ${count.checked} marked as working by the user as they stand now.`);
+      console.log(lines.join('\n'));
+      console.log(`Give the user that page: one file they can open anywhere. With ten minutes, the route is ${short.join(', ')}. They mark each walk, press "Copy my results" and paste them into the chat; then: guidebook ${ctx.slug} record`);
+      checkpoint(ctx, 'guidebook written');
+      return;
+    }
+    const book = guideBook(ctx);
+    if (!book) refuse(`The guidebook of ${ctx.slug} cannot be read: ${G.readWalks(ctx.solutionDir).problem || 'its spec cannot be read'}`);
+    if (sub === 'record') {
+      // The marks are read from the user's own message, never from what the command says.
+      let message;
+      const turn = readTurn(ctx.rootDir);
+      if (turn === null) {
+        if (typeof opt.text !== 'string' || !opt.text.includes(G.RESULTS_OPENING)) refuse(`No hook keeps the user's messages here, so their results are given as they pasted them: --text "<the whole message, which starts with '${G.RESULTS_OPENING}'>".`);
+        message = { turn: null, at: now(), text: opt.text };
+      } else {
+        const trusted = trustedMessages(ctx.rootDir);
+        if (trusted === null || trusted.problem) refuse('No message of the user that can be trusted is on record in this workspace, so no result can be recorded in their name. Their next message is kept.');
+        message = [...trusted.messages].reverse().find((m) => String(m.text).includes(G.RESULTS_OPENING));
+        if (!message) refuse(`Nothing the user wrote holds guidebook results (a message that starts with "${G.RESULTS_OPENING}"). They press "Copy my results" on the guidebook and paste what it copies into the chat. A mark is theirs alone: never write one for them.`);
+        if (g.recorded_turn && message.turn <= g.recorded_turn) { console.log(`The user's latest results (message ${message.turn}) are already on record. Nothing new to record.`); return; }
+      }
+      const results = G.parseResults(message.text);
+      if (!results.length) refuse('That message opens like guidebook results and holds no line that can be read as one ("- WK-01 [1a2b3c4d] works"). Ask the user to press "Copy my results" again and paste it whole.');
+      const byId = new Map(book.walks.map((w) => [w.walk.id, w]));
+      const done = [];
+      const old = [];
+      for (const r of results) {
+        const w = byId.get(r.walk);
+        if (!w) { old.push(`${r.walk}: there is no such walk now`); continue; }
+        if (w.digest !== r.digest) { old.push(`${r.walk}: it changed after the page they marked it on was made`); continue; }
+        g.marks[r.walk] = { mark: r.mark, digest: w.digest, parts: w.parts, level: w.level, ...(r.step ? { step: r.step } : {}), ...(r.comment ? { comment: r.comment } : {}), at: message.at || now(), turn: message.turn };
+        done.push(r);
+      }
+      if (message.turn !== null) g.recorded_turn = message.turn;
+      log(ctx.state, 'guidebook-marks', null, `${done.filter((r) => r.mark === 'works').length} works, ${done.filter((r) => r.mark === 'wrong').length} wrong`);
+      saveState(ctx.solutionDir, ctx.state);
+      const page = writeGuidebook(ctx);
+      checkpoint(ctx, 'the user\'s guidebook results recorded');
+      const wrong = done.filter((r) => r.mark === 'wrong');
+      console.log(`Recorded from the user's own message: ${done.filter((r) => r.mark === 'works').length} walk(s) work, ${wrong.length} wrong.`);
+      for (const r of wrong) console.log(`  WRONG ${r.walk}${r.step ? `, step ${r.step}` : ''} (${String(byId.get(r.walk).walk.name).trim()}): "${r.comment || 'no comment given'}"`);
+      if (old.length) console.log(`Not recorded, because the guidebook has moved on since their page was made:\n${listed(old)}\nGive them the fresh page${page ? ` (${page.rel})` : ''} and ask them to look at those again.`);
+      if (wrong.length) console.log(`Each wrong mark blocks every confirmation until it is put right. Decide which phase the fault belongs to, by what the user wrote: the story is phase 1, the order of the steps phase 3, where things are phase 4, how it looks or responds phases 5 and 6, what the product really does phase 8. If the phase is the one in progress, its maker fixes it; if it is confirmed, reopen it (reopen ${ctx.slug} <stage> --reason "<their words>"). Then the user checks the walk again.`);
+      return;
+    }
+    if (sub === 'withdraw') {
+      const id = String(pos[2] || '').toUpperCase();
+      const m = g.marks[id];
+      if (!m) refuse(`No mark of the user is on record for "${id}".`);
+      if (typeof opt.by !== 'string' || typeof opt.words !== 'string' || !opt.words.trim()) refuse('A mark is taken back in the user\'s own words: --by <name> --words "<their reply>".');
+      const quoted = requireUserWords(ctx, opt, m.turn, `take back their mark on ${id}`, m.at);
+      delete g.marks[id];
+      log(ctx.state, 'guidebook-mark-withdrawn', null, `${id} (${m.mark}) by ${opt.by}: "${opt.words.trim()}"${quoted ? '' : ' (not checked)'}`);
+      saveState(ctx.solutionDir, ctx.state);
+      writeGuidebook(ctx);
+      checkpoint(ctx, `the user took back their mark on ${id}`);
+      console.log(`The mark on ${id} ("${m.mark}") is taken back, in the user's words.`);
+      return;
+    }
+    refuse('Usage: guidebook <slug> [record | withdraw <walk> --by <name> --words "..." | open <phase> | add <phase>]');
+  },
+
   review({ pos, opt }) {
     const ctx = context(opt, pos[0]);
     if (!ctx.state) refuse('Usage: review <slug> [stage]');
@@ -5314,6 +5672,11 @@ const HELP = `atelier orchestrator
   endorse <slug> <stage>|--all --by NAME --words "their reply"
                                      the user keeps a phase that was confirmed for them in a takeover; nothing is exported until every one is kept
   review <slug> [stage]              write the review page of a phase (or of every phase that has started)
+  guidebook <slug> [--json]          write the guidebook: every workflow as walks the user can follow, as far as the work has come
+  guidebook <slug> record            record the results the user pasted from the guidebook (works / something's wrong, per walk)
+  guidebook <slug> withdraw <walk> --by <name> --words "..."   take a mark back, in the user's own words
+  guidebook <slug> open <phase>      catch up a product begun before the guidebook: let one confirmed phase gain its layer
+  guidebook <slug> add <phase>       check that layer and seal it into the phase, which stays confirmed
   save <slug> [--note "what"]        commit and push the solution now
   sync                               bring this copy up to the product's branch (first thing in a new session)
   branch [name]                      the branch every session saves to; with a name, set it

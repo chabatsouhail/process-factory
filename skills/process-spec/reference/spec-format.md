@@ -26,7 +26,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 
 ```json
 {
-  "workshop_spec": 3,
+  "workshop_spec": 4,
   "version": 1,
   "solution": {},
   "goal": {},
@@ -38,7 +38,7 @@ Step and transition ids are unique across the whole spec, not per workflow or en
 }
 ```
 
-`version` is raised by the orchestrator when a confirmed spec is reopened. Do not change it by hand. `workshop_spec` is the number of this format: 3 since every system rule says whether it can refuse and the three wider questions are answered (`wider`). A spec written as 1 or 2 is still read.
+`version` is raised by the orchestrator when a confirmed spec is reopened. Do not change it by hand. `workshop_spec` is the number of this format: 4 since every numbered item says where it comes from (`from`, below) and the spec comes with its walks (`walks.json`). A spec written as 1, 2 or 3 is still read, and a product with such a spec has no guidebook until it is caught up.
 
 ## solution [complete]
 
@@ -205,6 +205,15 @@ When answered, put the user's answer in `answer` and work it into the model.
 ## glossary
 
 `{ "term", "definition" }`. The user's vocabulary, so every later agent names things the way the user does.
+
+## Where an item comes from
+
+Every numbered item, the steps of the workflows included, says whether the user said it or the team proposes it [complete]:
+
+- `"from": { "note": "notes/<file>", "words": "<their own words, as a quotation in that note has them>" }`: the user said it.
+- `"from": { "proposed": "<why the team proposes it>" }`: they did not say it.
+
+The rules for both, and the walks that are written with the spec (`walks.json`), are in the workshop rules: `skills/workshop-rules/reference/guidebook.md`. The two examples here carry both: `example-spec.json` with `example-walks.json` and `example-tasks.json`, `example-todo.json` with `example-todo-walks.json`.
 
 ## Where an item comes from (imported products only)
 

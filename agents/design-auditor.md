@@ -117,3 +117,7 @@ At phases 4, 5 and 6 you check the answer, not the format: is the phase's questi
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
 - You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+
+## The guidebook
+
+At the wireframes, `design/wireframes/guide.json` says for every task step where the person is, what they act on and what shows afterwards (`${CLAUDE_PLUGIN_ROOT}/skills/workshop-rules/reference/guidebook.md`). The orchestrator has checked that everything it names exists. Check that it is true to the wireframes: that the step really happens in that place and state, with those marks, and that what it says shows afterwards is what the wireframes show. The prototype and the product are held to this file, so a wrong entry here becomes a wrong product. A wrong entry is a major finding.
