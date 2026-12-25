@@ -158,7 +158,7 @@ test('in a takeover every auditor still passes first, decisions are recorded as 
   assert.match(after.out, /TAKEOVER 1 HAS ENDED: Tester wrote again/);
   assert.match(ws.run('takeover', 'decide', 'demo', '--kind', 'choice', '--text', 'One more thing decided for them.', '--why', 'It would have been convenient to decide this too.').out, /No takeover is running/);
   ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
-  ws.write('demo/design/wireframes/messages.json', { messages: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`MSG-0${i + 1}`, { en: 'Wording.' }])) });
+  ws.write('demo/design/wireframes/messages.json', { messages: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`MSG-0${i + 1}`, { fr: 'Wording.' }])) });
   ws.must('submit', 'demo', 'wireframes');
   passAll(ws, 'wireframes');
   assert.equal(nextOf(ws, 'demo').action, 'confirm', 'after their return a phase waits for their own yes again');

@@ -15,7 +15,7 @@ import {
 import * as PT from '../points.mjs';
 import { checkSpec, renderSpec, TAKEOVER_KINDS, takeoverMark } from '../spec.mjs';
 import { Refusal, live } from './base.mjs';
-import { listHelp, reworkProblems, writeBrief } from './brief.mjs';
+import { REWORK_RULE, listHelp, reworkAuditProblems, reworkProblems, writeBrief } from './brief.mjs';
 import {
   CHANGE_LABEL, MAX_ROUNDS_BEFORE_ESCALATION, MIN_DEPLOY_GUIDE_CHARS, MIN_REASON_CHARS, MIN_REPORT_BYTES, MIN_WHY_CHARS, PROTOTYPE_OVERLAY, context, now,
   refuse,
@@ -25,9 +25,9 @@ import { ALWAYS_REAUDIT, answerSpecQuestion, formatCheck, nextAction, printNext,
 import { editionProblems, guideBook, guideGate, guideHint, guideMarks, guidebookOn, writeReview } from './pages.mjs';
 import { completeImport, createSolution, extensionsProblems, importGates, requireUntouched, syncRunFolder } from './product.mjs';
 import { prove, releaseRun, runProofProblems } from './proof.mjs';
-import { counted, driftMessage, keepReport, loadSpec, log, ranAgent, ranCheck, requireCurrent, requireStage, systemChangedMessage } from './record.mjs';
+import { counted, driftMessage, keepReport, loadSpec, lockedFiles, log, ranAgent, ranCheck, requireCurrent, requireStage, systemChangedMessage } from './record.mjs';
 import {
-  TEST_READERS, countGaps, formatGaps, handInChecks, handInMark, keptSprints, leftToReview, loadTexts, reopenFrom, rerunLine, settleChange, settleTests,
+  TEST_READERS, countGaps, formatGaps, handInChecks, handInMark, helpQuoteProblems, keptSprints, leftToReview, loadTexts, reopenFrom, rerunLine, settleChange, settleTests,
   stageChange, testsReviewProblem, traceReport,
 } from './rerun.mjs';
 import { SECRET_HELP, buildSecrets, checkpoint, saveWork, sealFiles } from './saving.mjs';
@@ -261,6 +261,8 @@ export const commandsPhases = {
     if (stage.id === 'rollout') {
       const lacking = traceReport(ctx).gaps.rollout.actors_without_guide;
       if (lacking.length) refuse(`Everyone who uses the product can find out how to do their tasks and what to do when it refuses them. Nothing that ${phaseListFile('rollout')} names for the question "help" names: ${lacking.join(', ')}. Each person who uses the product has their help there, in a file that names their actor id: a guide of their own, or, where a separate guide would never reach them, a note that says where the help is inside the product and why.`);
+      const unquoted = helpQuoteProblems(ctx.solutionDir);
+      if (unquoted.length) refuse(`The help quotes each message exactly as the product words it (${MESSAGE_TEXTS}):\n${listed(unquoted)}\nCopy the wording as it stands, or leave the message id out of that file.`);
     }
     // An id of the spec this phase should name and does not is a gap. It
     // blocks the hand-in, unless the maker lists it with its reason.
@@ -290,6 +292,13 @@ export const commandsPhases = {
       const digests = PT.digestsOf(loadSpec(ctx.solutionDir));
       st.points_before = st.points_at ? st.points_at.digests : null;
       st.points_at = { round: st.round, digests };
+    }
+    // What each file of the phase held at each hand-in, so that a rework round
+    // can be told what changed.
+    {
+      const files = Object.fromEntries([...lockedFiles(ctx.rootDir, ctx.solutionDir, stage.id).files].map(([rel, file]) => [rel, sha256(fs.readFileSync(file)).slice(0, 16)]));
+      st.files_before = st.files_at && st.files_at.round !== st.round ? st.files_at : (st.files_before || null);
+      st.files_at = { round: st.round, files };
     }
     st.base = chainOf(ctx.state, stageIndex(stage.id) - 1);
     st.status = 'submitted';
@@ -365,6 +374,8 @@ export const commandsPhases = {
     for (const key of ['blocking', 'major', 'minor']) {
       if (read.listed[key] !== counts[key]) refuse(`Report ${opt.report} states ${counts[key]} ${key} finding(s) but lists ${read.listed[key]} under headings like "### F-1 (${key}) title". The auditor (${agent}) makes the two agree.`);
     }
+    const held = reworkAuditProblems(ctx, st, agent, read);
+    if (held.length) refuse(`Report ${opt.report} cannot be taken for round ${st.round}:\n${listed(held)}\n${REWORK_RULE} The auditor (${agent}) corrects its report. Nobody else edits it.`);
     const said = [];
     if (opt.verdict !== undefined && opt.verdict !== verdict) said.push(`--verdict ${opt.verdict} (the report says ${verdict})`);
     if (opt.target !== undefined && verdict === 'upstream' && opt.target !== read.target) said.push(`--target ${opt.target} (the report says ${read.target})`);
@@ -390,7 +401,7 @@ export const commandsPhases = {
     // The first verdict an auditor gives in a round stands.
     const prior = st.audits.find((a) => a.digest === digest && a.agent === agent);
     if (prior) refuse(`${agent} already reported on this round of "${stage.id}": ${prior.verdict}${prior.carried_from ? ' (carried from the round before)' : ''}, in ${prior.report}. The first verdict of a round stands. A fail is answered by the maker's rework and a new round, never by a second report.`);
-    const entry = { agent, verdict: effective, ...counts, report: reportRel, summary: (read.titles.slice(0, 3).join('; ') || (verdict === 'pass' ? 'no blocking or major finding' : 'see the report')), at: now(), round: st.round, digest };
+    const entry = { agent, verdict: effective, ...counts, late: read.late, report: reportRel, summary: (read.titles.slice(0, 3).join('; ') || (verdict === 'pass' ? 'no blocking or major finding' : 'see the report')), at: now(), round: st.round, digest };
     if (target) entry.target = target.id;
     if (stage.id === 'build' && TEST_READERS.includes(agent)) {
       // The Senior Software Engineer reads the QA Engineer's tests and the orchestrator's run of them, so it comes second.

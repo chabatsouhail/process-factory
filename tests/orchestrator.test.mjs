@@ -289,7 +289,7 @@ function writeWholeSystem(dir, slug) {
       typefaces: { value: 'system default', source: 'assumption', confirmed_words: 'Yes, the default typeface is fine.' },
       tone: { value: 'plain and direct', source: 'profile.md' },
     },
-    interface_languages: ['en'],
+    interface_languages: ['fr'],
     changelog: changelog(slug, 1),
   });
   file('tokens.json', { color: { primary: '#1d4ed8' }, space: { 1: '4px' } });
@@ -312,10 +312,10 @@ test('message wording is written with the wireframes, and tokens and wording are
   writeTexts(ws, 'demo', 3);
   let r = ws.run('submit', 'demo', 'wireframes');
   assert.ok(!r.ok);
-  assert.match(r.out, /Message MSG-04 has no wording in "en"/);
+  assert.match(r.out, /Message MSG-04 has no wording in "fr"/);
   writeTexts(ws, 'demo');
   const extra = ws.read('demo/design/wireframes/messages.json');
-  extra.messages['MSG-77'] = { en: 'Not in the catalog.' };
+  extra.messages['MSG-77'] = { fr: 'Not in the catalog.' };
   ws.write('demo/design/wireframes/messages.json', extra);
   assert.match(ws.run('submit', 'demo', 'wireframes').out, /words MSG-77, which the catalog/);
   writeTexts(ws, 'demo');
@@ -392,11 +392,11 @@ test('message wording is written with the wireframes, and tokens and wording are
   assert.match(r.out, /cannot be handed in: the interface code does not follow the design system\.[^]*The component "button" is built nowhere in the components folder, and marks of the wireframes resolve to it\.[^]*Mark MK-01 \(action "ask-leave"\) stands nowhere in the interface code/);
   // The generated files are written by the orchestrator at every hand-in: nobody has to remember to.
   for (const [rel, content] of Object.entries(F.productFiles())) project(rel, content);
-  project('app/messages.json', JSON.stringify({ messages: { 'MSG-02': { en: 'Retyped by hand.' } } }));
+  project('app/messages.json', JSON.stringify({ messages: { 'MSG-02': { fr: 'Retyped by hand.' } } }));
   passSprints(ws, 'demo');
   const generated = JSON.parse(fs.readFileSync(path.join(ws.dir, 'app/messages.json'), 'utf8'));
-  assert.equal(generated.messages['MSG-02'].en, 'Wording of MSG-02.');
-  assert.deepEqual(generated.languages, ['en']);
+  assert.equal(generated.messages['MSG-02'].fr, 'Wording of MSG-02.');
+  assert.deepEqual(generated.languages, ['fr']);
   assert.match(fs.readFileSync(path.join(ws.dir, 'app/tokens.css'), 'utf8'), /--color-action: var\(--primitive-blue-700\);/);
   assert.match(fs.readFileSync(path.join(ws.dir, 'app/components.css'), 'utf8'), /\[data-ds="button"\]/);
   ws.must('submit', 'demo', 'build');

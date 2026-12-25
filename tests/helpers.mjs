@@ -474,7 +474,7 @@ function writeRules(ws, slug, version = 1, { patterns, refused } = {}) {
       name: { value: 'Demo', source: 'profile.md' },
       tone: { value: 'plain and direct', source: 'assumption', confirmed_words: 'Yes, plain and direct is right.' },
     },
-    interface_languages: ['en'],
+    interface_languages: ['fr'],
     changelog: changelog(slug, version),
   });
   put(ws, slug, F.directionFiles({ patterns, refused }));
@@ -523,7 +523,7 @@ function writeDirection(ws, slug, { messages, iface = SCREENS } = {}) {
   if (iface) ws.write(`${slug}/design/direction/interface.json`, iface);
   for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
   ws.write(`${slug}/design/direction/messages.json`, {
-    languages: ['en'],
+    languages: ['fr'],
     messages: (messages || ALL_COVERS).map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })),
   });
 }
@@ -560,7 +560,7 @@ const confirmTasks = built('confirmTasks', function confirmTasks(ws, slug, tasks
 });
 
 function writeTexts(ws, slug, n = ALL_COVERS.length) {
-  ws.write(`${slug}/design/wireframes/messages.json`, { messages: Object.fromEntries(Array.from({ length: n }, (_, i) => [msgId(i), { en: `Wording of ${msgId(i)}.` }])) });
+  ws.write(`${slug}/design/wireframes/messages.json`, { messages: Object.fromEntries(Array.from({ length: n }, (_, i) => [msgId(i), { fr: `Wording of ${msgId(i)}.` }])) });
 }
 
 const confirmWireframes = built('confirmWireframes', function confirmWireframes(ws, slug) {

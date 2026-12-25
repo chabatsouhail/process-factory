@@ -494,6 +494,45 @@ export function loadMessages(solutionDir) {
 }
 // The wording of every message, design/wireframes/messages.json: one text per
 // message of the catalog and per interface language.
+// The help quotes a message as the product words it: wherever a help file
+// names a message, the wording of that message stands in the same file, in one
+// of the languages of the catalog.
+export function helpQuoteProblems(solutionDir) {
+  const loaded = loadTexts(solutionDir);
+  const help = readPhaseList(solutionDir, 'rollout').filesFor('help');
+  const plain = (t) => String(t).normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim();
+  const out = [];
+  for (const rel of help.length ? help : ['rollout/guides']) for (const file of listFiles(path.resolve(solutionDir, rel))) {
+    let content;
+    try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    const text = plain(content);
+    for (const id of [...new Set(content.match(/\bMSG-\d{2,}\b/g) || [])]) {
+      const wordings = Object.values(loaded.texts[id] || {}).filter((t) => typeof t === 'string' && t.trim());
+      if (!wordings.length) { out.push(`${path.relative(solutionDir, file).split(path.sep).join('/')} names ${id}, and ${MESSAGE_TEXTS} holds no wording for it.`); continue; }
+      if (!wordings.some((t) => text.includes(plain(t)))) out.push(`${path.relative(solutionDir, file).split(path.sep).join('/')} names ${id} without its wording: “${wordings[0]}”.`);
+    }
+  }
+  return out;
+}
+
+// The languages of the catalog against the language the spec names. The spec
+// holds it in the user's words, so each code is looked for under every name
+// the language goes by.
+const LANGUAGE_CODES = 'aa ab af ak am an ar as av ay az ba be bg bi bm bn bo br bs ca ce ch co cr cs cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ig ii ik is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt ug uk ur uz ve vi vo wa wo xh yi yo za zh zu'.split(' ');
+export function languageProblems(uiLanguage, codes) {
+  const text = ` ${String(uiLanguage || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  if (!text.trim()) return [];
+  const namesOf = (code) => {
+    const base = code.toLowerCase().split(/[-_]/)[0];
+    const names = new Set([base, code.toLowerCase()]);
+    for (const loc of LANGUAGE_CODES) { try { const n = new Intl.DisplayNames([loc], { type: 'language' }).of(base); if (n && n.toLowerCase() !== base) names.add(n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()); } catch { /* a locale this Node does not know */ } }
+    return [...names].filter((n) => n.length > 1);
+  };
+  const out = [];
+  for (const code of codes) if (!namesOf(code).some((n) => text.includes(` ${n} `))) out.push(`The catalog of messages is written for "${code}" (${(() => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code.split(/[-_]/)[0]); } catch { return code; } })()}), and the interface language of the spec, “${String(uiLanguage).trim()}”, does not name it.`);
+  return out;
+}
+
 export function loadTexts(solutionDir) {
   const catalog = loadMessages(solutionDir);
   const file = path.join(solutionDir, MESSAGE_TEXTS);

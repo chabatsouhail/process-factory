@@ -74,7 +74,7 @@ const product = built('product', function product(ws, { slug = 'demo', until = '
   writeRules(ws, slug, 1, { refused: Object.values(EXT_RULE) });
   for (const f of ['interaction.md', 'content-guide.md']) ws.write(`${slug}/design/direction/${f}`, `# ${f}\n`);
   ws.write(`${slug}/design/direction/interface.json`, SCREENS);
-  ws.write(`${slug}/design/direction/messages.json`, { languages: ['en'], messages: COVERS.map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })) });
+  ws.write(`${slug}/design/direction/messages.json`, { languages: ['fr'], messages: COVERS.map((covers, i) => ({ id: msgId(i), covers, says: 'What happened and what to do.' })) });
   passSteps(ws, slug);
   ws.must('submit', slug, 'design-direction');
   passAndConfirm(ws, slug, 'design-direction');

@@ -43,6 +43,44 @@ export function findingsOf(ctx, reports) {
   }
   return out;
 }
+// A round that answers a failed audit, in any phase.
+export const isRework = (st) => Boolean(st.last_failure && st.last_failure.round === st.round - 1);
+// The files of the phase that this hand-in changed against the one that failed.
+export function changedFiles(st) {
+  if (!isRework(st) || !st.files_at || !st.files_before || st.files_before.round !== st.round - 1) return null;
+  const now_ = st.files_at.files;
+  const was = st.files_before.files;
+  const own = (rel) => !rel.startsWith('reports/');
+  return {
+    changed: Object.keys(now_).filter((rel) => own(rel) && rel in was && was[rel] !== now_[rel]).sort(),
+    added: Object.keys(now_).filter((rel) => own(rel) && !(rel in was)).sort(),
+    removed: Object.keys(was).filter((rel) => own(rel) && !(rel in now_)).sort(),
+  };
+}
+export const REWORK_RULE = 'A round that answers a failed audit is held to that audit. Each blocking or major finding says, on a line of its own under its heading, which of two kinds it is: "Kind: not fixed: F-<n>", for a finding of your own report of the round before that still stands, or "Kind: from the rework: <file>", for a fault in a file this hand-in changed (the brief lists them). A point you see only now, in a part the rework did not touch, is written with the heading "### F-<n> (late) <short title>": it counts among the minor findings, does not hold the phase back, is shown to the user at the confirmation and travels to the next phase. Only what makes the work unusable is blocking whenever it is seen.';
+// What a report of a rework round must hold for each finding that fails it.
+export function reworkAuditProblems(ctx, st, agent, read) {
+  const out = [];
+  if (!isRework(st)) {
+    for (const f of read.findings.filter((x) => x.severity === 'late')) out.push(`${f.id} is marked "late", and this is not a round that answers a failed audit: in a first round every point has its severity.`);
+    return out;
+  }
+  const mine = [...findingsOf(ctx, st.last_failure.reports)].find(([a]) => a === agent);
+  const before = mine ? mine[1] : new Set();
+  const files = changedFiles(st);
+  const touched = files ? new Set([...files.changed, ...files.added, ...files.removed]) : null;
+  for (const f of read.findings.filter((x) => x.severity === 'major' || x.severity === 'blocking')) {
+    if (!f.kind) { if (f.severity === 'major') out.push(`${f.id} (major) has no "Kind:" line.`); continue; }
+    if (f.kind === 'not fixed') {
+      const ids = (f.about.match(/F-\d+/gi) || []).map((x) => x.toUpperCase());
+      if (!ids.length || !ids.every((id) => before.has(id))) out.push(`${f.id} says "not fixed: ${f.about}", and ${before.size ? `your report of round ${st.last_failure.round} holds ${[...before].join(', ')}` : `you failed nothing in round ${st.last_failure.round}`}.`);
+    } else if (touched) {
+      const named = [...touched].filter((rel) => f.about.includes(rel) || f.about.includes(path.basename(rel)));
+      if (!named.length) out.push(`${f.id} says "from the rework: ${f.about}", and that names no file this hand-in changed (${[...touched].join(', ') || 'it changed none'}).`);
+    }
+  }
+  return out;
+}
 // A hand-in that answers a failed audit adds nothing but what a finding asked
 // for, or what the user said.
 export function reworkProblems(ctx, st, spec) {
@@ -109,6 +147,12 @@ export function writeBrief(ctx, stageId, { digest, round, sprint = null }) {
   const { state } = ctx;
   const lines = [`# Brief for the auditors of ${phaseName(stageId)}${sprint ? `, sprint ${sprint.id}` : ''}, round ${round}`, '', `Written by the orchestrator at this hand-in (${now()}). Nobody edits it. It replaces the commands an auditor would run.`, ''];
   lines.push('## The hand-in', '', `Fingerprint of the files handed in: ${handInMark(digest)}`, 'A report is of this round, and says so in its first heading.', '');
+  const stNow = state.stages[stageId];
+  if (!sprint && stNow && isRework(stNow)) {
+    const files = changedFiles(stNow);
+    const say = (label, list) => (list.length ? [`- ${label}: ${list.join(', ')}`] : []);
+    lines.push('## This round answers a failed audit', '', `Round ${stNow.last_failure.round} failed: ${stNow.last_failure.reports.join(', ')}.`, ...(files ? [...say('Changed', files.changed), ...say('New', files.added), ...say('Gone', files.removed), ...(files.changed.length + files.added.length + files.removed.length ? [] : ['- No file of the phase differs from the hand-in that failed.'])] : []), '', 'First say for each finding of your own report of that round whether it is closed. Then audit what changed. What did not change was audited in that round.', '', REWORK_RULE, '');
+  }
   // What the orchestrator settled itself, so that no auditor spends a run on it.
   const own = [];
   if (sprint) {

@@ -83,6 +83,25 @@ What this product needs in this phase that your checklist does not ask about, ea
 
 **What else this product needs** is required in every report, and is answered from the three questions of that section in the workshop rules. For an auditor they read: which sentence of the user's notes or item of the spec does nothing in this phase answer; what did this product need that a `[starting points]` list of your checklist did not name; which narrow question should your checklist have asked of this product. A point the work lacks is also a finding, with its severity. A point the work already has is written here all the same, so that the user sees it was looked for.
 
-Keep the first heading, the "Verdict:" line and the "Findings:" line exactly in this form, once each, and give every finding a heading of the form `### F-<n> (blocking|major|minor) <short title>`. The three counts equal the number of findings listed under each severity. The orchestrator checks all of this before it records your audit.
+Keep the first heading, the "Verdict:" line and the "Findings:" line exactly in this form, once each, and give every finding a heading of the form `### F-<n> (blocking|major|minor) <short title>` (`late` in place of the severity only as the section below says). The three counts equal the number of findings listed under each severity. The orchestrator checks all of this before it records your audit.
 
-On a second or later round, check every finding of the previous round first and say for each whether it is closed. Then run your whole checklist again, because a fix can break something else.
+## A round that answers a failed audit [complete]
+
+Your first round is where you run your whole checklist, on the whole work. Be complete then: what you do not find in round 1 cannot fail the phase later.
+
+A round that answers a failed audit is held to that audit. The brief names the reports that failed and the files this hand-in changed.
+
+1. Say for each finding of your own report of the round before whether it is closed.
+2. Audit what changed, with your whole checklist: a fix can break something else, and a fault the fix brought in is yours to find.
+3. Do not audit again what did not change.
+
+Each blocking or major finding of such a round says which of two kinds it is, on a line of its own under its heading:
+
+- `Kind: not fixed: F-<n>`: a finding of your own report of the round before still stands.
+- `Kind: from the rework: <file>`: a fault in a file this hand-in changed.
+
+A point you see only now, in a part the rework did not touch, is written with the heading `### F-<n> (late) <short title>`. It counts among your minor findings in the "Findings:" line, does not hold the phase back, is shown to the user at the confirmation and travels to the next phase. Say plainly that you should have seen it earlier. Only what makes the work unusable is blocking whenever it is seen.
+
+The check of a step of the design system follows the same rule. There the files that changed are the files of the step, and a hand-in that answers the Product Manager's reason for sending the step back, not a finding of yours, has nothing that is "not fixed".
+
+The orchestrator refuses a report of such a round whose major finding names no kind, names a finding your earlier report does not hold, or names a file the hand-in did not change.

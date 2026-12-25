@@ -1307,10 +1307,19 @@ export function readAuditReport(text) {
   if (findings.length !== 1) problems.push(findings.length ? 'it has more than one "Findings:" line' : 'it has no line "Findings: <b> blocking, <m> major, <n> minor"');
   const listed = { blocking: 0, major: 0, minor: 0 };
   const titles = [];
-  for (const m of text.matchAll(/^#{2,4}[ \t]*F-\d+[ \t]*\((blocking|major|minor)\)[ \t]*(.*)$/gmi)) {
-    listed[m[1].toLowerCase()] += 1;
-    if (m[2].trim()) titles.push(m[2].trim());
-  }
+  // Each finding with what stands under it. "late" is a point seen only in a
+  // later round, in a part the rework did not touch: it counts as minor.
+  const findingList = [];
+  const heads = [...text.matchAll(/^#{2,4}[ \t]*(F-\d+)[ \t]*\((blocking|major|minor|late)\)[ \t]*(.*)$/gmi)];
+  heads.forEach((m, i) => {
+    const severity = m[2].toLowerCase();
+    listed[severity === 'late' ? 'minor' : severity] += 1;
+    if (m[3].trim() && severity !== 'late') titles.push(m[3].trim());
+    const rest = text.slice(m.index + m[0].length, i + 1 < heads.length ? heads[i + 1].index : text.length);
+    const body = rest.split(/^#{1,4}[ \t]/m)[0];
+    const kind = body.match(/^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?Kind:(?:\*\*)?[ \t]*(not fixed|from the rework)[ \t]*:?[ \t]*(.*)$/mi);
+    findingList.push({ id: m[1].toUpperCase(), severity, title: m[3].trim(), kind: kind ? kind[1].toLowerCase() : null, about: kind ? kind[2].trim() : '' });
+  });
   const target = verdicts[0] ? (verdicts[0][2].match(/target:\s*([a-z-]+)/i) || [])[1] || null : null;
   // The round a report is of, from its first heading. A report of an earlier
   // round is never taken for this one, wherever the file comes from.
@@ -1325,6 +1334,8 @@ export function readAuditReport(text) {
     counts: findings[0] ? { blocking: Number(findings[0][1]), major: Number(findings[0][2]), minor: Number(findings[0][3]) } : null,
     listed,
     titles,
+    findings: findingList,
+    late: findingList.filter((f) => f.severity === 'late').map((f) => f.title || f.id),
   };
 }
 

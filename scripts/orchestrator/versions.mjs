@@ -16,7 +16,7 @@ import { MIN_REASON_CHARS, SOLUTION_TOKENS, now, refuse, tryState } from './core
 import { placesOf, planInterface } from './handin.mjs';
 import { DESIGN_SYSTEM_TEMPLATE } from './next.mjs';
 import { loadSpec, solutions, wordsAreTheirs } from './record.mjs';
-import { countGaps, formatGaps, loadMessages, short, traceReport } from './rerun.mjs';
+import { countGaps, formatGaps, languageProblems, loadMessages, short, traceReport } from './rerun.mjs';
 import { sealFiles } from './saving.mjs';
 import { conforms, readAsOf, solutionModel, stepsProblems, writeDesignGenerated } from './system.mjs';
 
@@ -167,6 +167,7 @@ export function validateDirection(ctx) {
   problems.push(...interfaceAnswers(solutionDir).problems);
   const spec = loadSpec(solutionDir);
   if (!String((spec.technology || {}).ui_language || '').trim()) problems.push('ASK USER interface language: the spec names no interface language, so the languages of the message catalog have no source.');
+  for (const p of languageProblems((spec.technology || {}).ui_language, catalog.languages)) problems.push(`${p} The languages of design/direction/messages.json are the ones the user named: no more and no other. If the user wants another, that is a change to the spec.`);
   const known = new Set(Object.values(specIds(spec)).flat());
   for (const m of catalog.messages) for (const id of m.covers) if (!known.has(id)) problems.push(`Message ${m.id} covers unknown id "${id}".`);
   const group = traceReport(ctx).gaps[DIRECTION_STAGE];

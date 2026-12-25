@@ -60,6 +60,42 @@ test('the first verdict of a round stands', () => {
   assert.match(record(ws, 'demo', 'spec', 'domain-guardian'), /failed its audit/);
 });
 
+test('a round that answers a failed audit is held to it: a major finding is not fixed or from the rework, and a point seen late travels', () => {
+  const ws = workspace();
+  specInAudit(ws);
+  ws.must('submit', 'demo', 'spec');
+  const report = (round, verdict, counts, findings) => `# spec audit by spec-auditor, round ${round}\n\nVerdict: ${verdict}\nFindings: ${counts}\n\n## Checked\n${FILLER}\n\n## Findings\n\n${findings}\n\n${NOTHING_ELSE}`;
+  const audit = (round) => ws.run('audit', 'demo', 'spec', '--agent', 'spec-auditor', '--report', `reports/spec/spec-auditor-r${round}.md`);
+  // In a first round every point has its severity: nothing is late yet.
+  ws.write('demo/reports/spec/spec-auditor-r1.md', report(1, 'pass', '0 blocking, 0 major, 1 minor', `### F-1 (late) The copy is not dated\n${FILLER}`));
+  assert.match(audit(1).out, /REFUSED[^]*F-1 is marked "late", and this is not a round that answers a failed audit/);
+  ws.write('demo/reports/spec/spec-auditor-r1.md', report(1, 'fail', '0 blocking, 1 major, 0 minor', `### F-1 (major) Nothing says who may cancel\n${FILLER}`));
+  assert.ok(audit(1).ok);
+  record(ws, 'demo', 'spec', 'domain-guardian');
+  // Round 2 answers that audit.
+  ws.must('begin', 'demo', 'spec');
+  const spec = ws.read('demo/spec.json');
+  spec.rules[0].statement = `${spec.rules[0].statement} `.trimEnd() + ' Counted in working days.';
+  ws.write('demo/spec.json', spec);
+  ws.must('submit', 'demo', 'spec');
+  const brief = fs.readFileSync(path.join(ws.root, 'demo/reports/spec/brief-r2.md'), 'utf8');
+  assert.match(brief, /## This round answers a failed audit[^]*- Changed: [^\n]*spec\.json/);
+  // A major finding of such a round says which kind it is, and the kind is checked.
+  ws.write('demo/reports/spec/spec-auditor-r2.md', report(2, 'fail', '0 blocking, 1 major, 0 minor', `### F-1 (major) The glossary lacks a term\n${FILLER}`));
+  assert.match(audit(2).out, /REFUSED[^]*F-1 \(major\) has no "Kind:" line[^]*is written with the heading "### F-<n> \(late\)/);
+  ws.write('demo/reports/spec/spec-auditor-r2.md', report(2, 'fail', '0 blocking, 1 major, 0 minor', `### F-1 (major) The glossary lacks a term\n- Kind: not fixed: F-7\n${FILLER}`));
+  assert.match(audit(2).out, /REFUSED[^]*F-1 says "not fixed: F-7", and your report of round 1 holds F-1/);
+  ws.write('demo/reports/spec/spec-auditor-r2.md', report(2, 'fail', '0 blocking, 1 major, 0 minor', `### F-1 (major) The glossary lacks a term\n- Kind: from the rework: design/tasks.json\n${FILLER}`));
+  assert.match(audit(2).out, /REFUSED[^]*names no file this hand-in changed/);
+  // Seen only now, in a part the rework did not touch: it counts as minor and does not hold the phase back.
+  ws.write('demo/reports/spec/spec-auditor-r2.md', report(2, 'pass', '0 blocking, 0 major, 2 minor', `### F-1 (late) The glossary lacks a term\n${FILLER}\n\n### F-2 (minor) A comma\n${FILLER}`));
+  assert.ok(audit(2).ok);
+  record(ws, 'demo', 'spec', 'domain-guardian');
+  const next = nextOf(ws, 'demo');
+  assert.equal(next.action, 'confirm');
+  assert.match(next.message, /Seen late: points an auditor saw only in a later round[^]*- The glossary lacks a term \(Lead Business Analyst, reports\/spec\/spec-auditor-r2\.md\)/);
+});
+
 test('a session opened above the project still counts what the user writes', () => {
   // Its own parent folder: a session above several projects reaches each of them.
   const ws = workspace(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-above-')));

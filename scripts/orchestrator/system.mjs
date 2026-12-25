@@ -10,6 +10,7 @@ import {
 } from '../lib.mjs';
 import { specIds } from '../spec.mjs';
 import { MIN_REASON_CHARS, MIN_REPORT_BYTES, MIN_WHY_CHARS, now, refuse } from './core.mjs';
+import { REWORK_RULE } from './brief.mjs';
 import { planInterface } from './handin.mjs';
 import { makerLine } from './next.mjs';
 import { counted, keepReport, loadSpec, log, ranAgent, ranCheck, requireCurrent } from './record.mjs';
@@ -246,11 +247,28 @@ export function stepChecked(ctx, opt) {
   const heading = text.split(/\r?\n/).find((line) => /^#\s/.test(line)) || '';
   if (!new RegExp(`\\bstep ${step.n}\\b`, 'i').test(heading)) refuse(`Report ${opt.report} does not name the step in its first heading. It reads "# Step ${step.n} audit by design-auditor, round ${rec.round}".`);
   for (const key of ['blocking', 'major', 'minor']) if (read.listed[key] !== read.counts[key]) refuse(`Report ${opt.report} states ${read.counts[key]} ${key} finding(s) but lists ${read.listed[key]} under headings like "### F-1 (${key}) title".`);
+  // A round of a step that answers a failed check, or the Product Manager's
+  // reason for sending it back, is held to that: see REWORK_RULE.
+  {
+    const answers = rec.last_failure && rec.last_failure.round === rec.round - 1 ? rec.last_failure : null;
+    const held = [];
+    if (!answers) for (const f of read.findings.filter((x) => x.severity === 'late')) held.push(`${f.id} is marked "late", and this is the first check of this hand-in's line: every point has its severity.`);
+    else {
+      let before = new Set();
+      if (answers.report) { try { before = new Set(readAuditReport(fs.readFileSync(path.join(ctx.solutionDir, answers.report), 'utf8')).findings.map((f) => f.id)); } catch { /* the earlier report is gone: nothing can be "not fixed" */ } }
+      for (const f of read.findings.filter((x) => x.severity === 'major')) {
+        if (!f.kind) held.push(`${f.id} (major) has no "Kind:" line.`);
+        else if (f.kind === 'not fixed') { const ids = (f.about.match(/F-\d+/gi) || []).map((x) => x.toUpperCase()); if (!ids.length || !ids.every((id) => before.has(id))) held.push(`${f.id} says "not fixed: ${f.about}", and ${before.size ? `the report of round ${answers.round} holds ${[...before].join(', ')}` : `round ${answers.round} was sent back by the ${LEAD_ROLE}, not by a finding of yours`}.`); }
+        else if (!step.files.some((rel) => f.about.includes(rel) || f.about.includes(path.basename(rel)))) held.push(`${f.id} says "from the rework: ${f.about}", and that names no file of this step (${step.files.join(', ')}).`);
+      }
+    }
+    if (held.length) refuse(`Report ${opt.report} cannot be taken for round ${rec.round} of ${stepLabel(row)}:\n- ${held.join('\n- ')}\n${REWORK_RULE} For a step, the files this hand-in changed are the files of the step. The checker corrects its report. Nobody else edits it.`);
+  }
   if (stepCheck(ctx, step).digest !== rec.digest) refuse(`The files of ${stepLabel(row)} changed after it was handed in. Run: step ${ctx.slug} submit again, and the checker reads what is there now.`);
   const pass = read.verdict === 'pass';
   if (pass && (read.counts.blocking || read.counts.major)) refuse(`A pass with ${read.counts.blocking} blocking and ${read.counts.major} major finding(s) is not a pass.`);
   if (!pass && !read.counts.blocking && !read.counts.major) refuse(`A ${read.verdict} verdict names at least one blocking or major finding.`);
-  rec.check = { agent, verdict: pass ? 'pass' : 'fail', report: reportRel, summary: read.titles.slice(0, 3).join('; ') || (pass ? 'no blocking or major finding' : 'see the report'), at: now(), round: rec.round };
+  rec.check = { agent, verdict: pass ? 'pass' : 'fail', late: read.late, report: reportRel, summary: read.titles.slice(0, 3).join('; ') || (pass ? 'no blocking or major finding' : 'see the report'), at: now(), round: rec.round };
   keepReport(ctx, reportRel);
   if (pass) rec.status = 'checked';
   else { rec.status = 'back'; rec.backs = (rec.backs || 0) + 1; rec.last_failure = { round: rec.round, by: agent, report: reportRel, summary: rec.check.summary }; }
@@ -261,7 +279,7 @@ export function stepChecked(ctx, opt) {
   checkpoint(ctx, `${phaseWord(stageId)} ${stageIndex(stageId) + 1} ${stageId}, step ${step.n} checked: ${rec.check.verdict}`);
   if (asked) console.log(`${agent} raised domain questions in ${reportRel}, kept as ${asked}. They go to the user, and no phase can be confirmed while one is open.`);
   console.log(pass
-    ? `${stepLabel(row)} passed its check. Now you, the ${LEAD_ROLE}, read the step and the report (${reportRel}) and decide: step ${ctx.slug} confirm --why "<why it serves this product, in full sentences>", or step ${ctx.slug} back --why "<what must change>".`
+    ? `${stepLabel(row)} passed its check. Now you, the ${LEAD_ROLE}, read the step and the report (${reportRel}) and decide: step ${ctx.slug} confirm --why "<why it serves this product, in full sentences>", or step ${ctx.slug} back --why "<what must change>".${read.late.length ? ` The ${read.late.length} point(s) the checker marked "late" are no reason to send the step back: they travel with the phase and the user sees them at the confirmation.` : ''}`
     : `${stepLabel(row)} failed its check (${reportRel}). The ${who('design-lead')} answers every finding, then: step ${ctx.slug} submit. Run: next ${ctx.slug}`);
 }
 export function stepDecide(ctx, opt, confirm) {

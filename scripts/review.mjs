@@ -670,7 +670,7 @@ function reportsOf(solutionDir, dirRel) {
 }
 
 function findingsOf(text) {
-  return splitAt(text, (level) => level <= 4).filter((p) => /^F-\d+\s*\((blocking|major|minor)\)/i.test(p.title));
+  return splitAt(text, (level) => level <= 4).filter((p) => /^F-\d+\s*\((blocking|major|minor|late)\)/i.test(p.title));
 }
 
 function checksTab(ctx) {

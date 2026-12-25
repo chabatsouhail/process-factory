@@ -151,3 +151,14 @@ test('what an agent run used is read from its own transcript', async () => {
   assert.deepEqual(sum.tokens, used.tokens);
   assert.equal(sum.minutes, 3);
 });
+
+test('the languages of the catalog are the ones the spec names, under whatever name the user gave them', async () => {
+  const { languageProblems } = await import('../scripts/orchestrator/rerun.mjs');
+  assert.deepEqual(languageProblems('everything has to be in French', ['fr']), []);
+  assert.deepEqual(languageProblems('Français et arabe', ['fr', 'ar']), []);
+  assert.deepEqual(languageProblems('Deutsch', ['de-CH']), []);
+  assert.match(languageProblems('French', ['en'])[0], /written for "en" \(English\), and the interface language of the spec, “French”, does not name it/);
+  assert.equal(languageProblems('French and Arabic', ['fr', 'ar', 'en']).length, 1);
+  // A spec that names none is asked about elsewhere.
+  assert.deepEqual(languageProblems('', ['en']), []);
+});

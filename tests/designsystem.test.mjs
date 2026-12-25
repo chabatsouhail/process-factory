@@ -82,7 +82,15 @@ test('a step of the design system: one builds it, another checks it, a third con
   assert.match(next.instruction, /This work was sent back 2 times, so dispatch the Head of Design with effort "xhigh" for this run\./);
   revise('twice');
   ws.must('step', 'demo', 'submit');
-  assert.match(stepCheck(ws, 1, 3, 'fail').out, /failed its check/);
+  // This hand-in answers what the step was sent back for, so its check is held to that:
+  // a major point is either an earlier one that is not fixed or comes from what changed.
+  const r3 = 'reports/design-direction/steps/step-1-r3.md';
+  const major = (kind) => STEP_REPORT(1, 3).replace('Findings: 0 blocking, 0 major, 0 minor', 'Findings: 0 blocking, 1 major, 0 minor').replace('Verdict: pass', 'Verdict: fail').replace('## Checked', `## Findings\n\n### F-1 (major) The third principle has no object\n${kind}It names no task and no person of the spec, so nobody can tell when it is broken.\n\n## Checked`);
+  const check3 = (kind) => { ws.write(`demo/${r3}`, major(kind)); return ws.run('step', 'demo', 'check', '--agent', 'design-auditor', '--report', r3).out; };
+  assert.match(check3(''), /F-1 \(major\) has no "Kind:" line/);
+  assert.match(check3('Kind: not fixed: F-1\n'), /round 2 was sent back by the Product Manager, not by a finding of yours/);
+  assert.match(check3('Kind: from the rework: design/tokens.css\n'), /names no file of this step/);
+  assert.match(check3('Kind: from the rework: principles.md\n'), /failed its check/);
   // Sent back three times: a stronger model as well.
   next = nextOf(ws, 'demo');
   assert.deepEqual([next.dispatch.sent_back, next.dispatch.effort, next.dispatch.model], [3, 'xhigh', 'fable']);

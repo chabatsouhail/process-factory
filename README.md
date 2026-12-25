@@ -4,7 +4,7 @@ A workshop that takes a software solution from idea to finished project. You tal
 
 Every piece of software serves a process that someone goes through: keeping a to-do list is one, and running a company's leave requests is another. Atelier is built on the Process Approach Model, which starts from that process and not from screens or code. The product can be anything from a notepad for one person to a system for a whole company, with screens or without.
 
-It is a Claude Code plugin: skills, fifteen agents, hooks and an orchestrator script, packaged together. This is version 0.23.0.
+It is a Claude Code plugin: skills, fifteen agents, hooks and an orchestrator script, packaged together. This is version 0.24.0.
 
 Two other files hold what this one leaves out: [how it works, in detail](docs/how-it-works.md) and the [reference](docs/reference.md) of files, commands, models and limits.
 

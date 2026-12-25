@@ -534,6 +534,11 @@ test('a product with no screen, no server and no database goes through all nine 
   ws.must('begin', S, 'rollout');
   put('rollout/first-week.md', '# The first week\n\nA-01 starts on a day they choose and notes what bothers them.\n');
   put('rollout/help-text.md', `# What "todo help" prints, for A-01\n\n${X.TODO_TASKS.tasks.map((t) => `${t.id} ${t.name}.`).join(' ')} ${msgs.join(' ')}\n`);
+  // The help quotes a message as the product words it.
+  put('lists/rollout.json', X.list('rollout', [['first', 'rollout/first-week.md', 'x'.repeat(40)], ['watch', 'rollout/first-week.md', 'y'.repeat(40)], ['help', 'rollout/help-text.md', 'z'.repeat(40)]], { leaves_out: [{ answers: 'everyone', why: 'A-01 is the only person who gets it, as the actors of the spec say, so there is nobody after the first release.' }] }));
+  report('rollout', 'rollout-planner');
+  assert.match(ws.run('submit', S, 'rollout').out, /REFUSED[^]*rollout\/help-text\.md names MSG-01 without its wording: “A task needs a text\.”/);
+  put('rollout/help-text.md', `# What "todo help" prints, for A-01\n\n${X.TODO_TASKS.tasks.map((t) => `${t.id} ${t.name}.`).join(' ')} ${Object.entries(X.TODO_WORDING).map(([id, text]) => `${id}: “${text}”`).join(' ')}\n`);
   put('lists/rollout.json', X.list('rollout', [
     ['first', 'rollout/first-week.md', 'The one user starts on a day they choose, with the tasks they had on paper typed in.'],
     ['watch', 'rollout/first-week.md', 'They note what bothers them for a week; a lost task is corrected at once.'],

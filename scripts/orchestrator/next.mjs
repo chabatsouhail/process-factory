@@ -142,6 +142,9 @@ export function confirmMessage(ctx, stage, st, { page, minors, settled, stepWhys
   if (stepWhys.length) lines.push('', 'The steps of the design system were confirmed for you while the phase was built, for these reasons:', ...stepWhys.map((w) => `- ${w}`));
   if (settled.length) lines.push('', 'Questions that were closed without asking you, and why:', ...settled.map((q) => `- ${q.id}: ${q.reason}`));
   if (minors) lines.push('', `${minors} minor finding(s) travel with this phase: ${[...new Set(st.audits.filter((a) => a.minor).map((a) => a.report))].join(', ')}.`);
+  const late = st.audits.flatMap((a) => (a.late || []).map((t) => `- ${t} (${roleTitle(a.agent)}, ${a.report})`));
+  for (const r of stepBoard(ctx, stage.id).rows) for (const t of (r.check && r.check.late) || []) late.push(`- ${t} (${roleTitle(r.check.agent)}, step ${r.n}, ${r.check.report})`);
+  if (late.length) lines.push('', 'Seen late: points an auditor saw only in a later round, in a part the rework had not touched. They did not hold the phase back. Say if one of them should be dealt with before you confirm:', ...late);
   if (elsePoints.length) lines.push('', 'What this product may need that nobody was asked for:', ...elsePoints);
   const order = pipelineOf(ctx.state);
   const after = order[order.findIndex((x) => x.id === stage.id) + 1];

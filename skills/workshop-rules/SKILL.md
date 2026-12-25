@@ -404,4 +404,4 @@ End your work with a report, also saved as `reports/<stage>/<agent>-r<round>.md`
 
 Use exactly these headings (`## For the user`, `## Decisions`, `## Domain questions`, `## What else this product needs`): the orchestrator reads the report by them, and refuses a hand-in without the report or without the last section.
 
-When you rework after a failed audit, answer every finding in the audit report by id: fixed and where, or why it does not apply.
+When you rework after a failed audit, answer every finding in the audit report by id: fixed and where, or why it does not apply. A rework is held to its findings: change what a finding asks for and nothing else, with the smallest change that closes it, and leave every other part exactly as it was audited. Before you write a fix, read it against the neighbouring rules of your own work, because the auditors audit what you changed with their whole checklist, and a fix that opens a new fault costs another round. In phase 1 the orchestrator refuses a statement that is new and answers no finding. In every phase it tells the auditors which files you changed, and they audit those and not the rest.
