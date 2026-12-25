@@ -6,8 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, SCREENS, RELEASE, ALL_COVERS, msgId, record, handIn, passAndConfirm, confirmTasks, confirmVisual, writeRules, writeTexts, nextOf, sprintHandIn, sprintCheck, mustProve,
-  RISK, NOTHING_ELSE, F, put, passSteps,
-} from './helpers.mjs';
+  RISK, NOTHING_ELSE, F, put, passSteps, WIREFRAME_PAGE, writePrototype, leaveMarks, leavePlaces, leaveRoute, built, passAudits } from './helpers.mjs';
 
 const EXTENSIONS = [
   { id: 'X-01', name: 'Carrier labels', description: 'Prints a label for the carrier.' },
@@ -19,8 +18,9 @@ const EXT_RULE = { 'X-01': 'R-21', 'X-02': 'R-22', 'X-03': 'R-23' };
 
 function specWithExtensions() {
   const spec = JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
-  spec.extensions = JSON.parse(JSON.stringify(EXTENSIONS));
-  for (const x of EXTENSIONS) spec.rules.push({ id: EXT_RULE[x.id], statement: `What ${x.name} checks.`, kind: 'validation', refuses: true, applies_to: ['S-01'], enforced_by: 'system', variability: 'extension', extension: x.id, source: 'HR officer' });
+  spec.extensions = JSON.parse(JSON.stringify(EXTENSIONS)).map((x) => ({ ...x, from: { proposed: `The team proposes ${x.name} as an extension, so that a client can have it or not.` } }));
+  // What an extension adds is care its own code takes: proposed by the team, and no walk of the core tells it.
+  for (const x of EXTENSIONS) spec.rules.push({ id: EXT_RULE[x.id], statement: `What ${x.name} checks.`, kind: 'validation', refuses: false, applies_to: ['S-01'], enforced_by: 'system', care: true, variability: 'extension', extension: x.id, from: { proposed: `${x.name} is an extension, and this is the check its own code makes.` } });
   return spec;
 }
 
@@ -56,17 +56,17 @@ function writeRunningProof(ws, slug) {
   const owner = (id) => Object.keys(EXT_RULE).find((x) => EXT_RULE[x] === id);
   const core = ids.filter((id) => !owner(id));
   ws.project('tests/spec-tests/spec.test.js', TEST_FILE(core));
+  // The walks of the guidebook through the product, among the QA Engineer's tests.
+  if (!fs.existsSync(path.join(ws.dir, 'tests/spec-tests/guidebook.json'))) ws.project('tests/spec-tests/guidebook.json', JSON.stringify(leaveRoute(ws.read(`${slug}/spec.json`), ws.read(`${slug}/walks.json`), ws.read(`${slug}/design/tasks.json`), undefined, { product: true }), null, 2));
 }
 
 // A product with three extensions, in a git repository, confirmed up to and
 // including `until` ("build" or "rollout").
-function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
+const product = built('product', function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   gitInit(ws.dir);
   ws.must('init', slug, '--name', 'Demo');
   const spec = specWithExtensions();
   ws.write(`${slug}/spec.json`, spec);
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
   ws.must('begin', slug, 'spec');
   ws.must('submit', slug, 'spec');
   passAndConfirm(ws, slug, 'spec');
@@ -80,15 +80,15 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   passAndConfirm(ws, slug, 'design-direction');
   confirmTasks(ws, slug);
   ws.must('begin', slug, 'wireframes');
-  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');
+  ws.write(`${slug}/design/wireframes/index.html`, WIREFRAME_PAGE);
   writeTexts(ws, slug, COVERS.length);
-  put(ws, slug, F.marksFiles());
+  put(ws, slug, F.marksFiles(leaveMarks()));
+  ws.write(`${slug}/design/wireframes/guide.json`, leavePlaces(ws.read(`${slug}/design/tasks.json`)));
   ws.must('submit', slug, 'wireframes');
   passAndConfirm(ws, slug, 'wireframes');
   confirmVisual(ws, slug, 2);
   ws.must('begin', slug, 'prototype');
-  put(ws, slug, F.prototypeFiles());
-  ws.write(`${slug}/design/usability-test.md`, '# Test\n');
+  writePrototype(ws, slug);
   ws.must('submit', slug, 'prototype');
   passAndConfirm(ws, slug, 'prototype');
   ws.must('begin', slug, 'architecture');
@@ -117,7 +117,7 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   }
   ws.must('submit', slug, 'build');
   if (until === 'submitted') return ids;
-  for (const a of nextOf(ws, slug).waiting) record(ws, slug, 'build', a);
+  passAudits(ws, slug, 'build');
   ws.say('Yes, confirmed.');
   ws.must('confirm', slug, 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   if (until === 'build') return ids;
@@ -127,7 +127,7 @@ function product(ws, { slug = 'demo', until = 'rollout' } = {}) {
   ws.must('submit', slug, 'rollout');
   passAndConfirm(ws, slug, 'rollout');
   return ids;
-}
+});
 
 export { EXTENSIONS, FOLDER, EXT_RULE, specWithExtensions, git, gitInit, product, writeProduct, writeRunningProof, TEST_FILE };
 

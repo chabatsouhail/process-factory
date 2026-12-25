@@ -122,7 +122,7 @@ Every sprint has passed, and the QA Engineer and the Senior Software Engineer ha
 
 - Set the product up and start it as the code's README says, with the build plan's `setup_command` and `run_command`, in a temporary copy outside the project so that nothing you do changes the submission. Create what a walk needs (one user per actor where the product has users, and sample data) through the product's own interface or its documented commands. Remove the copy when you are done.
 - Do the walk on the running product: every task of every actor, every exception path, in the way that actor uses it. Drive it through its real interface. For a product with screens: if a browser tool is at hand, use it and save a screenshot of each main screen under `reports/build/screens/`, named for the screen: the user sees them on the review page. If none is, request each screen and read what it returns, and say in your report that you could not see it rendered. For another form, save what the product gave back on each task.
-- Hold it against the confirmed prototype as a person would meet it: the same steps, the same words, the same feedback after each action, the same count of actions.
+- Hold it against the confirmed prototype as a person would meet it: the same steps, the same words, the same feedback after each action, the same count of actions. The brief gives the count of each walk as the orchestrator counted it: take it from there.
 - What only a real product shows. Ask, for each task: how long does the person wait and what do they meet while waiting; what happens when the same action is done twice quickly, when the task is left halfway and come back to, and when a refused action is tried again; what is there when the product holds nothing yet, and when it holds a great deal. Where the spec says something the product depends on can fail (a connection, another system), make it fail.
 - Every refusal reaches the person with its message, in their language, where their attention is.
 - Read the results of any test with real users again against the built product: each stall they hit is gone.
@@ -152,7 +152,7 @@ At phases 4, 5 and 6 you check the answer, not the format: is the phase's questi
 - Your first report of a round stands. The orchestrator refuses a second one, so finish checking before you write the verdict.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report where "Your report" says and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report where "Your report" says. Your final message is three lines and nothing else: the verdict, the three counts, and the path of the report. The orchestrator reads the verdict and the counts from the report itself.
 
 ## The guidebook
 

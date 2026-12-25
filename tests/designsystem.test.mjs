@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   workspace, nextOf, record, passAndConfirm, confirmSpec, confirmDirection, confirmTasks, confirmWireframes, confirmVisual,
-  writeRules, writeLook, writeDirection, writeTexts, usualList, put, passSteps, F, REPORT, STEP_WHY,
+  writeRules, writeLook, writeDirection, writeTexts, usualList, put, passSteps, F, REPORT, STEP_WHY, WIREFRAME_PAGE, leaveTasks, leavePlaces, beforeTheSteps, writePrototype, RISK, RELEASE,
 } from './helpers.mjs';
 import { phaseListFile } from '../scripts/lib.mjs';
 
@@ -27,8 +27,14 @@ test('a step of the design system: one builds it, another checks it, a third con
   writeRules(ws, 'demo');
   writeDirection(ws, 'demo');
 
-  // The first step is built first, by the Head of Design, at its own setting.
+  // Before the first step, the Head of Design writes what the phase rests on: the list and the interface.
   let next = nextOf(ws, 'demo');
+  assert.equal(next.action, 'work');
+  assert.deepEqual(next.before_steps, ['lists/design-direction.json']);
+  assert.match(ws.run('step', 'demo', 'submit').out, /REFUSED: No step of "design-direction" is handed in before/);
+  beforeTheSteps(ws.dir, 'demo', next);
+  // The first step is built first, by the Head of Design, at its own setting.
+  next = nextOf(ws, 'demo');
   assert.deepEqual([next.action, next.step.n], ['step-build', 1]);
   assert.deepEqual([next.dispatch.agent, next.dispatch.effort, next.dispatch.model, next.dispatch.raised], ['design-lead', 'high', 'opus', false]);
   assert.match(next.instruction, /Dispatch the Head of Design \(agent "design-lead"\) for this step only/);
@@ -114,48 +120,80 @@ test('a step of the design system: one builds it, another checks it, a third con
   for (const agent of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'design-direction', agent);
   next = nextOf(ws, 'demo');
   assert.equal(next.action, 'confirm');
-  assert.match(next.instruction, /Tell them why you confirmed each step of the design system: .*It says what this product needs here in the words of the spec/);
+  assert.match(next.message, /The steps of the design system were confirmed for you while the phase was built, for these reasons:\n- step 1, [^\n]*It says what this product needs here in the words of the spec/);
 });
 
 test('a phase that leaves an id of the spec out is refused, unless it says which and why, and the user is shown it', () => {
+  const WHY = 'This first release shows it on the same form as the step before it.';
+  {
+    // Phase 7 names every entity, rule, state change, record and exception. One it does not name is a gap.
+    const ws = workspace();
+    ws.must('init', 'demo', '--name', 'Demo');
+    confirmSpec(ws, 'demo');
+    confirmDirection(ws, 'demo', 1);
+    confirmTasks(ws, 'demo');
+    confirmWireframes(ws, 'demo');
+    confirmVisual(ws, 'demo', 2);
+    ws.must('begin', 'demo', 'prototype');
+    writePrototype(ws, 'demo');
+    ws.must('submit', 'demo', 'prototype');
+    passAndConfirm(ws, 'demo', 'prototype');
+    const sol = path.join(ws.root, 'demo');
+    const list = (gaps) => ws.write(`demo/${phaseListFile('architecture')}`, { ...usualList(sol, 'architecture'), gaps });
+    ws.must('begin', 'demo', 'architecture');
+    ws.write('demo/architecture/architecture.md', '# Architecture\n');
+    ws.write('demo/architecture/data-model.md', '# Data\n');
+    const spec = ws.read('demo/spec.json');
+    const covers = [...spec.workflows.flatMap((w) => w.steps.map((st) => st.id)), ...['rules', 'records', 'exceptions'].flatMap((k) => spec[k].map((x) => x.id)), ...spec.entities.flatMap((e) => (e.transitions || []).map((t) => t.id)), 'RK-01'];
+    ws.write('demo/architecture/build-plan.json', { risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', test_report: { format: 'tap' }, run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', interface: F.PLAN_INTERFACE, slices: [{ id: 'SL-01', name: 'all', covers, places: ['PL-01'], depends_on: [], done_when: 'done' }], not_in_code: [], release: RELEASE });
+    list([]);
+    let r = ws.run('submit', 'demo', 'architecture');
+    assert.match(r.out, /REFUSED: "architecture" leaves these ids of the spec out, and nothing says why:\n {2}entities: E-01, E-02\n/);
+    assert.match(r.out, /lists\/architecture\.json: "gaps": \[\{ "id": "<the id>", "why": "<the reason>" \}\]/);
+    const ids = [...new Set(Object.values(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.architecture).flat())];
+    assert.deepEqual(ids.slice(0, 2), ['E-01', 'E-02']);
+    // A gap without a real reason is no gap that was listed, and one that is missing from the list still blocks.
+    list(ids.map((id) => ({ id, why: 'no' })));
+    assert.match(ws.run('submit', 'demo', 'architecture').out, /leaves these ids of the spec out/);
+    list(ids.slice(1).map((id) => ({ id, why: WHY })));
+    r = ws.run('submit', 'demo', 'architecture');
+    assert.match(r.out, new RegExp(`leaves these ids of the spec out, and nothing says why:\\n {2}entities: ${ids[0]}\\n`));
+    // Listed with its reason, each is passed on to the auditors, and to the user at the confirmation.
+    list(ids.map((id) => ({ id, why: WHY })));
+    assert.match(ws.must('submit', 'demo', 'architecture'), new RegExp(`Left out by the maker, each with its reason, for the auditors to judge and the user to see: ${ids[0]} \\(${WHY.replace(/\./g, '\\.')}\\)`));
+    for (const agent of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'architecture', agent);
+    const next = nextOf(ws, 'demo');
+    assert.equal(next.action, 'confirm');
+    assert.deepEqual(next.gaps_left.map((g) => g.id), ids);
+    assert.match(next.message, new RegExp(`Left out of this phase on purpose\\. Say whether you agree with each:\\n- ${ids[0]}: `));
+  }
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
   confirmSpec(ws, 'demo');
   confirmDirection(ws, 'demo', 1);
   const sol = path.join(ws.root, 'demo');
   const list = (stage, gaps) => ws.write(`demo/${phaseListFile(stage)}`, { ...usualList(sol, stage), gaps });
-  const WHY = 'This first release shows it on the same form as the step before it.';
 
-  // Tasks that name no step and no exception are not handed in.
+  // From phase 3 on a reason does not excuse what a walk needs: the guidebook
+  // holds every step and every exception of the walks.
   ws.must('begin', 'demo', 'tasks');
   ws.write('demo/design/tasks.md', '# Tasks\n');
   ws.write('demo/design/information-architecture.md', '# IA\n');
+  const short = leaveTasks();
+  short.tasks = short.tasks.slice(0, -1);
+  ws.write('demo/design/tasks.json', short);
+  list('tasks', [{ id: 'EX-01', why: WHY }]);
+  const r = ws.run('submit', 'demo', 'tasks');
+  assert.match(r.out, /REFUSED: The guidebook cannot take the layer of "tasks"[^]*EX-01 is dealt with by A-03, and no task of theirs has a path for it/);
+  ws.write('demo/design/tasks.json', leaveTasks());
   list('tasks', []);
-  let r = ws.run('submit', 'demo', 'tasks');
-  assert.match(r.out, /REFUSED: "tasks" leaves these ids of the spec out, and nothing says why:\n {2}steps done by people: S-01, S-03, S-04, S-06\n {2}exceptions: EX-01, EX-02, EX-03, EX-04/);
-  assert.match(r.out, /lists\/tasks\.json: "gaps": \[\{ "id": "<the id>", "why": "<the reason>" \}\]/);
-  const ids = [...new Set(Object.values(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.tasks).flat())];
-  // A gap without a real reason is no gap that was listed, and one that is missing from the list still blocks.
-  list('tasks', ids.map((id) => ({ id, why: 'no' })));
-  assert.match(ws.run('submit', 'demo', 'tasks').out, /leaves these ids of the spec out/);
-  list('tasks', ids.slice(1).map((id) => ({ id, why: WHY })));
-  r = ws.run('submit', 'demo', 'tasks');
-  assert.match(r.out, new RegExp(`leaves these ids of the spec out, and nothing says why:\\n {2}steps done by people: ${ids[0]}\\n`));
-  // Listed with its reason, each is passed on to the auditors, and to the user at the confirmation.
-  list('tasks', ids.map((id) => ({ id, why: WHY })));
-  assert.match(ws.must('submit', 'demo', 'tasks'), new RegExp(`Left out by the maker, each with its reason, for the auditors to judge and the user to see: ${ids[0]} \\(${WHY.replace(/\./g, '\\.')}\\)`));
-  for (const agent of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'tasks', agent);
-  const next = nextOf(ws, 'demo');
-  assert.equal(next.action, 'confirm');
-  assert.deepEqual(next.gaps_left.map((g) => g.id), ids);
-  assert.match(next.instruction, /Show them what the maker left out of this phase on purpose, each with its reason, and ask whether they agree: S-01 \(/);
-  ws.say('I looked at it. Yes, confirmed.');
-  ws.must('confirm', 'demo', 'tasks', '--by', 'Tester', '--words', 'Yes, confirmed.');
+  ws.must('submit', 'demo', 'tasks');
+  passAndConfirm(ws, 'demo', 'tasks');
 
   // Wireframes without marks are not wireframes, and a mark means something the direction knows.
   ws.must('begin', 'demo', 'wireframes');
   ws.plain = true;
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   writeTexts(ws, 'demo');
   list('wireframes', []);
   assert.match(ws.run('submit', 'demo', 'wireframes').out, /REFUSED: The wireframes are not ready: the marks do not hold\.\n- design\/wireframes\/marks\.json is missing[^]*A mark says what a thing means\. It names no component: code computes that\./);
@@ -167,9 +205,11 @@ test('a phase that leaves an id of the spec out is refused, unless it says which
   picked.places[0].marks[0].component = 'button';
   put(ws, 'demo', F.marksFiles(picked));
   assert.match(ws.run('submit', 'demo', 'wireframes').out, /the marks do not hold\.[^]*Mark MK-01 says "component"\. A mark holds "id", "meaning", "weight", "in", "message" and nothing else: the component and its variant are computed from the meaning by the choosing rules\./);
-  // Messages that are worded and shown nowhere: confirmed without a word in the version before.
-  put(ws, 'demo', F.marksFiles());
-  assert.match(ws.run('submit', 'demo', 'wireframes').out, /REFUSED: "wireframes" leaves these ids of the spec out, and nothing says why:\n {2}messages: MSG-01, MSG-02, MSG-03, MSG-04, MSG-05, MSG-06, MSG-07, MSG-08, MSG-09/);
+  // And a message that speaks for an exception is shown where the person meets it.
+  const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'message' && v === 'MSG-09' ? undefined : v)));
+  put(ws, 'demo', F.marksFiles(strip(F.MARKS)));
+  ws.write('demo/design/wireframes/guide.json', strip(leavePlaces(ws.read('demo/design/tasks.json'))));
+  assert.match(ws.run('submit', 'demo', 'wireframes').out, /REFUSED: The guidebook cannot take the layer of "wireframes"[^]*on the path for EX-04, no step shows the message that speaks for it \(MSG-09\)/);
 });
 
 test('files that no open work may touch are watched, put back, or taken as they stand only on the user\'s word', () => {
@@ -229,6 +269,7 @@ test('in a takeover, a note that cites a message the user wrote before is not th
   const first = 'Annual leave needs the manager approval, that is the rule.';
   const cite = (note) => ws.guard('prompt', { prompt: `<coordinator-relay><relay from="coordinator"><cited author="user" at="2026-03-04T10:00:00Z">${first}</cited><note>${note}</note></relay></coordinator-relay>` });
   cite('context');
+  ws.say('Take over while I am away.');
   ws.say('Chose "Restricted Permissions" on the decision card asking "How should I take over while you are away?"');
   ws.must('takeover', 'start', '--by', 'Tester', '--choice', 'restricted');
   const running = () => ws.run('takeover', 'status').out;
@@ -290,7 +331,7 @@ test('twelve planted faults in what is shown are each refused, with the same wor
   const checks = ws.read('demo/reports/prototype/checks-r1.json');
   assert.ok(JSON.stringify(checks).includes('A style sheet is loaded from outside the product'));
   // The same prototype without a fault is handed in.
-  put(ws, 'demo', F.prototypeFiles());
+  writePrototype(ws, 'demo');
   assert.match(ws.must('submit', 'demo', 'prototype'), /Stage "prototype" submitted/);
   assert.deepEqual(nextOf(ws, 'demo').waiting, ['design-auditor', 'usability-auditor', 'domain-guardian']);
 });

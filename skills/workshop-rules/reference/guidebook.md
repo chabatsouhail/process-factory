@@ -25,19 +25,7 @@ Three rules hold for every layer [complete]:
 
 ## Phase 1: where each statement comes from
 
-From format 4 of the spec, every numbered item (outcome, actor, entity, event, rule, record, exception, setting, and every step of a workflow) says whether the user said it or the team proposes it. The user sees the two kinds apart in the guidebook, so that a phase 1 that was partly a brainstorm reads as one.
-
-```json
-{ "id": "R-02", "statement": "A request must start at least the configured number of days after today.", "from": { "note": "notes/01-intake.md", "words": "they have to ask at least three days ahead" } }
-{ "id": "S-07", "name": "Remind supervisor", "from": { "proposed": "One reminder before HR is alerted spares the HR officer. The team proposes it." } }
-```
-
-What holds for `from` [complete]:
-
-- `note` and `words`: the item is the user's. `words` are their own words, at least three, exactly as a quotation in that note has them (a line that starts with `>`). The orchestrator looks them up there, and it checks every quotation in the notes against what the user really wrote.
-- `proposed`: the item is the team's. The text says why it is proposed, in a sentence the user can agree or disagree with.
-- An item read from the code of an imported product keeps `"origin": "code"` and needs no `from`.
-- Nothing is marked as the user's because it is likely, usual or what they probably meant. When in doubt it is proposed.
+Every statement of phase 1 says whether the user said it or the team proposes it, and the user answers every proposal on the page: **Agree** or **Change**, one by one. The fields, and what counts as theirs, are in the spec format (`skills/process-spec/reference/spec-format.md`, "Where a statement comes from"). The page of phase 1 opens with "What we need from you": the proposals not yet answered, the care any sound build takes folded together, and then the walks.
 
 ## Phase 1: the walks, `walks.json`
 
@@ -54,6 +42,15 @@ What holds for `from` [complete]:
       "steps": [
         { "step": "S-01", "who": "P-01", "tells": "Amina has 9 days left and asks for 10 working days. The request is not sent.", "refused_by": "R-01" }
       ]
+    },
+    {
+      "id": "WK-09", "workflow": "W-02",
+      "name": "Amina cancels an approved leave before it starts",
+      "goal": "Give back three days she no longer needs.",
+      "before": [{ "thing": "Amina's request", "entity": "E-01", "state": "approved" }],
+      "steps": [
+        { "step": "S-06", "who": "P-01", "tells": "A week before the 14th, Amina cancels her approved request. Her balance goes back from 9 to 12 days.", "thing": "Amina's request" }
+      ]
     }
   ]
 }
@@ -64,6 +61,8 @@ What the orchestrator holds the walks to [complete]:
 - The cast gives each human actor at least one person with a name. A step a person does names who (`who`). A step the product or the clock does names nobody.
 - A walk starts at the first step of its workflow, and its steps follow each other as `next` in the spec allows. It ends where the workflow ends, or at the step where a rule refuses (`refused_by`) or an exception arises (`exception`), unless the story goes on from there.
 - `tells` is one or two plain sentences with the sample values of this walk: the dates, the amounts, the names. `goal` is what the person sets out to do, in words they would use. `name` says what happens in this example.
+- **A walk can really happen.** The orchestrator follows each walk through the lifecycles of the spec. A step that brings a thing into being names it (`"creates": "Amina's request"`); a step that changes the state of a thing names which one (`"thing"`); and what is already on record when the walk starts stands under `before`, with its entity and its state. A step that changes a thing which is not in the state the spec requires by then is refused: the walk could not happen as told.
+- Every rule the system enforces is shown at work in some walk: it refuses there (`refused_by`), or a step names it (`"shows": ["R-03"]`) and its `tells` says what the rule did. Care any sound build takes (`"care": true`) needs no walk.
 - Every workflow has a walk in which nothing goes wrong. Every step is in a walk. Every branch (`next` with more than one step) has a walk each way. Every rule that can refuse is shown refusing in a walk, and every exception arising at a step where the spec says it can.
 - An earlier walk is not rewritten when a later phase finds it hard to follow. A change to a walk is a change to phase 1.
 
@@ -166,26 +165,14 @@ After each sprint the orchestrator follows every walk the QA Engineer has writte
 
 ## The user's marks
 
-On the guidebook the user marks each walk **Works** or **Something's wrong**, with a comment and, if they like, the step. The marks stay in their browser until they press "Copy my results" and paste what it copies into the chat. That message is theirs, and `guidebook <slug> record` reads the marks out of it. Nobody else writes a mark, in a takeover either.
+On the guidebook the user marks each walk **Works** or **Something's wrong**, with a comment and, if they like, the step. In phase 1 they also answer each proposal: **Agree**, or **Change** with what should change. The answers stay in their browser until they press "Copy my results" and paste what it copies into the chat. That message is theirs, and `guidebook <slug> record` reads the marks and the answers out of it. Nobody else writes one, in a takeover either: agreement comes from that message and from nowhere else.
 
-What follows from a mark [complete]:
+What follows [complete]:
+
+- An answer to a proposal is kept with the fingerprint of the text answered. A statement reworded afterwards is open again. Phase 1 is not confirmed while a change the user asked for is unanswered, nor with a goal that is neither their words nor agreed.
 
 - A mark is kept with a fingerprint of everything the walk rested on when it was made. When any layer of the walk changes afterwards, the guidebook says "changed since you checked" and the mark no longer counts as checked.
 - A walk marked as wrong blocks every confirmation until the user marks it as working again, or takes the mark back in their own words (`guidebook <slug> withdraw <walk> --by <name> --words "..."`).
 - The user may confirm a phase without following every walk. The confirmation then records how many they had checked, and the Product Manager says so in one line.
 
-## A product begun before the guidebook
-
-It has no walks and is asked for none, until it is caught up. Catching up opens no phase again: each confirmed phase gains its layer, one at a time, and stays confirmed.
-
-The order [complete]:
-
-1. `guidebook <slug> open spec`: the Business Analyst writes `walks.json` from the confirmed spec and the notes, changing nothing else. A fresh Lead Business Analyst and a fresh Domain Expert each read the walks and write `reports/guidebook/<agent>.md` with one line `Verdict: pass` or `Verdict: fail`. Then `guidebook <slug> add spec`. The user reads the walks.
-2. `guidebook <slug> open tasks`, then `add tasks`: the UX Designer writes `design/tasks.json` for the tasks that `design/tasks.md` already holds, with the same ids.
-3. The same for `wireframes`, `prototype` and `build`, each by the role that writes that layer. The orchestrator checks each layer as it would at a hand-in, and follows the routes itself.
-
-4. `guidebook <slug> open origins`, then `add origins`: the Business Analyst adds to each numbered item of the confirmed `spec.json` where it comes from (`"from"`), and sets `"workshop_spec": 4`. No statement, id or other word changes: the orchestrator compares the spec with the confirmed one, with the marks taken away, and refuses any other difference. Every quotation must stand in the notes as the user's own words. A fresh Domain Expert reads whether each quotation says what its statement says, and writes `reports/guidebook/origins-domain-guardian.md` with one line `Verdict: pass` or `Verdict: fail`.
-
-A walk that cannot be followed through what was confirmed is a real fault of that phase. It is told to the user, and the phase is reopened only then. What the user said and is in no note cannot be marked as theirs: it shows as proposed, and they can say that it is theirs.
-
-An imported product has no walks until the first change to its spec, which adds them.
+A product that is being imported has no walks. The first change to its spec after the import adds them.

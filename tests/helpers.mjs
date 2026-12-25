@@ -6,13 +6,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import { reportAuthor, keepReceipt } from '../scripts/lib.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKSHOP = path.join(PLUGIN, 'scripts', 'workshop.mjs');
 const GUARD = path.join(PLUGIN, 'scripts', 'guard.mjs');
-// A product begun before the guidebook existed: the example as it stood then.
-const EXAMPLE_SPEC = path.join(PLUGIN, 'tests', 'fixtures', 'spec-before-guidebook.json');
+// The product every test starts from: the leave requests of the examples.
+const REF = path.join(PLUGIN, 'skills', 'process-spec', 'reference');
+const EXAMPLE_SPEC = path.join(REF, 'example-spec.json');
+const refJson = (name) => JSON.parse(fs.readFileSync(path.join(REF, name), 'utf8'));
+const leaveSpec = () => refJson('example-spec.json');
+const leaveWalks = () => refJson('example-walks.json');
+const leaveTasks = () => refJson('example-tasks.json');
 const F = await import('./design-fixture.mjs');
+const G = await import(path.join(PLUGIN, 'scripts', 'guidebook.mjs'));
 const { STAGES, stageDef, makersOf, hasList, phaseListFile, phaseQuestions, interfaceAnswers, WHAT_ELSE } = await import(path.join(PLUGIN, 'scripts', 'lib.mjs'));
 
 // The section every report ends with.
@@ -43,11 +51,35 @@ function usualList(solutionDir, stageId) {
   return list;
 }
 
+// The receipt the guard keeps when an agent wrote its own report with its file tools.
+function receipt(home, file, rel) {
+  const author = reportAuthor(rel);
+  if (!author) return;
+  const before = process.env.ATELIER_HOME;
+  process.env.ATELIER_HOME = home;
+  try { keepReceipt(file, { agent_type: `atelier:${author}`, model: 'test-model', effort: { level: 'high' } }); } finally { if (before === undefined) delete process.env.ATELIER_HOME; else process.env.ATELIER_HOME = before; }
+}
+
+// What the Head of Design writes before the first step of the design system:
+// the list of the phase and, at phase 2, what the interface is. A list written
+// here is written again at the hand-in, for the files that are there by then.
+const EARLY_LISTS = new Set();
+function beforeTheSteps(dir, slug, next) {
+  const solutionDir = path.join(dir, 'workshop', slug);
+  for (const rel of next.before_steps) {
+    const file = path.join(solutionDir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (rel === phaseListFile(next.stage)) { fs.writeFileSync(file, JSON.stringify(usualList(solutionDir, next.stage), null, 2)); EARLY_LISTS.add(file); }
+    else fs.writeFileSync(file, JSON.stringify(SCREENS, null, 2));
+  }
+}
+
 function workspace(under = os.tmpdir()) {
   const dir = fs.mkdtempSync(path.join(under, 'pf-test-'));
   // The key that signs the user's messages lives outside the project.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-home-'));
-  const env = { ...process.env, ATELIER_HOME: home };
+  // The Claude Code these tests stand for tells the guard which agent makes a call.
+  const env = { ...process.env, ATELIER_HOME: home, ATELIER_CLAUDE_VERSION: '2.1.358' };
   // A product's own tests, run by the orchestrator, are not a part of this test run.
   delete env.NODE_TEST_CONTEXT;
   // A maker hands in with its list of the phase and its report. Unless a test
@@ -59,13 +91,15 @@ function workspace(under = os.tmpdir()) {
     let state;
     try { state = JSON.parse(fs.readFileSync(path.join(solutionDir, 'state.json'), 'utf8')); } catch { return; }
     if (!stage || !state.stages || !state.stages[stageId]) return;
-    const put = (rel, content) => { const file = path.join(solutionDir, rel); if (fs.existsSync(file)) return; fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); };
+    const put = (rel, content) => { const file = path.join(solutionDir, rel); if (fs.existsSync(file)) return; fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); receipt(home, file, rel); };
+    const early = path.join(solutionDir, phaseListFile(stageId));
+    if (EARLY_LISTS.has(early)) { EARLY_LISTS.delete(early); fs.rmSync(early, { force: true }); }
     if (STAGES.includes(stage) && hasList(solutionDir, stageId)) put(phaseListFile(stageId), JSON.stringify(usualList(solutionDir, stageId), null, 2));
     if (STAGES.includes(stage) && stageId !== 'build') put(`reports/${stageId}/${makersOf(stage)[0]}-r${state.stages[stageId].round}.md`, MAKER_REPORT(stageId, makersOf(stage)[0], state.stages[stageId].round));    // The fixtures are a few lines long and name few ids. A maker that leaves
     // an id out of a phase lists it with its reason; so does this one, unless
     // the test wrote the gaps itself.
     const listFile = path.join(solutionDir, phaseListFile(stageId));
-    if (['tasks', 'wireframes', 'prototype', 'architecture'].includes(stageId) && fs.existsSync(listFile)) {
+    if (['tasks', 'wireframes', 'prototype', 'architecture', 'rollout'].includes(stageId) && fs.existsSync(listFile)) {
       let list = null;
       try { list = JSON.parse(fs.readFileSync(listFile, 'utf8')); } catch { /* the test wrote a broken list on purpose */ }
       if (list && typeof list === 'object' && list.gaps === undefined) {
@@ -88,11 +122,13 @@ function workspace(under = os.tmpdir()) {
     for (let i = 0; i < 40; i++) {
       let next;
       try { next = JSON.parse(call('next', slug, '--json').stdout); } catch { return; }
-      if (next.action === 'step-build') { const r = call('step', slug, 'submit'); if (r.status !== 0) { if (process.env.DEBUG_STEPS) console.error(r.stderr); return; } }
+      if (next.action === 'work' && next.before_steps) beforeTheSteps(dir, slug, next);
+      else if (next.action === 'step-build') { const r = call('step', slug, 'submit'); if (r.status !== 0) { if (process.env.DEBUG_STEPS) console.error(r.stderr); return; } }
       else if (next.action === 'step-check') {
         const file = path.join(dir, 'workshop', slug, next.report);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, REPORT(`Step ${next.step.n}`, 'design-auditor', 'pass', next.step.round));
+        receipt(home, file, next.report);
         if (call('step', slug, 'check', '--agent', 'design-auditor', '--report', next.report).status !== 0) return;
       } else if (next.action === 'step-confirm') { if (call('step', slug, 'confirm', '--why', STEP_WHY).status !== 0) return; }
       else return;
@@ -114,7 +150,11 @@ function workspace(under = os.tmpdir()) {
       fill(solutionDir, files);
       stepsThrough(slug);
     }
-    if (stageId === 'wireframes' && applies('wireframes')) fill(solutionDir, example ? F.marksFiles() : F.marksFiles(F.marksFor(meanings())));
+    if (stageId === 'tasks' && example) fill(solutionDir, { 'design/tasks.json': JSON.stringify(leaveTasks(), null, 2) });
+    if (stageId === 'wireframes' && applies('wireframes')) {
+      fill(solutionDir, example ? F.marksFiles(leaveMarks()) : F.marksFiles(F.marksFor(meanings())));
+      if (example && fs.existsSync(path.join(solutionDir, 'design/tasks.json'))) fill(solutionDir, { 'design/wireframes/guide.json': JSON.stringify(leavePlaces(JSON.parse(fs.readFileSync(path.join(solutionDir, 'design/tasks.json'), 'utf8'))), null, 2) });
+    }
     if (stageId === 'visual-system' && applies('visual-system')) {
       if (browser && example) fill(solutionDir, F.lookFiles());
       else if (iface.read_as === 'terminal') fill(solutionDir, F.terminalLook(meanings()));
@@ -123,14 +163,30 @@ function workspace(under = os.tmpdir()) {
     if (stageId === 'prototype' && applies('prototype') && iface.phases.prototype.html && example && fs.existsSync(path.join(solutionDir, F.CHOICES)) && blank(path.join(solutionDir, 'design/prototype/openers.json'))) {
       const index = path.join(solutionDir, 'design/prototype/index.html');
       const own = fs.existsSync(index) && fs.readFileSync(index, 'utf8').includes('data-ds');
-      const files = F.prototypeFiles();
+      const files = leavePrototype();
       if (own) delete files['design/prototype/index.html'];
       fill(solutionDir, files, { always: true });
+      const read = (rel) => JSON.parse(fs.readFileSync(path.join(solutionDir, rel), 'utf8'));
+      if (!fs.existsSync(path.join(solutionDir, 'design/prototype/guide.json'))) fill(solutionDir, { 'design/prototype/guide.json': JSON.stringify(leaveRoute(spec, read('walks.json'), read('design/tasks.json')), null, 2) });
     }
+  };
+  // Phase 1 as it really goes, for a test that wrote a spec and is about
+  // something else: the user says what the spec quotes, their words are copied
+  // into the notes, and each answer is recorded from their reply.
+  const phaseOne = (slug) => {
+    const solutionDir = path.join(dir, 'workshop', slug);
+    let spec = null;
+    let state = null;
+    try { spec = JSON.parse(fs.readFileSync(path.join(solutionDir, 'spec.json'), 'utf8')); state = JSON.parse(fs.readFileSync(path.join(solutionDir, 'state.json'), 'utf8')); } catch { return; }
+    if (state.pipeline === 'import' || !state.stages.spec || state.stages.spec.status !== 'in_progress') return;
+    const example = spec.goal && spec.goal.statement === leaveSpec().goal.statement;
+    const walksFile = path.join(solutionDir, 'walks.json');
+    writeSpec(ws, slug, { spec, walks: fs.existsSync(walksFile) ? null : example ? leaveWalks() : null, recorded: state.asked || {} });
   };
   const ws = { bare: false, plain: false };
   const run = (...args) => {
     if (args[0] === 'submit' && !ws.bare && !ws.plain && args[1] && args[2]) fixtureFor(args[1], args[2]);
+    if (args[0] === 'submit' && !ws.bare && args[2] === 'spec' && args[1] && !args.includes('--dry')) phaseOne(args[1]);
     if (args[0] === 'submit' && !ws.bare && args[1] && args[2]) handInPapers(args[1], args[2]);
     const r = spawnSync(process.execPath, [WORKSHOP, ...args], { cwd: dir, encoding: 'utf8', env });
     return { ok: r.status === 0, out: r.stdout + r.stderr };
@@ -147,10 +203,22 @@ function workspace(under = os.tmpdir()) {
   // The user writes a message.
   const say = (prompt) => guard('prompt', { prompt });
   const root = path.join(dir, 'workshop');
-  const write = (rel, content) => {
+  // A file as an agent's own file tool writes it. A report gets the receipt
+  // the guard keeps when the agent it names wrote it; writeRaw writes one as
+  // anybody else would, around the guard, and leaves none.
+  const writeRaw = (rel, content) => {
     const file = path.join(root, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+    return file;
+  };
+  const write = (rel, content) => {
+    const file = writeRaw(rel, content);
+    const author = reportAuthor(rel.split('/').slice(1).join('/'));
+    if (!author) return;
+    const before = process.env.ATELIER_HOME;
+    process.env.ATELIER_HOME = home;
+    try { keepReceipt(file, { agent_type: `atelier:${author}`, model: 'test-model', effort: { level: 'high' } }); } finally { if (before === undefined) delete process.env.ATELIER_HOME; else process.env.ATELIER_HOME = before; }
   };
   const read = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
   const project = (rel, content) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
@@ -168,7 +236,157 @@ function workspace(under = os.tmpdir()) {
       for (const rel of ['locks/untouched.json', 'locks/kept', 'locks/reports']) fs.rmSync(path.join(root, d.name, rel), { recursive: true, force: true });
     }
   };
-  return Object.assign(ws, { dir, root, home, env, run, must, guard, say, write, read, project, fromElsewhere });
+  // What a test does itself, outside the helpers below that build a product,
+  // ends the trail those helpers can be replayed from (see `built`).
+  const own = (fn) => (...args) => { if (!ws._depth) ws._trail = null; return fn(...args); };
+  const tracked = (...args) => {
+    if (ws._depth) return run(...args);
+    const first = ws._trail && !ws._trail.length && args.length === 4 && args[0] === 'init' && args[2] === '--name' && untouched(ws);
+    const r = run(...args);
+    if (first && r.ok) { ws._trail.push(['init', args[1], args[3]]); ws._print = printOf(ws); } else ws._trail = null;
+    return r;
+  };
+  const trackedMust = (...args) => { const r = tracked(...args); assert.ok(r.ok, `workshop ${args.join(' ')} failed:\n${r.out}`); return r.out; };
+  Object.assign(ws, { dir, root, home, env, run: tracked, must: trackedMust, guard: own(guard), say: own(say), write: own(write), writeRaw: own(writeRaw), read, project: own(project), fromElsewhere: own(fromElsewhere), _trail: [], _depth: 0 });
+  ws._print = printOf(ws);
+  return ws;
+}
+
+// ---------- a product built once per test file ----------
+// Most tests are about one thing that happens late: a build, a change, an
+// export. The phases before it are the same every time, so the helpers that
+// take a product through them (confirmSpec, toBuild, product, ...) do the work
+// once per test file and every later test starts from a copy of the files and
+// of the keys. A copy is taken only while nothing but those helpers touched
+// the workspace: anything the test did itself, through `ws` or straight on the
+// files, ends that, and the helper then does the work for real.
+const TEMPLATES = new Map();
+const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+function filesUnder(dir) {
+  const out = [];
+  const walk = (d) => { let entries = []; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of entries) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else out.push(f); } };
+  walk(dir);
+  return out.sort();
+}
+const printOf = (ws) => sha(JSON.stringify([ws.dir, ws.home].map((d) => filesUnder(d).map((f) => { const st = fs.lstatSync(f); return [path.relative(d, f), st.size, Math.floor(st.mtimeMs)]; }))));
+const untouched = (ws) => ws._trail !== null && printOf(ws) === ws._print;
+// The keys folder names what it keeps by the place of the file: a copy at
+// another place gets the same records under its own names.
+function rekey(from, to, home) {
+  const move = (sub, rel, n, ext = '') => { const [a, b] = [from, to].map((d) => path.join(home, sub, sha(path.resolve(d, rel)).slice(0, n) + ext)); if (a !== b && fs.existsSync(a)) fs.renameSync(a, b); };
+  move('workspaces', 'workshop', 24);
+  move('waiting', '', 24, '.json');
+  move('takeovers', '', 16);
+  const root = path.join(to, 'workshop');
+  let names = [];
+  try { names = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* no workshop yet */ }
+  for (const name of names) move('states', path.join('workshop', name), 24);
+  for (const f of filesUnder(root)) if (f.includes(`${path.sep}reports${path.sep}`)) move('reports', path.relative(to, f), 32, '.json');
+}
+const emptyDir = (d) => { for (const e of fs.readdirSync(d)) fs.rmSync(path.join(d, e), { recursive: true, force: true }); };
+function built(name, fn) {
+  return (ws, ...args) => {
+    if (ws._depth) return fn(ws, ...args);
+    let key = null;
+    if (untouched(ws) && !args.some((a) => typeof a === 'function')) {
+      try { key = JSON.stringify([ws._trail, name, args, ws.bare, ws.plain], (k, v) => { if (typeof v === 'function') throw new Error('not a value'); return v; }); } catch { key = null; }
+    }
+    const t = key && TEMPLATES.get(key);
+    if (t) {
+      for (const [d, kept] of [[ws.dir, t.dir], [ws.home, t.home]]) { emptyDir(d); fs.cpSync(kept, d, { recursive: true, preserveTimestamps: true }); }
+      rekey(t.from, ws.dir, ws.home);
+      ws._trail.push([name, args]);
+      ws._print = printOf(ws);
+      return t.result === undefined ? undefined : JSON.parse(t.result);
+    }
+    ws._depth++;
+    let result;
+    try { result = fn(ws, ...args); } finally { ws._depth--; }
+    if (key) {
+      const keep = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-built-'));
+      for (const [d, sub] of [[ws.dir, 'dir'], [ws.home, 'home']]) fs.cpSync(d, path.join(keep, sub), { recursive: true, preserveTimestamps: true });
+      TEMPLATES.set(key, { from: ws.dir, dir: path.join(keep, 'dir'), home: path.join(keep, 'home'), result: result === undefined ? undefined : JSON.stringify(result) });
+      ws._trail.push([name, args]);
+      ws._print = printOf(ws);
+    } else ws._trail = null;
+    return result;
+  };
+}
+process.on('exit', () => { for (const t of TEMPLATES.values()) { try { fs.rmSync(path.dirname(t.dir), { recursive: true, force: true }); } catch { /* left to the system */ } } });
+
+const ALL_COVERS = [['R-01'], ['R-02'], ['R-03'], ['R-04'], ['R-05'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']];
+const msgId = (i) => `MSG-${String(i + 1).padStart(2, '0')}`;
+
+// ---------- the leave requests, drawn and built ----------
+const clone = (v) => JSON.parse(JSON.stringify(v));
+// One place in three states. Each refusal and each exception has a mark that shows its message there.
+const LEAVE_MESSAGES = Object.fromEntries(ALL_COVERS.map((covers, i) => [covers[0], msgId(i)]));
+const leaveMarks = () => clone(F.MARKS);
+// Where each task step happens: a step of a path ends with the person being told.
+const leavePlaces = (tasks = leaveTasks()) => ({ steps: tasks.tasks.flatMap((t) => [
+  ...t.steps.map((st) => ({ task_step: st.id, at: { place: 'PL-01', state: 'default' }, uses: ['MK-01'], then: { place: 'PL-01', state: 'default' } })),
+  ...(t.paths || []).flatMap((p) => p.steps.map((st) => { const state = p.when.startsWith('R-') ? 'refused' : 'failed'; return { task_step: st.id, at: { place: 'PL-01', state: 'default' }, uses: ['MK-01'], then: { place: 'PL-01', state, message: LEAVE_MESSAGES[p.when] } }; })),
+]) });
+const { MOVES, PRODUCT_MOVES } = F;
+const leaveThings = (list) => list;
+const leavePrototype = () => F.prototypeFiles();
+const leaveProduct = (extra = {}) => F.productFiles(extra);
+// `product`: the same walks through the built product, which is one page that takes its state from its address.
+const leaveRoute = (spec = leaveSpec(), walks = leaveWalks(), tasks = leaveTasks(), places = leavePlaces(tasks), { product = false } = {}) => {
+  const then = new Map(places.steps.map((e) => [e.task_step, e.then.state]));
+  const pageOf = (state) => (state === 'default' ? 'index' : state);
+  const first = product ? 'app/pages/request.html?state=default' : 'design/prototype/index.html';
+  return { start: first, walks: G.resolveAll(spec, { ...walks, problem: null }, tasks.tasks).filter((r) => r.human_steps.length).map((r) => ({
+    walk: r.walk.id,
+    start: `${first}#${r.human_steps.map((st) => (product ? then.get(st.id) : pageOf(then.get(st.id)))).join(',')}`,
+    steps: r.human_steps.map((st) => ({ task_step: st.id, do: [{ click: '[data-mark=MK-01]' }] })),
+  })) };
+};
+const WIREFRAME_PAGE = '<!doctype html><title>Leave request</title><main data-place="PL-01" data-task="TK-01"><h1>Leave request</h1></main>';
+
+// ---------- what the user said, and how it reaches the files ----------
+// Every quotation a spec holds, by the note it names: { 'notes/01-intake.md': [words] }.
+function quotesByNote(spec) {
+  const out = {};
+  const visit = (v) => { if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v === 'object') { if (typeof v.note === 'string' && typeof v.words === 'string') (out[v.note] ||= new Set()).add(v.words); Object.values(v).forEach(visit); } };
+  visit(spec);
+  return Object.fromEntries(Object.entries(out).map(([k, set]) => [k, [...set]]));
+}
+const quotesOf = (spec) => Object.entries(quotesByNote(spec)).flatMap(([rel, list]) => list.map((words) => ({ rel, words })));
+const sentence = (w) => `${w[0].toUpperCase()}${w.slice(1)}.`;
+const DRAFT_READ = `# Draft read of spec by domain-guardian\n\n${'The draft was read against the notes for what only the user can know and the draft does not ask. '.repeat(3)}\n\nVerdict: ask\n`;
+// The number of the user's latest message.
+const turnOf = (ws) => Number(fs.readFileSync(path.join(ws.root, '.turn'), 'utf8').trim());
+// Phase 1 as it really goes: the user says what they want, their words are
+// copied into a note, the draft is read, they are asked once, and each answer
+// is recorded from their reply. Leaves the spec ready to hand in.
+function writeSpec(ws, slug, { spec = leaveSpec(), walks = leaveWalks(), recorded = {}, say = (t) => ws.say(t) } = {}) {
+  const plain = (t) => String(t).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const inNote = (rel) => { try { return ` ${plain(fs.readFileSync(path.join(ws.root, slug, rel), 'utf8'))} `; } catch { return ' '; } };
+  const byNote = quotesByNote(spec);
+  const answers = new Map((spec.open_questions || []).filter((q) => q.answer && !(recorded[q.id] && recorded[q.id].answer)).map((q) => [q.id, { words: q.answer.words, passed: q.passed }]));
+  const answeredPlain = new Set((spec.open_questions || []).filter((q) => q.answer).map((q) => plain(q.answer.words)));
+  const answered = { has: (w) => answeredPlain.has(plain(w)) };
+  const draft = clone(spec);
+  // What the example files under the answers without its being one stands in a note of its own.
+  const move = (v) => { if (Array.isArray(v)) v.forEach(move); else if (v && typeof v === 'object') { if (v.note === 'notes/answers.md' && typeof v.words === 'string' && !answered.has(v.words)) v.note = 'notes/02-more.md'; Object.values(v).forEach(move); } };
+  move(draft);
+  for (const [rel, list] of Object.entries(byNote)) {
+    const to = (w) => (rel === 'notes/answers.md' ? 'notes/02-more.md' : rel);
+    const first = list.filter((w) => !(rel === 'notes/answers.md' && answered.has(w)) && !inNote(to(w)).includes(` ${plain(w)} `));
+    if (!first.length) continue;
+    say(first.map(sentence).join('\n'));
+    ws.must('quote', slug, '--message', String(turnOf(ws)), '--to', to());
+  }
+  for (const q of draft.open_questions || []) if (answers.has(q.id)) { delete q.answer; delete q.passed; }
+  ws.write(`${slug}/spec.json`, draft);
+  if (walks) ws.write(`${slug}/walks.json`, walks);
+  if (!answers.size) return draft;
+  if (!Object.keys(recorded).length) ws.write(`${slug}/reports/spec/domain-guardian-draft.md`, DRAFT_READ);
+  ws.must('ask', slug);
+  say([...answers.values()].map((a) => sentence(a.words)).join('\n'));
+  for (const [id, a] of answers) ws.must('answer', slug, id, '--by', 'Tester', '--words', sentence(a.words), ...(a.passed ? ['--passed'] : []));
+  return ws.read(`${slug}/spec.json`);
 }
 
 const FILLER = 'Every criterion of the checklist was checked against the files with evidence. '.repeat(4);
@@ -186,7 +404,8 @@ const STEP_WHY = 'It says what this product needs here in the words of the spec,
 function passSteps(ws, slug) {
   for (let i = 0; i < 40; i++) {
     const next = JSON.parse(ws.must('next', slug, '--json'));
-    if (next.action === 'step-build') ws.must('step', slug, 'submit');
+    if (next.action === 'work' && next.before_steps && !ws.bare) beforeTheSteps(ws.dir, slug, next);
+    else if (next.action === 'step-build') ws.must('step', slug, 'submit');
     else if (next.action === 'step-check') {
       ws.write(`${slug}/${next.report}`, REPORT(`Step ${next.step.n}`, 'design-auditor', 'pass', next.step.round));
       ws.must('step', slug, 'check', '--agent', 'design-auditor', '--report', next.report);
@@ -207,25 +426,29 @@ function record(ws, slug, stage, agent, verdict = 'pass') {
 }
 
 // Passes every auditor of the current round and records the user's yes.
+// Every auditor of the round passes, in the order the orchestrator dispatches them:
+// at the build the Senior Software Engineer comes after the QA Engineer.
+function passAudits(ws, slug, stage) {
+  for (let i = 0; i < 4; i++) {
+    const next = JSON.parse(ws.must('next', slug, '--json'));
+    if (next.action !== 'audit' || !next.waiting.length) return;
+    for (const agent of next.waiting) record(ws, slug, stage, agent);
+  }
+}
 function passAndConfirm(ws, slug, stage) {
   const next = JSON.parse(ws.must('next', slug, '--json'));
   assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`);
-  // The orchestrator runs the tests of every build itself before the QA Engineer's pass counts.
-  for (const agent of next.waiting) record(ws, slug, stage, agent);
+  passAudits(ws, slug, stage);
   ws.guard('prompt', { prompt: 'I looked at it. Yes, confirmed.' }); // the user writes
   return ws.must('confirm', slug, stage, '--by', 'Tester', '--words', 'Yes, confirmed.');
 }
 
-function confirmSpec(ws, slug) {
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, slug, 'spec.json'));
-  // The confirmations the example spec records are words the user wrote.
-  const spec = JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
+const confirmSpec = built('confirmSpec', function confirmSpec(ws, slug, given = {}) {
   ws.must('begin', slug, 'spec');
+  writeSpec(ws, slug, given);
   ws.must('submit', slug, 'spec');
   passAndConfirm(ws, slug, 'spec');
-}
+});
 
 const SYS = (slug) => `${slug}/design/direction/system`;
 const LOOK = (slug) => `${slug}/design/visual/system`;
@@ -273,8 +496,6 @@ function writeLook(ws, slug, version = 2, extra = {}) {
   put(ws, slug, F.lookFiles(extra));
 }
 
-const ALL_COVERS = [['R-01'], ['R-02'], ['R-03'], ['R-04'], ['R-05'], ['EX-01'], ['EX-02'], ['EX-03'], ['EX-04']];
-const msgId = (i) => `MSG-${String(i + 1).padStart(2, '0')}`;
 
 // The interface of a product with screens, and the form of its three design phases.
 const SCREENS = {
@@ -309,7 +530,7 @@ function writeDirection(ws, slug, { messages, iface = SCREENS } = {}) {
 
 // Takes a solution with a confirmed spec through a confirmed design direction.
 // With a version, it writes rules of its own; without, it keeps what begin put there.
-function confirmDirection(ws, slug, version, extra) {
+const confirmDirection = built('confirmDirection', function confirmDirection(ws, slug, version, extra) {
   ws.must('begin', slug, 'design-direction');
   if (version) writeRules(ws, slug, version, extra);
   // What a thing can mean is this solution's own, whatever rules it starts from.
@@ -318,37 +539,45 @@ function confirmDirection(ws, slug, version, extra) {
   passSteps(ws, slug);
   ws.must('submit', slug, 'design-direction');
   return passAndConfirm(ws, slug, 'design-direction');
-}
+});
 
 // Takes a solution with confirmed wireframes through a confirmed visual design system.
-function confirmVisual(ws, slug, version, extra) {
+const confirmVisual = built('confirmVisual', function confirmVisual(ws, slug, version, extra) {
   ws.must('begin', slug, 'visual-system');
   if (version) writeLook(ws, slug, version, extra);
   ws.write(`${slug}/design/visual/visual.md`, '# Visual direction\n\n| Component | Used on |\n| --- | --- |\n| Button | every screen |\n');
   passSteps(ws, slug);
   ws.must('submit', slug, 'visual-system');
   return passAndConfirm(ws, slug, 'visual-system');
-}
+});
 
-function confirmTasks(ws, slug) {
+const confirmTasks = built('confirmTasks', function confirmTasks(ws, slug, tasks = leaveTasks()) {
   ws.must('begin', slug, 'tasks');
-  ws.write(`${slug}/design/tasks.md`, '# Tasks\n');
+  if (!fs.existsSync(path.join(ws.root, slug, 'design/tasks.json'))) ws.write(`${slug}/design/tasks.json`, tasks);
   ws.write(`${slug}/design/information-architecture.md`, '# IA\n');
   ws.must('submit', slug, 'tasks');
   passAndConfirm(ws, slug, 'tasks');
-}
+});
 
 function writeTexts(ws, slug, n = ALL_COVERS.length) {
   ws.write(`${slug}/design/wireframes/messages.json`, { messages: Object.fromEntries(Array.from({ length: n }, (_, i) => [msgId(i), { en: `Wording of ${msgId(i)}.` }])) });
 }
 
-function confirmWireframes(ws, slug) {
+const confirmWireframes = built('confirmWireframes', function confirmWireframes(ws, slug) {
   ws.must('begin', slug, 'wireframes');
-  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');
+  ws.write(`${slug}/design/wireframes/index.html`, WIREFRAME_PAGE);
   writeTexts(ws, slug);
-  put(ws, slug, F.marksFiles());
+  put(ws, slug, F.marksFiles(leaveMarks()));
+  ws.write(`${slug}/design/wireframes/guide.json`, leavePlaces(ws.read(`${slug}/design/tasks.json`)));
   ws.must('submit', slug, 'wireframes');
   passAndConfirm(ws, slug, 'wireframes');
+});
+
+// The prototype of the leave requests, with the route of every walk through it.
+function writePrototype(ws, slug) {
+  put(ws, slug, leavePrototype());
+  ws.write(`${slug}/design/prototype/guide.json`, leaveRoute(ws.read(`${slug}/spec.json`), ws.read(`${slug}/walks.json`), ws.read(`${slug}/design/tasks.json`)));
+  ws.write(`${slug}/design/usability-test.md`, '# Test\n');
 }
 
 const nextOf = (ws, slug) => JSON.parse(ws.must('next', slug, '--json'));
@@ -364,7 +593,7 @@ const inFolders = (extra) => {
   return { ...extra, interface: { paths: [`${code}/pages`, `${code}/components`], components: `${code}/components`, components_css: `${code}/components.css`, open: { kind: 'browser', openers: `${tests}/spec-tests/openers.json` } } };
 };
 // Takes a new solution to a build in progress, with a build plan that covers the whole spec.
-function toBuild(ws, slug = 'demo', planExtra = {}) {
+const toBuild = built('toBuild', function toBuild(ws, slug = 'demo', planExtra = {}) {
   ws.must('init', slug, '--name', 'Demo');
   confirmSpec(ws, slug);
   confirmDirection(ws, slug, 1);
@@ -372,8 +601,7 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   confirmWireframes(ws, slug);
   confirmVisual(ws, slug, 2);
   ws.must('begin', slug, 'prototype');
-  put(ws, slug, F.prototypeFiles());
-  ws.write(`${slug}/design/usability-test.md`, '# Test\n');
+  writePrototype(ws, slug);
   ws.must('submit', slug, 'prototype');
   passAndConfirm(ws, slug, 'prototype');
   ws.must('begin', slug, 'architecture');
@@ -390,7 +618,7 @@ function toBuild(ws, slug = 'demo', planExtra = {}) {
   passAndConfirm(ws, slug, 'architecture');
   ws.must('begin', slug, 'build');
   return ids;
-}
+});
 
 // Writes a build that names every id in a source file and in a test, with the tester's proof.
 function writeBuild(ws, slug, ids) {
@@ -398,7 +626,7 @@ function writeBuild(ws, slug, ids) {
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
   ws.project('app/main.js', all.map((id) => `// ${id}`).join('\n') + '\n');
   ws.project('tests/main.test.js', all.map((id) => `// ${id}`).join('\n') + '\n');
-  for (const [rel, content] of Object.entries(F.productFiles())) ws.project(rel, content);
+  for (const [rel, content] of Object.entries(leaveProduct())) ws.project(rel, content);
 }
 
 // The fingerprint of the hand-in that waits for its checks or its audits.
@@ -407,6 +635,9 @@ const handIn = (ws, slug) => JSON.parse(ws.must('next', slug, '--json')).hand_in
 // The QA Engineer's tests: one per id, each named with the id it proves.
 function writeProof(ws, slug, ids) {
   ws.project('tests/spec-tests/spec.test.js', F.specTests(ids));
+  const plan = ws.read(`${slug}/architecture/build-plan.json`);
+  // The same walks through the product, among the QA Engineer's tests.
+  if (plan.test_paths && plan.test_paths[0] === 'tests' && fs.existsSync(path.join(ws.dir, 'app/pages')) && !fs.existsSync(path.join(ws.dir, 'tests/spec-tests/guidebook.json'))) ws.project('tests/spec-tests/guidebook.json', JSON.stringify(leaveRoute(ws.read(`${slug}/spec.json`), ws.read(`${slug}/walks.json`), ws.read(`${slug}/design/tasks.json`), undefined, { product: true }), null, 2));
 }
 
 // ---------- sprints of the build ----------
@@ -466,4 +697,6 @@ export {
   SCREENS, RELEASE, RISK, NOTHING_ELSE, MAKER_REPORT, usualList, PLUGIN, WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, roundOf, handIn, SYS, LOOK, ALL_COVERS, msgId, changelog,
   workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, toBuild, writeBuild, writeProof,
+  leaveSpec, leaveWalks, leaveTasks, leaveMarks, leavePlaces, leavePrototype, leaveProduct, leaveRoute, leaveThings, WIREFRAME_PAGE, MOVES, PRODUCT_MOVES,
+  quotesByNote, quotesOf, writeSpec, writePrototype, turnOf, DRAFT_READ, clone, built, passAudits, beforeTheSteps,
 };

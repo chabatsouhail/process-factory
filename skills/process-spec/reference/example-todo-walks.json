@@ -16,12 +16,14 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "On the train, Noor notes \"Call the dentist\" with Friday as its day."
+          "tells": "On the train, Noor notes \"Call the dentist\" with Friday as its day.",
+          "creates": "Call the dentist"
         },
         {
           "step": "S-02",
           "who": "P-01",
-          "tells": "On Friday she calls, and ticks the task off. It leaves the open list."
+          "tells": "On Friday she calls, and ticks the task off. It leaves the open list.",
+          "thing": "Call the dentist"
         }
       ]
     },
@@ -34,12 +36,17 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "Noor notes \"Return the library book\", with no day."
+          "tells": "Noor notes \"Return the library book\", with no day.",
+          "creates": "Return the library book"
         },
         {
           "step": "S-03",
           "who": "P-01",
-          "tells": "A friend returns it for her. Noor drops the task, and it leaves the open list as dropped, not done."
+          "tells": "A friend returns it for her. Noor drops the task, and it leaves the open list as dropped, not done.",
+          "thing": "Return the library book",
+          "shows": [
+            "R-02"
+          ]
         }
       ]
     },
@@ -66,13 +73,15 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "Noor notes \"Buy milk\" and \"Pay the rent\", both for today."
+          "tells": "Noor notes \"Buy milk\" and \"Pay the rent\", both for today.",
+          "creates": "Pay the rent"
         },
         {
           "step": "S-02",
           "who": "P-01",
           "tells": "In the shop she ticks off \"Pay the rent\" by mistake, and sees it at once.",
-          "exception": "EX-01"
+          "exception": "EX-01",
+          "thing": "Pay the rent"
         }
       ]
     },
@@ -98,7 +107,10 @@
       "steps": [
         {
           "step": "S-04",
-          "tells": "At midnight \"Call the dentist\", due today, moves under due, and \"Pay the rent\", due yesterday and still open, moves under late."
+          "tells": "At midnight \"Call the dentist\", due today, moves under due, and \"Pay the rent\", due yesterday and still open, moves under late.",
+          "shows": [
+            "R-03"
+          ]
         }
       ]
     },
@@ -111,7 +123,15 @@
         {
           "step": "S-05",
           "who": "P-01",
-          "tells": "Noor finds \"Pay the rent\" among the done tasks and reopens it. It is open again, with its day."
+          "tells": "Noor finds \"Pay the rent\" among the done tasks and reopens it. It is open again, with its day.",
+          "thing": "Water the plants"
+        }
+      ],
+      "before": [
+        {
+          "thing": "Water the plants",
+          "entity": "E-01",
+          "state": "done"
         }
       ]
     }

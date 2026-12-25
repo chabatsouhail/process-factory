@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, REPORT, workspace, record, confirmSpec, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, passSprints, sprintHandIn, sprintCheck, roundOf,
-  RISK, NOTHING_ELSE,
+  RISK, NOTHING_ELSE, writeSpec, leaveSpec, leaveWalks, quotesByNote, DRAFT_READ, MAKER_REPORT, passAudits
 } from './helpers.mjs';
 import { product, settle, git, gitInit, writeRunningProof } from './product.mjs';
 
@@ -67,7 +67,7 @@ test('a change to an entity, an actor or an outcome goes on to the code, whateve
   const entity = ws.read('demo/spec.json').entities[0].id;
   const said = changeSpec(ws, (spec) => {
     const e = spec.entities[0];
-    e.attributes = [...(e.attributes || []), { name: 'medical_certificate', type: 'file', required: true }];
+    e.attributes = [...(e.attributes || []), { name: 'medical_certificate', type: 'file', required: true, from: { proposed: 'The user asked for the change and left the name of the field to the team.' } }];
   });
   assert.match(said, new RegExp(`What changed in "spec", by id: ${entity}\\.`));
   assert.match(said, /What depends on that in the spec, and is reached by the change too: /);
@@ -157,7 +157,7 @@ test('the files at the top of the project that the product needs are locked, tes
   ws.project('product.config.json', '{ "name": "demo" }');
   passSprints(ws, 'demo');
   assert.match(ws.must('submit', 'demo', 'build'), /PASSED: the whole product/);
-  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'build', a);
+  passAudits(ws, 'demo', 'build');
   ws.say('Yes, confirmed.');
   ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   // It is inside the lock: changing it afterwards is seen.
@@ -185,13 +185,28 @@ test('the files at the top of the project that the product needs are locked, tes
 test('where no hook runs, nothing is recorded in the user\'s name unless they switch the check off', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
   ws.must('begin', 'demo', 'spec');
-  // The spec records words of the user, and no message of theirs was ever kept here.
+  // The notes quote the user, typed in by hand: no message of theirs was ever kept here.
+  const spec = leaveSpec();
+  const sentence = (w) => `${w[0].toUpperCase()}${w.slice(1)}.`;
+  const answers = spec.open_questions.filter((q) => q.answer).map((q) => ({ id: q.id, words: q.answer.words, passed: q.passed }));
+  for (const [rel, list] of Object.entries(quotesByNote(spec))) {
+    const own = list.filter((w) => !answers.some((x) => x.words === w));
+    if (own.length) ws.write(`demo/${rel}`, `# Notes\n\n${own.map((w) => `> ${sentence(w)}\n`).join('\n')}`);
+  }
+  for (const q of spec.open_questions) { delete q.answer; delete q.passed; }
+  ws.write('demo/spec.json', spec);
+  ws.write('demo/walks.json', leaveWalks());
+  ws.write('demo/reports/spec/domain-guardian-draft.md', DRAFT_READ);
+  ws.write('demo/reports/spec/spec-writer-r1.md', MAKER_REPORT('spec', 'spec-writer'));
+  ws.bare = true; // nothing is said for the user here
   const refused = ws.run('submit', 'demo', 'spec').out;
   assert.match(refused, /REFUSED: Nothing can be recorded in the user's name here[^]*hooks have not run[^]*unchecked on/);
+  assert.match(ws.run('ask', 'demo').out + ws.run('answer', 'demo', answers[0].id, '--by', 'Tester', '--words', sentence(answers[0].words)).out, /REFUSED: Nothing can be recorded in the user's name here/);
   assert.match(ws.must('unchecked'), /The check is on/);
   assert.match(ws.must('unchecked', 'on'), /switched OFF for this project[^]*not checked/);
+  ws.must('ask', 'demo');
+  for (const x of answers) ws.must('answer', 'demo', x.id, '--by', 'Tester', '--words', sentence(x.words), ...(x.passed ? ['--passed'] : []));
   ws.must('submit', 'demo', 'spec');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   const out = ws.must('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'Yes, go on.');
@@ -217,11 +232,8 @@ test('a relayed message keeps its own time and number, a long reply is quoted by
   assert.match(ws.must('messages'), /Annual leave needs the manager's approval\./);
 
   // A reply too long to quote safely is named by its number.
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
-  const spec = exampleSpec();
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo');
   ws.must('submit', 'demo', 'spec');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   const long = `Yes. ${'I read every page and I agree with all of it. '.repeat(40)}Go on.`;
@@ -257,7 +269,9 @@ test('the state file is signed, shell commands stay away from the records, and a
   assert.match(ws.must('status'), /demo\n\s+! /, 'the status names the closed solution and goes on');
   // Only the user's word takes it as it stands.
   assert.match(ws.run('accept-state', 'demo', '--by', 'Tester', '--words', 'Never said.').out, /REFUSED/);
-  fs.writeFileSync(file, JSON.stringify({ ...state, stages: { ...state.stages, 'design-direction': JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')).stages['design-direction'] } }, null, 2));
+  fs.writeFileSync(file, JSON.stringify({ ...state, name: 'Demo desk', stages: { ...state.stages, 'design-direction': JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')).stages['design-direction'] } }, null, 2));
+  // They are shown what differs first: only words written after that take it.
+  assert.match(ws.run('next', 'demo').out, /REFUSED/);
   ws.say('The state file is right as it stands, take it.');
   ws.must('accept-state', 'demo', '--by', 'Tester', '--words', 'The state file is right as it stands, take it.');
   assert.equal(nextOf(ws, 'demo').stage, 'design-direction');
@@ -291,13 +305,10 @@ test('the state file is signed, shell commands stay away from the records, and a
 test('a quotation in the notes is the user\'s own words, a report is of its round, and a live command keeps its lock', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
-  const spec = exampleSpec();
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo');
   ws.say('Requests above ten days need the director.');
-  ws.write('demo/notes/01-intake.md', '# Intake\n\n> Requests above ten days need the director.\n\nFrom the handbook they sent (page 3): leave is counted in working days.\n');
+  ws.write('demo/notes/03-handbook.md', '# Handbook\n\n> Requests above ten days need the director.\n\nFrom the handbook they sent (page 3): leave is counted in working days.\n');
   ws.must('submit', 'demo', 'spec');
   ws.must('begin', 'demo', 'spec');
   // A quotation nobody wrote is not kept as theirs.
@@ -351,11 +362,8 @@ test('an extension that keeps data proves that switching it off loses nothing, a
 });
 
 function confirmSpecOnly(ws) {
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
-  const spec = exampleSpec();
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo');
   ws.must('submit', 'demo', 'spec');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   const page = nextOf(ws, 'demo').review_page;

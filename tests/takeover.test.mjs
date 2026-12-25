@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXAMPLE_SPEC, workspace, record, confirmSpec, writeRules, writeDirection, nextOf, denied,
-  RISK, NOTHING_ELSE,
+  RISK, NOTHING_ELSE, WIREFRAME_PAGE, writeSpec, leaveSpec
 } from './helpers.mjs';
 import { product } from './product.mjs';
 
@@ -32,6 +32,11 @@ test('a takeover starts only on the user\'s own request, with the choice they ma
   assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'restricted').out, /starts only when the user asks for one/);
   assert.match(ws.run('confirm', 'demo', 'design-direction', '--for-user', '--why', WHY).out, /Nobody confirms a phase before every auditor has passed it, in a takeover as on any other day/);
   assert.match(ws.run('takeover', 'decide', 'demo', '--kind', 'choice', '--text', 'Something decided for them.', '--why', 'Nobody asked for a takeover at all.').out, /No takeover is running/);
+  // A message that only holds the words somewhere is about their business, or says no.
+  for (const about of ['A deputy can take over the approval when the supervisor is away.', 'Please do not take over while I am gone.', 'About the /atelier:takeover command: what does it do?']) {
+    ws.say(about);
+    assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'restricted').out, /starts only when the user asks for one: a message of theirs that begins with \/atelier:takeover or with the words "take over"/, about);
+  }
   ws.say('/atelier:takeover you can buy the domain for it, and do whatever you need otherwise');
   assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'maybe').out, /--choice says what the user picked/);
   assert.match(ws.run('takeover', 'start', '--by', 'Tester', '--choice', 'default').out, /--choice says what the user picked/);
@@ -152,7 +157,7 @@ test('in a takeover every auditor still passes first, decisions are recorded as 
   const after = ws.run('begin', 'demo', 'wireframes');
   assert.match(after.out, /TAKEOVER 1 HAS ENDED: Tester wrote again/);
   assert.match(ws.run('takeover', 'decide', 'demo', '--kind', 'choice', '--text', 'One more thing decided for them.', '--why', 'It would have been convenient to decide this too.').out, /No takeover is running/);
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   ws.write('demo/design/wireframes/messages.json', { messages: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`MSG-0${i + 1}`, { en: 'Wording.' }])) });
   ws.must('submit', 'demo', 'wireframes');
   passAll(ws, 'wireframes');
@@ -183,12 +188,12 @@ test('in a takeover every auditor still passes first, decisions are recorded as 
 test('a mark of a takeover in the spec counts only while that takeover runs', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
-  const spec = JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
-  spec.goal.confirmed_words = '';
+  // The goal is the team's proposal, marked as decided for them in a takeover.
+  const spec = leaveSpec();
+  spec.goal.from = { proposed: 'Their notes speak of nothing but late answers and wrong balances.' };
   spec.goal.takeover = { n: 1, kind: 'choice', why: 'Their notes speak of nothing but late answers and wrong balances.' };
-  ws.write('demo/spec.json', spec);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo', { spec });
   assert.match(ws.run('submit', 'demo', 'spec').out, /marked as decided for the user in takeover 1, and no such takeover is running/);
   ws.say('/atelier:takeover');
   ws.say(PICK('Restricted Permissions'));
@@ -224,7 +229,7 @@ test('with Restricted Permissions an export waits; once they are back nothing le
   ws.say('I am back. Export the base edition there.');
   ws.must('export', 'demo', '--edition', 'base');
   ws.say('Yes, export it there.');
-  assert.match(ws.run('export', 'demo', '--edition', 'base', '--to', to, '--by', 'Tester', '--words', 'Yes, export it there.').out, /confirmed for the user during a takeover and is not endorsed yet/);
+  assert.match(ws.run('export', 'demo', '--edition', 'base', '--to', to, '--by', 'Tester', '--words', 'Yes, export it there.').out, /confirmed for the user during a takeover, or taken from a record the orchestrator did not sign, and is not endorsed yet/);
   assert.ok(!fs.existsSync(to));
   assert.equal(nextOf(ws, 'demo').action, 'endorse');
   ws.say('Keep the rollout as it is.');

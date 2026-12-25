@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  SCREENS, workspace, passAndConfirm, confirmSpec, writeRules, writeLook, writeDirection, confirmTasks, writeTexts, setProfile, LOOK, changelog,
+  SCREENS, workspace, passAndConfirm, confirmSpec, writeRules, writeLook, writeDirection, confirmTasks, writeTexts, setProfile, LOOK, changelog, WIREFRAME_PAGE
 } from './helpers.mjs';
 
 // A program used by typing commands: nothing in it is a page.
@@ -31,7 +31,11 @@ test('the design direction says what the interface is and the form of each desig
   const ws = workspace();
   toDirection(ws);
   writeDirection(ws, 'demo', { iface: null });
-  assert.match(ws.run('submit', 'demo', 'design-direction').out, /design\/direction\/interface\.json/);
+  // Asked before the first step of the design system: nothing else is looked at until it is there.
+  const early = JSON.parse(ws.run('next', 'demo', '--json').out);
+  assert.equal(early.action, 'work');
+  assert.ok(early.before_steps.includes('design/direction/interface.json'), 'what the interface is comes before the first step');
+  assert.match(early.instruction, /design\/direction\/interface\.json/);
   ws.write('demo/design/direction/interface.json', { interface: 'A web app.', answers: {} });
   const out = ws.run('submit', 'demo', 'design-direction').out;
   assert.match(out, /needs "interface": in plain words, who or what exchanges with the product/);
@@ -106,7 +110,7 @@ test('a product with screens loses none of its checks', () => {
   writeTexts(ws, 'demo');
   ws.write('demo/design/wireframes/session.md', '# Not what was chosen\n');
   assert.match(ws.run('submit', 'demo', 'wireframes').out, /design\/wireframes\/index\.html/);
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   ws.must('submit', 'demo', 'wireframes');
   passAndConfirm(ws, 'demo', 'wireframes');
   ws.must('begin', 'demo', 'visual-system');

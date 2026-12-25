@@ -1,7 +1,6 @@
 // The guidebook: one set of walks that grows with the phases. These tests
 // hold its layers to each other, follow its routes for real (in a shell and
-// in a browser), keep the user's marks, and catch up a product that was
-// begun before the guidebook existed.
+// in a browser), and keep the user's marks and answers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,39 +8,102 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   F, passSteps, BUILDER_REPORT, workspace, passAndConfirm, record, writeRules, setProfile, LOOK, changelog, nextOf, mustProve, sprintHandIn, sprintCheck, MAKER_REPORT,
-  confirmSpec, confirmDirection, confirmTasks, confirmVisual, writeTexts, put, denied, ALL_COVERS, msgId, RISK, RELEASE, passSprints,
+  confirmSpec, confirmDirection, confirmTasks, confirmVisual, writeTexts, put, denied, ALL_COVERS, msgId, RISK, RELEASE, passSprints, WIREFRAME_PAGE,
+  leaveMarks, leavePlaces, leavePrototype, leaveRoute, leaveThings, MOVES, PRODUCT_MOVES, writeSpec, quotesByNote, quotesOf, passAudits,
 } from './helpers.mjs';
 import * as X from './todo-fixture.mjs';
+import * as PT from '../scripts/points.mjs';
 
 const G = await import('../scripts/guidebook.mjs');
 const { findBrowser } = await import('../scripts/checks.mjs');
 const S = 'todo';
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const asRead = (data) => ({ ...data, problem: null });
-const quoted = (spec) => X.quotesOf(spec).map((words) => ({ rel: 'notes/01-intake.md', words }));
 
 test('the examples hold: every statement says where it comes from, and the walks, the task steps and the process fit each other', () => {
   for (const [spec, walks, tasks] of [[X.leaveSpec(), X.leaveWalks(), X.leaveTasks()], [X.todoSpec(), X.todoWalks(), X.TODO_TASKS]]) {
-    assert.deepEqual(G.originProblems(spec, quoted(spec)), []);
+    assert.deepEqual(PT.pointsProblems(spec, quotesOf(spec)), []);
+    assert.deepEqual(PT.questionsProblems(spec, quotesOf(spec)), []);
     assert.deepEqual(G.walksProblems(spec, asRead(walks)), []);
     assert.deepEqual(G.tasksProblems(spec, asRead(walks), asRead(tasks)), []);
-    const counts = G.originCounts(spec);
-    assert.ok(counts.user > 0 && counts.proposed > 0, JSON.stringify(counts));
+    const counts = PT.countsOf(PT.standing(spec, {}));
+    assert.ok(counts.said > 0 && counts.proposed > 0 && counts.said + counts.proposed === counts.total, JSON.stringify(counts));
   }
 });
 
-test('a statement marked as the user\'s words must be in their notes, and a proposal must say why', () => {
+test('every statement of phase 1 is a point: marked as the user\'s words, which must be in their notes, or as a proposal, which must say why', () => {
   const spec = X.todoSpec();
-  const quotes = quoted(spec);
-  const theirs = spec.rules.find((r) => r.from.note);
-  theirs.from.words = 'tasks older than a month are deleted';
-  assert.match(G.originProblems(spec, quotes).join('\n'), new RegExp(`${theirs.id} is marked as the user's words, and "tasks older than a month are deleted" is not in any quotation`));
-  theirs.from = { proposed: 'Obvious.' };
-  assert.match(G.originProblems(spec, quotes).join('\n'), new RegExp(`${theirs.id} is marked as proposed, and "Obvious." does not say why`));
-  delete theirs.from;
-  assert.match(G.originProblems(spec, quotes).join('\n'), new RegExp(`${theirs.id} does not say where it comes from`));
+  const quotes = quotesOf(spec);
+  const problems = (change) => { const s = X.todoSpec(); change(s); return PT.pointsProblems(s, quotes).join('\n'); };
+  const theirs = spec.rules.find((r) => r.from.note).id;
+  const rule = (s) => s.rules.find((r) => r.id === theirs);
+  assert.match(problems((s) => { rule(s).from.words = 'tasks older than a month are deleted'; }), new RegExp(`${theirs} is marked as the user's words, and "tasks older than a month are deleted" is not in any quotation`));
+  assert.match(problems((s) => { rule(s).from.words = 'the task'; }), new RegExp(`${theirs} is marked as the user's words, and "words" quotes fewer than 3 words`));
+  assert.match(problems((s) => { rule(s).from = { proposed: 'Obvious.' }; }), new RegExp(`${theirs} is marked as proposed, and "Obvious." does not say why`));
+  assert.match(problems((s) => { delete rule(s).from; }), new RegExp(`${theirs} does not say where it comes from`));
+  // Not only the numbered items: the goal, a measure, what is left out, where it runs, a step, a state change, a field, a term.
+  assert.match(problems((s) => { delete s.goal.from; }), /goal does not say where it comes from/);
+  assert.match(problems((s) => { delete s.goal.success_measures[0].from; }), /M-01 does not say where it comes from/);
+  assert.match(problems((s) => { delete s.technology.from.platform; }), /technology\.platform does not say where it comes from/);
+  assert.match(problems((s) => { delete s.workflows[0].steps[0].from; }), /S-01 does not say where it comes from/);
+  assert.match(problems((s) => { delete s.entities[0].transitions[0].origin; }), /T-01 does not say where it comes from/);
+  assert.match(problems((s) => { delete s.entities[0].attributes[0].from; }), /E-01\.\w+ does not say where it comes from/);
+  assert.match(problems((s) => { delete s.glossary[0].from; }), /glossary\.[\w-]+ does not say where it comes from/);
+  assert.match(problems((s) => { s.technology.from.colour = { proposed: 'x' }; }), /"technology\.from" names "colour"/);
+  assert.match(problems((s) => { s.workshop_spec = 4; }), /written in format 5/);
+  // What the team adds to a statement of the user is a point of its own, and says why.
+  assert.match(problems((s) => { rule(s).adds = [{ says: 'At most 200 characters.', why: 'ok' }]; }), new RegExp(`${theirs.replace('-', '\\-')}\\+1 is added by the team, and "ok" does not say why`));
+  // Care any sound build takes is the team's, never the user's words.
+  assert.match(problems((s) => { rule(s).care = true; }), new RegExp(`${theirs} is marked as care any sound build takes \\("care": true\\) and as the user's words`));
   // A note with no quotation of theirs gives nothing to mark as theirs.
-  assert.match(G.originProblems(X.todoSpec(), []).join('\n'), /that note holds no quotation of theirs/);
+  assert.match(PT.pointsProblems(X.todoSpec(), []).join('\n'), /that note holds no quotation of theirs/);
+});
+
+test('where a point stands is worked out from the user\'s answers, and a reworded point is open again', () => {
+  const spec = X.todoSpec();
+  const p = PT.pointsOf(spec).find((x) => PT.originOf(x).kind === 'proposed' && !x.care);
+  const said = PT.pointsOf(spec).find((x) => PT.originOf(x).kind === 'said');
+  assert.equal(PT.standingOf(said, {}).state, 'said');
+  assert.equal(PT.standingOf(p, {}).state, 'proposed');
+  assert.equal(PT.standingOf(p, { [p.key]: { answer: 'agree', digest: p.digest } }).state, 'agreed');
+  assert.equal(PT.standingOf(p, { [p.key]: { answer: 'change', digest: p.digest, comment: 'No.' } }).state, 'asked');
+  const later = PT.standingOf(p, { [p.key]: { answer: 'agree', digest: '00000000' } });
+  assert.equal(later.state, 'proposed', 'they agreed to other words');
+  assert.ok(later.changed_since);
+  // The fingerprint is of what the point says, not of where it comes from.
+  const again = X.todoSpec();
+  const same = PT.pointsOf(again).find((x) => x.key === p.key);
+  (same.item || again.technology.from)[same.item ? 'from' : same.field] = { proposed: 'Another reason, which changes nothing of what it says.' };
+  assert.equal(PT.pointsOf(again).find((x) => x.key === p.key).digest, p.digest);
+  // What the brief gives the auditors: the widest gap between a quotation and its statement first, and numbers nobody said.
+  const wide = X.todoSpec();
+  const r = wide.rules.find((x) => x.from.note);
+  r.statement = `${r.statement} A task older than 30 days is deleted after 2 warnings.`;
+  const gaps = PT.gapRows(wide);
+  assert.ok(gaps.every((g, i) => !i || gaps[i - 1].new_words >= g.new_words), 'the widest gap first');
+  assert.ok(gaps.find((g) => g.key === r.id).new_words >= PT.gapRows(X.todoSpec()).find((g) => g.key === r.id).new_words + 4);
+  assert.deepEqual(PT.numbersNotSaid(wide).find((x) => x.key === r.id).numbers.sort(), ['2', '30']);
+  // Between two hand-ins: what was added, changed, removed.
+  const before = PT.digestsOf(X.todoSpec());
+  wide.rules.push({ id: 'R-77', statement: 'New.', from: { proposed: 'x' } });
+  wide.glossary.pop();
+  const diff = PT.pointsDiff(before, wide);
+  assert.deepEqual([diff.added, diff.changed, diff.removed.length], [['R-77'], [r.id], 1]);
+});
+
+test('a question is a fact asked open or a fork told as stories, and at most three forks are open', () => {
+  const quotes = quotesOf(X.todoSpec());
+  const problems = (change) => { const s = X.todoSpec(); change(s.open_questions); return PT.questionsProblems(s, quotes).join('\n'); };
+  const fact = { id: 'Q-50', kind: 'fact', question: 'How many tasks do you keep at a time?' };
+  const fork = (id) => ({ id, kind: 'fork', question: 'You noted the wrong day. What then?', options: [{ label: 'Change it', story: 'Noor opens the task and types the right day over the wrong one.' }, { label: 'Note it again', story: 'Noor drops the task and notes it again with the right day.' }] });
+  assert.equal(problems((q) => { q.push(fact, fork('Q-51')); }), '');
+  assert.match(problems((q) => { q.push({ ...fact, kind: undefined }); }), /Q-50 does not say what kind of question it is/);
+  assert.match(problems((q) => { q.push({ ...fact, question: 'Number of tasks.' }); }), /Q-50 is not written as a question/);
+  assert.match(problems((q) => { q.push({ ...fact, options: fork('x').options }); }), /Q-50 is a fact only the user knows, and it offers answers/);
+  assert.match(problems((q) => { q.push({ ...fork('Q-51'), options: fork('x').options.slice(0, 1) }); }), /Q-51 is a fork with 1 option/);
+  assert.match(problems((q) => { const f = fork('Q-51'); f.options[0].story = 'She edits it.'; q.push(f); }), /Q-51: an option needs a "label" of a few words and a "story"/);
+  assert.match(problems((q) => { q.push(fork('Q-51'), fork('Q-52'), fork('Q-53'), fork('Q-54')); }), /4 forks are open \(Q-51, Q-52, Q-53, Q-54\)\. At most 3/);
+  assert.match(problems((q) => { q.push({ ...fact, answer: { note: 'notes/answers.md', words: 'about a dozen I would say' } }); }), /Q-50: its answer "about a dozen I would say" is not in any quotation/);
 });
 
 test('the walks cover the process: every step, branch, refusal and exception has its example, told with people of the cast', () => {
@@ -199,9 +261,9 @@ const results = (ws, marks) => {
   const digests = Object.fromEntries(book(ws).walks.map((w) => [w.id, w.digest]));
   return `${G.RESULTS_OPENING} Todo\n${Object.entries(marks).map(([id, m]) => `- ${id} [${digests[id]}] ${m}`).join('\n')}`;
 };
-const auditsPass = (ws, stage) => { const next = nextOf(ws, S); assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`); for (const agent of next.waiting) record(ws, S, stage, agent); };
+const auditsPass = (ws, stage) => { const next = nextOf(ws, S); assert.equal(next.action, 'audit', `expected audits for ${stage}, got ${next.action}`); passAudits(ws, S, stage); };
 
-test('a product without screens gets its guidebook layer by layer, the user marks it, and every sprint is checked by following its walks', () => {
+test('a product with no screen, no server and no database goes through all nine phases in its own form: its guidebook grows layer by layer, the user marks it, and every sprint is checked by following its walks', () => {
   const ws = workspace();
   const put = (rel, content) => ws.write(`${S}/${rel}`, content);
   const report = (stage, maker) => put(`reports/${stage}/${maker}-r1.md`, MAKER_REPORT(stage, maker));
@@ -214,12 +276,10 @@ test('a product without screens gets its guidebook layer by layer, the user mark
   spec.solution.slug = S;
   spec.technology.platform = 'A terminal on the one computer this person works at.';
   spec.technology.interface = X.INTERFACE.interface;
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
-  ws.say(`What I do today:\n${X.quotesOf(spec).join('\n')}`);
-  put('notes/01-intake.md', X.notesOf(spec));
-  put('spec.json', spec);
   ws.must('begin', S, 'spec');
+  // The user says what they want, is asked once, and answers: the orchestrator copies their words.
+  writeSpec(ws, S, { spec, walks: null });
+  Object.assign(spec, ws.read(`${S}/spec.json`));
   report('spec', 'spec-writer');
   assert.match(ws.run('submit', S, 'spec').out, /The guidebook cannot take the layer of "spec" \(the walks against the process\):[\s\S]*walks\.json is missing/);
   const walks = X.todoWalks();
@@ -231,7 +291,15 @@ test('a product without screens gets its guidebook layer by layer, the user mark
   invented.rules.find((r) => r.from.note).from.words = 'tasks older than a month are deleted';
   put('spec.json', invented);
   assert.match(ws.run('submit', S, 'spec').out, /where each statement comes from[\s\S]*is not in any quotation of notes\/01-intake\.md/);
+  // Nor is an answer the orchestrator did not record from their reply.
+  const answered = clone(spec);
+  answered.open_questions.push({ id: 'Q-09', kind: 'fact', question: 'How many tasks do you keep at a time?', answer: { note: 'notes/01-intake.md', words: spec.goal.from.words } });
+  put('spec.json', answered);
+  assert.match(ws.run('submit', S, 'spec').out, /ASK USER Q-09: spec\.json holds an answer the orchestrator did not record/);
   put('spec.json', spec);
+  // The checks of the hand-in can be run beforehand, and record nothing.
+  assert.match(ws.must('submit', S, 'spec', '--dry'), /nothing was recorded/i);
+  assert.equal(ws.read(`${S}/state.json`).stages.spec.status, 'in_progress');
   const handed = ws.must('submit', S, 'spec');
   auditsPass(ws, 'spec');
 
@@ -241,6 +309,12 @@ test('a product without screens gets its guidebook layer by layer, the user mark
   assert.match(first, /Guidebook/);
   assert.match(first, /Noor notes a task for Friday and ticks it off/);
   assert.match(first, /On the train, Noor notes/);
+  // It opens with what is needed from the user: every proposal, one by one, and the care folded together.
+  assert.match(first, /What we need from you/);
+  const standing = PT.standing(spec, {});
+  const proposals = standing.filter((x) => x.state === 'proposed');
+  assert.ok(proposals.length > 5 && proposals.some((x) => x.care));
+  for (const x of proposals.slice(0, 3)) assert.ok(first.includes(`[${x.digest}]`) || first.includes(x.digest), `${x.key} can be answered on the page`);
   assert.ok(fs.existsSync(path.join(ws.root, S, 'guidebook/index.html')));
   const b1 = book(ws);
   assert.equal(b1.walks.length, 7);
@@ -261,10 +335,26 @@ test('a product without screens gets its guidebook layer by layer, the user mark
   assert.ok(!blocked.ok);
   assert.match(blocked.out, /WK-03/);
   assert.match(blocked.out, /wrong/);
+  // Their answers to the proposals come in the same message: agreed to exactly the text they read, or a change asked.
+  const [one, two, three] = proposals.filter((x) => !x.care);
+  ws.say(`${G.RESULTS_OPENING} Todo\n- ${one.key} [${one.digest}] agree\n- ${two.key} [${two.digest}] change: Not like that, keep it for a week.\n- ${three.key} [00000000] agree`);
+  const answers = ws.must('guidebook', S, 'record');
+  assert.match(answers, new RegExp(`CHANGE ${two.key.replace(/[.+]/g, '\\$&')}[^\\n]*"Not like that, keep it for a week\\."`));
+  const agreed = ws.read(`${S}/state.json`).agreed;
+  assert.deepEqual([agreed[one.key].answer, agreed[two.key].answer, agreed[three.key]], ['agree', 'change', undefined], 'an answer to other words is not taken');
+  const now = Object.fromEntries(PT.standing(spec, agreed).map((x) => [x.key, x.state]));
+  assert.deepEqual([now[one.key], now[two.key], now[three.key]], ['agreed', 'asked', 'proposed']);
   // The mark is taken back in their own words only.
   assert.ok(!ws.run('guidebook', S, 'withdraw', 'WK-03', '--by', 'Tester', '--words', 'It is fine after all.').ok);
   ws.say('It is fine after all.');
   assert.match(ws.must('guidebook', S, 'withdraw', 'WK-03', '--by', 'Tester', '--words', 'It is fine after all.'), /The mark on WK-03 \("wrong"\) is taken back/);
+  // A change they asked for stands in the way of the confirmation until they see the statement again.
+  ws.say('Yes, confirmed.');
+  const asked = ws.run('confirm', S, 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.');
+  assert.ok(!asked.ok);
+  assert.match(asked.out, new RegExp(two.key.replace(/[.+]/g, '\\$&')));
+  ws.say(`${G.RESULTS_OPENING} Todo\n- ${two.key} [${two.digest}] agree`);
+  ws.must('guidebook', S, 'record');
   ws.say('Yes, confirmed.');
   assert.match(ws.must('confirm', S, 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.'), /2 of the 7 walk/);
   assert.deepEqual(ws.read(`${S}/state.json`).stages.spec.confirmed.walks, { checked: 2, of: 7 });
@@ -357,9 +447,15 @@ test('a product without screens gets its guidebook layer by layer, the user mark
     ['used', 'design/visual/system/components.json', 'The one thing the transcript uses: a line of output, in one variant per meaning.'],
   ]));
   report('visual-system', 'design-lead');
+  // Its components take the properties of a terminal, not of a page, and no preview page is written.
   assert.equal(passSteps(ws, S).action, 'work');
-  ws.must('submit', S, 'visual-system');
+  assert.ok(!fs.existsSync(path.join(ws.root, LOOK(S), 'preview')));
+  assert.deepEqual([...new Set(ws.read(`${S}/design/visual/choices.json`).choices.map((c) => `${c.component}/${c.variant}`))].sort(), [...new Set(model.meanings.map((m) => `line/${m.id}`))].sort());
+  const visual = ws.run('submit', S, 'visual-system');
+  assert.ok(visual.ok, visual.out);
+  assert.doesNotMatch(visual.out, /preview|logo|colours|typefaces/);
   passAndConfirm(ws, S, 'visual-system');
+  assert.match(page('visual-system'), /the prompt/i);
 
   // Phase 6 does not apply: the guidebook has no layer there, and asks for none.
   ws.must('begin', S, 'prototype');
@@ -386,6 +482,7 @@ test('a product without screens gets its guidebook layer by layer, the user mark
   report('architecture', 'architect');
   ws.must('submit', S, 'architecture');
   passAndConfirm(ws, S, 'architecture');
+  assert.match(page('architecture'), /writes a new file and renames it over the old one/);
 
   // Phase 8. The QA Engineer writes the route through the product, among its tests,
   // and the orchestrator follows it at every sprint: nobody reports that a walk works.
@@ -431,47 +528,41 @@ test('a product without screens gets its guidebook layer by layer, the user mark
   assert.match(ws.must('guidebook', S, 'record'), /7 walk\(s\) work, 0 wrong/);
   ws.say('Yes, confirmed.');
   assert.match(ws.must('confirm', S, 'build', '--by', 'Tester', '--words', 'Yes, confirmed.'), /7 of the 7 walk/);
+  assert.equal(ws.read(`${S}/reports/build/read.json`).read_as, 'terminal');
+
+  // Phase 9. One person: one page for the start and the watch, and the help is what the program prints.
+  ws.must('begin', S, 'rollout');
+  put('rollout/first-week.md', '# The first week\n\nA-01 starts on a day they choose and notes what bothers them.\n');
+  put('rollout/help-text.md', `# What "todo help" prints, for A-01\n\n${X.TODO_TASKS.tasks.map((t) => `${t.id} ${t.name}.`).join(' ')} ${msgs.join(' ')}\n`);
+  put('lists/rollout.json', X.list('rollout', [
+    ['first', 'rollout/first-week.md', 'The one user starts on a day they choose, with the tasks they had on paper typed in.'],
+    ['watch', 'rollout/first-week.md', 'They note what bothers them for a week; a lost task is corrected at once.'],
+    ['help', 'rollout/help-text.md', 'A-01 reads help in the terminal, where they are when they need it.'],
+  ], { leaves_out: [{ answers: 'everyone', why: 'A-01 is the only person who gets it, as the actors of the spec say, so there is nobody after the first release.' }] }));
+  report('rollout', 'rollout-planner');
+  const rollout = ws.run('submit', S, 'rollout');
+  assert.ok(rollout.ok, rollout.out);
+  assert.doesNotMatch(rollout.out, /rollout-plan\.md|hypercare\.md|full-deployment\.md/);
+  passAndConfirm(ws, S, 'rollout');
+  assert.equal(nextOf(ws, S).action, 'done');
+  // The review page of the last phase shows what was left out and why.
+  assert.match(page('rollout'), /A-01 is the only person who gets it/);
+
+  // The product changes afterwards. What they tried was another product: no walk
+  // counts as followed in it any more, and every mark is one of an earlier version.
+  const marked = book(ws);
+  assert.ok(marked.marks.filter((m) => m.id !== 'WK-06').every((m) => m.mark === 'works' && m.current), JSON.stringify(marked.marks));
+  fs.appendFileSync(path.join(ws.dir, 'build/todo.js'), '\n// changed after they tried it\n');
+  const changed = book(ws);
+  assert.ok(changed.walks.filter((w) => w.id !== 'WK-06').every((w) => w.level !== 'build'), JSON.stringify(changed.walks));
+  assert.ok(changed.marks.filter((m) => m.id !== 'WK-06').every((m) => m.mark === 'works' && m.current === false && m.changed.includes('build')), JSON.stringify(changed.marks));
+  assert.match(fs.readFileSync(path.join(ws.dir, changed.page), 'utf8'), /You marked this works on an earlier version\./);
 });
 
 // ---------- a product with screens, up to the prototype ----------
 
 // The leave request of the examples, drawn as one place in three states. Each
 // refusal and each exception has a mark that shows its message there.
-const LEAVE_MESSAGES = Object.fromEntries(ALL_COVERS.map((covers, i) => [covers[0], msgId(i)]));
-const leaveMarks = () => {
-  const marks = clone(F.MARKS);
-  let n = marks.places[0].marks.length;
-  for (const [id, message] of Object.entries(LEAVE_MESSAGES)) {
-    if (marks.places[0].marks.some((m) => m.message === message)) continue;
-    marks.places[0].marks.push({ id: `MK-${String(++n).padStart(2, '0')}`, meaning: id.startsWith('R-') ? 'refused' : 'trouble', in: [id.startsWith('R-') ? 'refused' : 'failed'], message });
-  }
-  return marks;
-};
-// Where each task step happens: a step of a path ends with the person being told.
-const leavePlaces = (tasks) => ({ steps: tasks.tasks.flatMap((t) => [
-  ...t.steps.map((st) => ({ task_step: st.id, at: { place: 'PL-01', state: 'default' }, uses: ['MK-01'], then: { place: 'PL-01', state: 'default' } })),
-  ...(t.paths || []).flatMap((p) => p.steps.map((st) => { const state = p.when.startsWith('R-') ? 'refused' : 'failed'; return { task_step: st.id, at: { place: 'PL-01', state: 'default' }, uses: ['MK-01'], then: { place: 'PL-01', state, message: LEAVE_MESSAGES[p.when] } }; })),
-]) });
-// The prototype is one page for each state; a click moves to the page the walk comes to next.
-const MOVES = '<script>document.addEventListener("click", (e) => { const next = location.hash.slice(1).split(",").filter(Boolean); if (e.target.closest("button") && next.length) location.href = next[0] + ".html#" + next.slice(1).join(","); });</script>';
-const leavePrototype = () => F.prototypeFiles({ head: MOVES, change: leaveThings });
-// `product`: the same walks through the built product, which is one page that takes its state from its address.
-const leaveRoute = (spec, walks, tasks, places, { product = false } = {}) => {
-  const then = new Map(places.steps.map((e) => [e.task_step, e.then.state]));
-  const pageOf = (state) => (state === 'default' ? 'index' : state);
-  const first = product ? 'app/pages/request.html?state=default' : 'design/prototype/index.html';
-  return { start: first, walks: G.resolveAll(spec, asRead(walks), tasks.tasks).filter((r) => r.human_steps.length).map((r) => ({
-    walk: r.walk.id,
-    start: `${first}#${r.human_steps.map((st) => (product ? then.get(st.id) : pageOf(then.get(st.id)))).join(',')}`,
-    steps: r.human_steps.map((st) => ({ task_step: st.id, do: [{ click: '[data-mark=MK-01]' }] })),
-  })) };
-};
-const PRODUCT_MOVES = '<script>document.addEventListener("click", (e) => { const next = location.hash.slice(1).split(",").filter(Boolean); if (e.target.closest("button") && next.length) location.href = "request.html?state=" + next[0] + "#" + next.slice(1).join(","); });</script>';
-const leaveThings = (list, state) => {
-  const marks = leaveMarks().places[0].marks;
-  const more = marks.filter((m) => m.message && !['MK-05', 'MK-06'].includes(m.id) && m.in.includes(state)).map((m) => ({ ds: 'notice', variant: state === 'refused' ? 'refusal' : 'fault', mark: m.id, message: m.message, text: F.WORDING(m.message) }));
-  return [...list.slice(0, 2), ...more, ...list.slice(2)];
-};
 
 test('a product with screens: by phase 6 the orchestrator has clicked through every walk in the prototype, and the guide says what to click', { skip: findBrowser() ? false : 'no browser on this machine' }, () => {
   const ws = workspace();
@@ -535,223 +626,6 @@ test('a product with screens: by phase 6 the orchestrator has clicked through ev
   const record = ws.read(`${slug}/guidebook/prototype.json`);
   assert.equal(record.walks.length, route.walks.length);
   assert.ok(record.walks.every((w) => w.ok));
-});
-
-// ---------- a product begun before the guidebook ----------
-
-// A leave request product that was confirmed through its build before the guidebook existed.
-function builtBefore(ws, slug) {
-  ws.must('init', slug, '--name', 'Demo');
-  confirmSpec(ws, slug);
-  confirmDirection(ws, slug, 1);
-  confirmTasks(ws, slug);
-  ws.must('begin', slug, 'wireframes');
-  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>Leave request</title><main data-place="PL-01" data-task="TK-01"><h1>Leave request</h1></main>');
-  writeTexts(ws, slug);
-  ws.write(`${slug}/design/wireframes/marks.json`, leaveMarks());
-  ws.must('submit', slug, 'wireframes');
-  passAndConfirm(ws, slug, 'wireframes');
-  confirmVisual(ws, slug, 2);
-  ws.must('begin', slug, 'prototype');
-  ws.plain = true;
-  for (const [rel, content] of Object.entries(leavePrototype())) ws.write(`${slug}/${rel}`, content);
-  ws.write(`${slug}/design/usability-test.md`, '# Test\n');
-  ws.must('submit', slug, 'prototype');
-  passAndConfirm(ws, slug, 'prototype');
-  ws.must('begin', slug, 'architecture');
-  ws.write(`${slug}/architecture/architecture.md`, '# Architecture\n');
-  ws.write(`${slug}/architecture/data-model.md`, '# Data\n');
-  const spec = ws.read(`${slug}/spec.json`);
-  const ids = [];
-  for (const w of spec.workflows) for (const st of w.steps) ids.push(st.id);
-  for (const key of ['rules', 'records', 'exceptions']) for (const x of spec[key]) ids.push(x.id);
-  for (const e of spec.entities) for (const t of e.transitions || []) ids.push(t.id);
-  ids.push(RISK.id);
-  ws.write(`${slug}/architecture/build-plan.json`, { risks: [RISK], stack: 'node', code_paths: ['app'], test_paths: ['tests'], test_command: 'node --test', test_report: { format: 'tap' }, run_command: 'node app/main.js', setup_command: 'node -e 0', deploy_guide: 'app/DEPLOY.md', tokens_path: 'app/tokens.css', messages_path: 'app/messages.json', settings_path: 'app/settings.json', interface: F.PLAN_INTERFACE, slices: [{ id: 'SL-01', name: 'all', covers: ids, places: ['PL-01'], depends_on: [], done_when: 'done' }], not_in_code: [], release: RELEASE });
-  ws.must('submit', slug, 'architecture');
-  passAndConfirm(ws, slug, 'architecture');
-  ws.must('begin', slug, 'build');
-  const all = [...ids, ...ALL_COVERS.map((_, i) => msgId(i))];
-  ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
-  ws.project('app/main.js', all.map((id) => `// ${id}`).join('\n') + '\n');
-  ws.project('tests/main.test.js', all.map((id) => `// ${id}`).join('\n') + '\n');
-  for (const [rel, content] of Object.entries(F.productFiles({ head: PRODUCT_MOVES, change: leaveThings }))) ws.project(rel, content);
-  passSprints(ws, slug);
-  ws.must('submit', slug, 'build');
-  passAndConfirm(ws, slug, 'build');
-}
-
-test('a product confirmed through its build before the guidebook is caught up to click-by-click instructions on the product, and no phase is opened again', { skip: findBrowser() ? false : 'no browser on this machine' }, () => {
-  const ws = workspace();
-  const slug = 'demo';
-  builtBefore(ws, slug);
-  const before = ws.read(`${slug}/state.json`);
-  const confirmedAt = (state) => Object.fromEntries(Object.entries(state.stages).map(([id, st]) => [id, [st.status, st.confirmed && st.confirmed.at]]));
-  const spec = ws.read(`${slug}/spec.json`);
-  const [walks, tasks] = [X.leaveWalks(), X.leaveTasks()];
-  const places = leavePlaces(tasks);
-  const edit = (file) => denied(ws.guard('edit', { tool_input: { file_path: file } }));
-  const levels = () => JSON.parse(ws.must('guidebook', slug, '--json')).walks.map((w) => w.level);
-
-  ws.must('guidebook', slug, 'open', 'spec');
-  ws.write(`${slug}/walks.json`, walks);
-  for (const agent of ['spec-auditor', 'domain-guardian']) ws.write(`${slug}/reports/guidebook/${agent}.md`, VERDICT(agent));
-  assert.match(ws.must('guidebook', slug, 'add', 'spec'), /Next: guidebook demo open tasks/);
-  // One layer at a time, in the order of the phases.
-  assert.match(ws.run('guidebook', slug, 'open', 'wireframes').out, /The task steps come before this layer: guidebook demo open tasks/);
-  ws.must('guidebook', slug, 'open', 'tasks');
-  ws.write(`${slug}/design/tasks.json`, tasks);
-  assert.match(ws.run('guidebook', slug, 'open', 'wireframes').out, /The layer of "tasks" is open and not added yet/);
-  assert.match(ws.must('guidebook', slug, 'add', 'tasks'), /Next: guidebook demo open wireframes/);
-
-  // Phase 4: where each step happens, held to the marks the user confirmed.
-  assert.ok(edit(path.join(ws.root, slug, 'design/wireframes/guide.json')));
-  ws.must('guidebook', slug, 'open', 'wireframes');
-  assert.ok(!edit(path.join(ws.root, slug, 'design/wireframes/guide.json')));
-  assert.ok(edit(path.join(ws.root, slug, 'design/wireframes/marks.json')));
-  const off = clone(places);
-  off.steps[0].uses = ['MK-05'];
-  ws.write(`${slug}/design/wireframes/guide.json`, off);
-  assert.match(ws.run('guidebook', slug, 'add', 'wireframes').out, /The layer of "wireframes" does not hold \(where each task step happens\):[\s\S]*it uses MK-05, which does not show in PL-01 in the state "default"/);
-  ws.write(`${slug}/design/wireframes/guide.json`, places);
-  assert.match(ws.must('guidebook', slug, 'add', 'wireframes'), /Next: guidebook demo open prototype/);
-
-  // Phase 6: the orchestrator follows every walk through the prototype the user confirmed.
-  ws.must('guidebook', slug, 'open', 'prototype');
-  const route = leaveRoute(spec, walks, tasks, places);
-  const astray = clone(route);
-  astray.walks[0].start = 'design/prototype/index.html#refused';
-  ws.write(`${slug}/design/prototype/guide.json`, astray);
-  assert.match(ws.run('guidebook', slug, 'add', 'prototype').out, /The layer of "prototype" does not hold \(every walk followed in the prototype\):[\s\S]*WK-01, TK-01\.1/);
-  ws.write(`${slug}/design/prototype/guide.json`, route);
-  const proto = ws.must('guidebook', slug, 'add', 'prototype');
-  assert.match(proto, /The orchestrator followed every walk through the prototype itself/);
-  assert.match(proto, /Next: guidebook demo open build/);
-
-  // Phase 8: the route is the QA Engineer's, among its tests; nothing else of the product may change.
-  const productRoute = path.join(ws.dir, 'tests/spec-tests/guidebook.json');
-  assert.ok(edit(productRoute));
-  assert.match(ws.must('guidebook', slug, 'open', 'build'), /one new file: tests\/spec-tests\/guidebook\.json/);
-  assert.ok(!edit(productRoute));
-  assert.ok(edit(path.join(ws.dir, 'tests/spec-tests/spec.test.js')));
-  assert.ok(edit(path.join(ws.dir, 'app/main.js')));
-  ws.project('tests/spec-tests/guidebook.json', JSON.stringify(leaveRoute(spec, walks, tasks, places, { product: true }), null, 2));
-  const main = fs.readFileSync(path.join(ws.dir, 'app/main.js'), 'utf8');
-  ws.project('app/main.js', `${main}// a fix slipped in on the way\n`);
-  assert.match(ws.run('guidebook', slug, 'add', 'build').out, /Files of the product changed while the route was written/);
-  ws.project('app/main.js', main);
-  assert.match(ws.must('guidebook', slug, 'add', 'build'), /Every confirmed phase has its layer/);
-
-  // Every phase stands exactly as the user confirmed it, and the guide now goes down to the clicks on the product.
-  const after = ws.read(`${slug}/state.json`);
-  assert.deepEqual(confirmedAt(after), confirmedAt(before));
-  assert.equal(nextOf(ws, slug).action, 'begin');
-  assert.ok(levels().filter((l) => l === 'build').length === route.walks.length, levels().join(' '));
-  assert.ok(edit(productRoute));
-  const page = fs.readFileSync(path.join(ws.root, slug, 'guidebook/index.html'), 'utf8');
-  assert.match(page, /Click <strong>Ask for leave<\/strong>\./);
-  assert.match(page, / · on the product/);
-  // The next phase goes on as it would have.
-  ws.must('begin', slug, 'rollout');
-});
-
-const VERDICT = (agent) => `# The walks, read by ${agent}\n\n${'Each walk was read against the confirmed spec, step by step, and against the notes of the user. '.repeat(4)}\n\nVerdict: pass\n`;
-
-test('a product begun before the guidebook is asked nothing, and is caught up one confirmed phase at a time without reopening any', () => {
-  const ws = workspace();
-  const slug = 'demo';
-  ws.must('init', slug, '--name', 'Demo');
-  confirmSpec(ws, slug);
-  confirmDirection(ws, slug, 1);
-  confirmTasks(ws, slug);
-  // Nothing was asked of it on the way, and its review pages have no guidebook.
-  assert.doesNotMatch(fs.readFileSync(path.join(ws.root, slug, 'review/tasks/index.html'), 'utf8'), /Guidebook/);
-  assert.match(ws.run('guidebook', slug).out, /was begun before the guidebook existed[\s\S]*guidebook demo open spec/);
-  assert.match(ws.run('guidebook', slug, 'open', 'tasks').out, /The walks come first: guidebook demo open spec/);
-
-  // The confirmed spec stays locked, except for the one new file.
-  const file = (rel) => path.join(ws.root, slug, rel);
-  const write = (rel) => ws.guard('edit', { tool_input: { file_path: file(rel) } });
-  assert.ok(denied(write('walks.json')));
-  assert.match(ws.must('guidebook', slug, 'open', 'spec'), /"spec" stays confirmed and locked, except for one new file: demo\/walks\.json/);
-  assert.ok(!denied(write('walks.json')));
-  assert.ok(denied(write('spec.json')));
-  assert.match(ws.run('guidebook', slug, 'add', 'spec').out, /walks\.json is not written yet/);
-  const walks = X.leaveWalks();
-  ws.write(`${slug}/walks.json`, { ...walks, walks: walks.walks.slice(1) });
-  assert.match(ws.run('guidebook', slug, 'add', 'spec').out, /The layer of "spec" does not hold \(the walks against the process\)/);
-  ws.write(`${slug}/walks.json`, walks);
-  // Nobody judges walks they wrote: the two auditors of phase 1 read them first.
-  assert.match(ws.run('guidebook', slug, 'add', 'spec').out, /Its report is missing: reports\/guidebook\/spec-auditor\.md/);
-  ws.write(`${slug}/reports/guidebook/spec-auditor.md`, VERDICT('spec-auditor'));
-  ws.write(`${slug}/reports/guidebook/domain-guardian.md`, VERDICT('domain-guardian').replace('Verdict: pass', 'Verdict: fail'));
-  assert.match(ws.run('guidebook', slug, 'add', 'spec').out, /did not pass the walks/);
-  ws.write(`${slug}/reports/guidebook/domain-guardian.md`, VERDICT('domain-guardian'));
-  // Catching up changes nothing the user confirmed.
-  const specFile = file('spec.json');
-  const before = fs.readFileSync(specFile, 'utf8');
-  fs.writeFileSync(specFile, before.replace('"workshop_spec": 3', '"workshop_spec": 4'));
-  assert.match(ws.run('guidebook', slug, 'add', 'spec').out, /changes nothing else of what the user confirmed\. These differ: spec\.json/);
-  fs.writeFileSync(specFile, before);
-  const added = ws.must('guidebook', slug, 'add', 'spec');
-  assert.match(added, /The layer of "spec" holds and is part of that phase now/);
-  assert.match(added, /Next: guidebook demo open tasks/);
-  // Every phase is still confirmed, and the walks are locked with the spec now.
-  const state = ws.read(`${slug}/state.json`);
-  assert.deepEqual(['spec', 'design-direction', 'tasks'].map((id) => state.stages[id].status), ['confirmed', 'confirmed', 'confirmed']);
-  assert.equal(nextOf(ws, slug).action, 'begin');
-  assert.ok(denied(write('walks.json')));
-  const shown = JSON.parse(ws.must('guidebook', slug, '--json'));
-  assert.equal(shown.walks.length, walks.walks.length);
-  assert.ok(shown.walks.every((w) => w.level === 'spec'));
-
-  // The tasks: the same tasks the user confirmed, with their steps written down.
-  assert.match(ws.must('guidebook', slug, 'open', 'tasks'), /one new file: demo\/design\/tasks\.json/);
-  assert.match(ws.run('guidebook', slug, 'open', 'spec').out, /already there/);
-  ws.write(`${slug}/design/tasks.json`, X.leaveTasks());
-  const lastLayer = ws.must('guidebook', slug, 'add', 'tasks');
-  assert.match(lastLayer, /Every confirmed phase has its layer/);
-  assert.match(lastLayer, /To add it: guidebook demo open origins/);
-  assert.ok(JSON.parse(ws.must('guidebook', slug, '--json')).walks.some((w) => w.level === 'tasks'));
-  // What is left: which statements of phase 1 the user said, and which the team proposed.
-  // Only the marks are added to the confirmed spec; code compares the rest with what was confirmed.
-  assert.ok(denied(write('spec.json')));
-  assert.match(ws.must('guidebook', slug, 'open', 'origins'), /One thing may be added to demo\/spec\.json/);
-  assert.ok(!denied(write('spec.json')));
-  assert.ok(denied(write('walks.json')));
-  const marked = X.leaveSpec();
-  const confirmed = ws.read(`${slug}/spec.json`);
-  // The marked example is the confirmed spec with its marks, and nothing else.
-  ws.write(`${slug}/spec.json`, { ...marked, solution: confirmed.solution });
-  ws.write(`${slug}/notes/01-intake.md`, X.notesOf(marked));
-  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /quotes the user with words that are in no message of theirs/);
-  ws.say(`How it goes today:\n${X.quotesOf(marked).join('\n')}`);
-  // A statement reworded on the way is not a mark.
-  const reworded = clone({ ...marked, solution: confirmed.solution });
-  reworded.rules[0].statement = `${reworded.rules[0].statement} Unless a supervisor says otherwise.`;
-  ws.write(`${slug}/spec.json`, reworded);
-  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /The spec differs from the one the user confirmed in more than its marks: R-01/);
-  // Nor is a quotation that is not in the notes.
-  const invented = clone({ ...marked, solution: confirmed.solution });
-  invented.rules.find((r) => r.from.note).from.words = 'nobody may take more than five days';
-  ws.write(`${slug}/spec.json`, invented);
-  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /is not in any quotation of notes\/01-intake\.md/);
-  ws.write(`${slug}/spec.json`, { ...marked, solution: confirmed.solution });
-  // Whether a quotation says what its statement says is read by the Domain Expert, not by who marked it.
-  assert.match(ws.run('guidebook', slug, 'add', 'origins').out, /Its report is missing: reports\/guidebook\/origins-domain-guardian\.md/);
-  ws.write(`${slug}/reports/guidebook/origins-domain-guardian.md`, VERDICT('domain-guardian'));
-  const origins = ws.must('guidebook', slug, 'add', 'origins');
-  assert.match(origins, /Every statement of phase 1 now says where it comes from: \d+ in the user's own words, \d+ proposed by the team\. No statement changed, and the phase stays confirmed/);
-  assert.deepEqual(['spec', 'design-direction', 'tasks'].map((id) => ws.read(`${slug}/state.json`).stages[id].status), ['confirmed', 'confirmed', 'confirmed']);
-  assert.ok(denied(write('spec.json')));
-  assert.match(fs.readFileSync(file('guidebook/index.html'), 'utf8'), /your words/);
-  assert.match(ws.run('guidebook', slug, 'open', 'origins').out, /already says where each statement comes from/);
-  // The phase that comes next adds its own layer when it is handed in.
-  ws.must('begin', slug, 'wireframes');
-  ws.write(`${slug}/design/wireframes/index.html`, '<!doctype html><title>wireframes</title>');
-  writeTexts(ws, slug);
-  put(ws, slug, F.marksFiles());
-  assert.match(ws.run('submit', slug, 'wireframes').out, /The guidebook cannot take the layer of "wireframes"[\s\S]*guide\.json is missing/);
 });
 
 test('the reference examples and the page stand together: a guidebook page is one file that opens anywhere', () => {

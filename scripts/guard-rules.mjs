@@ -28,6 +28,7 @@ import {
   stageValidity, firstOpenStage, isInside, inIgnored, inSpecTests, isRuntimeFile, DESIGN_SYSTEM_DIRNAME, SYSTEM_PARTS, writeFileAtomic,
   ensureKey, signMessage, signedMarker, STAGE_IDS, IMPORT_IDS, TAKEOVER_FILE, AWAY_PAGE, GUIDE_LAYERS, GUIDE_ROUTE_NAME, GUIDE_DIRNAME,
   TAKEOVER_WAITS, NEVER_IN_TAKEOVER, takeoverStanding, readTakeover, allowedIn, keyDir,
+  AGENT_IDS, MIN_CLAUDE_CODE, reportAuthor, writerOf, keepReceipt, roleTitle, sha256,
 } from './lib.mjs';
 import { saveFileNow } from './git.mjs';
 import { readList, touchedSince } from './unsaved.mjs';
@@ -50,13 +51,55 @@ function keepWords(root, n, at, words) {
   saveFileNow(root, file, `The user wrote (message ${n})`);
 }
 
+// What the user writes before a project has a workshop cannot be kept in it
+// yet. The last few such messages wait beside the keys, for a day at most,
+// and become the first messages on record when the first product is created:
+// nobody is asked to paste again what they wrote to start.
+const WAITING_KEPT = 3;
+const WAITING_HOURS = 24;
+const waitingFile = (dir) => path.join(keyDir(), 'waiting', `${sha256(path.resolve(dir)).slice(0, 24)}.json`);
+function readWaiting(dir) {
+  try {
+    const list = JSON.parse(fs.readFileSync(waitingFile(dir), 'utf8'));
+    const since = new Date(Date.now() - WAITING_HOURS * 3600 * 1000).toISOString();
+    return Array.isArray(list) ? list.filter((m) => m && typeof m.at === 'string' && typeof m.text === 'string' && m.at >= since) : [];
+  } catch { return []; }
+}
+function keepWaiting(dir, found) {
+  const list = readWaiting(dir).concat(found.map((m) => ({ at: m.at, text: m.text.slice(0, WORDS_MAX_CHARS) }))).slice(-WAITING_KEPT);
+  fs.mkdirSync(path.dirname(waitingFile(dir)), { recursive: true, mode: 0o700 });
+  writeFileAtomic(waitingFile(dir), JSON.stringify(list));
+}
+// Called by the orchestrator when it creates a workspace: the messages that
+// waited for these folders become messages 1 to n of the new record.
+export function adoptWaiting(root, dirs) {
+  if ((readMessages(root) || []).length) return 0;
+  const seen = new Set();
+  const list = [];
+  for (const dir of [...new Set(dirs.filter(Boolean).map((d) => path.resolve(d)))]) {
+    for (const m of readWaiting(dir)) { const k = `${m.at}\n${m.text}`; if (!seen.has(k)) { seen.add(k); list.push(m); } }
+    try { fs.rmSync(waitingFile(dir), { force: true }); } catch { /* read again next time, and found on record then */ }
+  }
+  if (!list.length) return 0;
+  list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const key = ensureKey();
+  const entries = list.map((m, i) => { const entry = { turn: i + 1, at: m.at, text: m.text.slice(0, MESSAGE_MAX_CHARS) }; if (key) entry.sig = signMessage(key, entry); return entry; });
+  if (key && !exists(signedMarker(root))) { fs.mkdirSync(path.dirname(signedMarker(root)), { recursive: true }); fs.writeFileSync(signedMarker(root), `${root}\n`); }
+  writeFileAtomic(path.join(root, MESSAGES_FILE), JSON.stringify(entries, null, 2));
+  fs.writeFileSync(path.join(root, TURN_FILE), String(entries.length));
+  entries.forEach((entry, i) => { try { keepWords(root, entry.turn, entry.at, list[i].text); } catch { /* the signed record above is what counts */ } });
+  return entries.length;
+}
+
 function onPrompt(input) {
   const arrived = new Date().toISOString();
   const found = theUsersMessages(typeof input.prompt === 'string' ? input.prompt : '', arrived);
   if (!found.length) return;
   const failed = [];
   const key = ensureKey();
-  for (const root of rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
+  const here = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  if (!rootsFor(here).length) { keepWaiting(here, found); return; }
+  for (const root of rootsFor(here)) {
     try {
       const kept = readMessages(root) || [];
       // A message of theirs that is passed on again, with the moment they
@@ -238,15 +281,22 @@ function onEdit(input) {
     const base = path.basename(target);
     const segments = path.relative(root, target).split(path.sep);
     const inLocks = segments[1] === LOCKS_DIRNAME;
-    if (base === 'state.json' || base === 'state.json.bak' || base === TURN_FILE || base === MESSAGES_FILE || ROOT_NAMES.some((n) => n.marker === base) || base === LOCK_FILE || inLocks || (segments.length === 1 && (base === WORKSPACE_FILE || base === TAKEOVER_FILE || base === AWAY_PAGE))) {
+    if (base === 'state.json' || base === 'state.json.bak' || base === 'state.json.refused' || base === TURN_FILE || base === MESSAGES_FILE || ROOT_NAMES.some((n) => n.marker === base) || base === LOCK_FILE || inLocks || (segments.length === 1 && (base === WORKSPACE_FILE || base === TAKEOVER_FILE || base === AWAY_PAGE))) {
       deny('This file belongs to the atelier orchestrator. Change stages only through scripts/workshop.mjs (begin, submit, sprint, audit, confirm, reopen, restore, branch).');
+      return;
+    }
+    // A report is written by the agent it names, in its own run.
+    const author = reportAuthor(segments.slice(1).join('/'));
+    if (author && writerOf(input) !== author) {
+      const by = writerOf(input);
+      deny(`${segments.slice(1).join('/')} is the report of the ${roleTitle(author)} (agent "${author}"), and a report is written by the agent it names, in a run of its own. This call comes from ${by ? `the agent "${by}"` : 'the main conversation'}. Dispatch the ${roleTitle(author)}: nobody writes or corrects its report for it. (Claude Code tells the guard which agent makes a call from version ${MIN_CLAUDE_CODE} on. With an older one every report is refused: update Claude Code.)`);
       return;
     }
     if (segments[1] === REVIEW_DIRNAME) {
       deny('The review pages are written by the orchestrator from the files of each phase, so that they show exactly what the user confirms. Nobody edits them. To change what a page shows, change the phase\'s own files in its stage, then run: node scripts/workshop.mjs review <slug> <stage>');
       return;
     }
-    if ((segments[1] === IMPORT_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || [COSTS_FILE, 'reports/build/run-proof.json', 'reports/build/breaks-proof.json', 'reports/build/read.json', 'design/visual/choices.json', 'design/visual/system/preview/index.html'].includes(segments.slice(1).join('/')) || (segments[1] === 'reports' && /^(brief|checks|run)-r\d+\.(md|json)$/.test(base))) {
+    if ((segments[1] === IMPORT_DIRNAME && (base === 'baseline.json' || /-check\.json$/.test(base))) || [COSTS_FILE, 'reports/build/run-proof.json', 'reports/rollout/release-run.json', 'reports/build/breaks-proof.json', 'reports/build/read.json', 'design/visual/choices.json', 'design/visual/system/preview/index.html'].includes(segments.slice(1).join('/')) || (segments[1] === 'reports' && (/^(brief|checks|run)-r\d+\.(md|json)$/.test(base) || /^task-[a-z-]+-(r[\d-]+|draft|questions)\.md$/.test(base)))) {
       deny('This file is the orchestrator\'s own record of what it computed, compared, checked or ran. Nobody edits it. It is written again by the command that made it (import, step submit, submit, sprint submit, sprint check, prove).');
       return;
     }
@@ -327,11 +377,6 @@ function onEdit(input) {
         // The QA Engineer's own tests are free while the build is worked on or audited.
         if (inSpecTests(art, target) && open && open.index === i && ['in_progress', 'submitted', 'ready'].includes(st.status)) continue;
       }
-      // Catching the guidebook up: one confirmed phase gains its layer, and nothing else of it is written.
-      const adding = state.guidebook && state.guidebook.adding === id;
-      // The same for where each statement of a confirmed spec comes from: only spec.json is written.
-      if (id === 'spec' && state.guidebook && state.guidebook.adding === 'origins' && path.resolve(solutionDir, 'spec.json') === target) continue;
-      if (adding && (id === 'build' ? inSpecTests(art, target) && path.basename(target) === GUIDE_ROUTE_NAME : path.resolve(solutionDir, GUIDE_LAYERS[id]) === target)) continue;
       if (open && i === open.index && open.reason === 'drift') {
         deny(`Files of stage "${id}" of ${slug} changed after the user confirmed it. Tell the user. To see what changed and put it back as confirmed, run: node scripts/workshop.mjs restore ${slug} ${id} . To change the stage properly, run: node scripts/workshop.mjs reopen ${slug} ${id} --reason "..." .`);
         return;
@@ -352,21 +397,36 @@ function onEdit(input) {
   }
 }
 
+// After a write went through: the receipt of a report its own agent wrote.
+function onWrote(input) {
+  const ti = input.tool_input || {};
+  const raw = ti.file_path || ti.notebook_path;
+  if (!raw) return;
+  const target = path.resolve(input.cwd || process.cwd(), raw);
+  const root = findRoot(path.dirname(target));
+  if (!root || !isInside(root, target) || !exists(target)) return;
+  const segments = path.relative(root, target).split(path.sep);
+  const author = reportAuthor(segments.slice(1).join('/'));
+  if (author && writerOf(input) === author) keepReceipt(target, input);
+}
+
 // A shell command can write anywhere, so the file guard above does not see
 // it. A command that names one of the orchestrator's own records is refused,
 // unless it only reads. What those records hold is also given by the
 // orchestrator's own commands.
 const STAGE_NAMES = [...STAGE_IDS, ...IMPORT_IDS].join('|');
+const AGENT_REPORT = 'the report of an agent';
 const OWN_RECORDS = [
   [/\bstate\.json\b/, 'a state file'],
   [/\.messages\.json\b|(?:^|[\s\/"'=])\.turn\b/, 'the record of the user\'s messages'],
   [new RegExp(`\\b${WORDS_DIRNAME}\\/`), 'the user\'s words'],
   [new RegExp(`\\b${LOCKS_DIRNAME}\\/(?:${STAGE_NAMES})\\b|\\b(?:${ROOT_NAMES.map((n) => n.dir).join('|')})\\/[\\w-]+\\/${LOCKS_DIRNAME}\\b`), 'the copy of what the user confirmed'],
   [/\.claude\/atelier\b|\bATELIER_HOME\b/, 'the keys that sign the records'],
-  [/\brun-proof\.json\b|\bbreaks-proof\.json\b|\brun-r\d+\.json\b|\bbaseline\.json\b|\bexports\.json\b|\bcosts\.jsonl\b|\bbrief-r\d+\.md\b/, 'a record the orchestrator wrote of what it ran or checked'],
+  [/\brun-proof\.json\b|\brelease-run\.json\b|\bbreaks-proof\.json\b|\brun-r\d+\.json\b|\bbaseline\.json\b|\bexports\.json\b|\bcosts\.jsonl\b|\bbrief-r\d+\.md\b|\btask-[a-z-]+-(r[\d-]+|draft|questions)\.md\b/, 'a record the orchestrator wrote of what it ran or checked'],
   [/\btakeover\.json\b|\bwhile-you-were-away\.html\b/, 'the record of a takeover'],
   [new RegExp(`\\/${GUIDE_DIRNAME}\\/(?:index\\.html|prototype\\.json|build\\.json|shots\\b)`), 'the guidebook as the orchestrator wrote it'],
   [/\bATELIER_(?:RUN|COMMIT|PUSH|RUN_TIMEOUT)\s*=/, 'a switch of the orchestrator'],
+  [new RegExp(`\\breports\\/(?:[\\w.<>-]+\\/)*(?:(?:${AGENT_IDS.join('|')})-(?:r\\d+|draft)|step-\\d+-r\\d+|Q-[\\w-]+)\\.md\\b`), AGENT_REPORT],
 ];
 function onBash(input) {
   const command = String((input.tool_input || {}).command || '');
@@ -374,11 +434,14 @@ function onBash(input) {
   const roots = rootsFor(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
   if (!roots.length) return;
   for (const root of roots) if (takeoverBash(root, command)) return;
-  const hit = OWN_RECORDS.find(([pattern]) => pattern.test(command));
+  // The orchestrator is given the path of a report to read it; that is no write.
+  const itsOwnCall = /^\s*node\s+"?[^"\s]*workshop\.mjs"?\s/.test(command) && !/[>;&|`]|\$\(/.test(command);
+  const hit = OWN_RECORDS.find(([pattern, what]) => pattern.test(command) && !(itsOwnCall && what === AGENT_REPORT));
   if (!hit) return;
   // Reading is harmless: a command that only reads, and sends nothing into a file, may name them.
   const readOnly = /^\s*(?:cat|head|tail|less|wc|ls|stat|file|grep|rg|jq|diff|git\s+(?:diff|log|show|status|ls-files|blame))\b/.test(command) && !/[>;&|`$]|\btee\b/.test(command);
   if (readOnly && hit[1] !== 'the keys that sign the records' && hit[1] !== 'a switch of the orchestrator') return;
+  if (hit[1] === AGENT_REPORT) { deny('This command names the report of an agent. A report is written by the agent it names, with its own file tools (Write, Edit), in a run of its own: no shell command writes, moves, copies or deletes one, and nobody else corrects it. A command that only reads it may name it.'); return; }
   deny(`This command names ${hit[1]}, which belongs to the Atelier orchestrator. No shell command writes, moves, deletes or copies it, and its switches are the user's to set. To see where a product stands: node scripts/workshop.mjs status <slug> --json (or changes, questions, sprint). To change a stage: begin, submit, audit, confirm, reopen, restore. Run the orchestrator's command on its own, without naming these files.`);
 }
 
@@ -390,6 +453,7 @@ export function judge(mode, input) {
   else if (mode === 'edit') onEdit(input);
   else if (mode === 'bash') onBash(input);
   else if (mode === 'tool') onTool(input);
+  else if (mode === 'wrote') onWrote(input);
   else throw new Error(`the guard does not know "${mode}"`);
   return refusal;
 }

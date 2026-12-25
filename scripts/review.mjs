@@ -14,6 +14,7 @@ import {
 } from './lib.mjs';
 import { takeoverMark, WIDER_QUESTIONS } from './spec.mjs';
 import { deviceNames } from './screens.mjs';
+import { standing as pointsStanding, countsOf, questionsOf, STATE_WORDS, KIND_WORDS } from './points.mjs';
 
 const MAX_SCREEN_FILES = 150;
 const MAX_SCREEN_BYTES = 8 * 1024 * 1024;
@@ -329,14 +330,17 @@ function lifecycleHtml(spec, names) {
     ${table(['Move', 'From', 'To', 'Caused by', 'Allowed only when'], list(e.transitions).map((t) => [idTag(t.id), esc(t.from), esc(t.to), t.by ? named(names, t.by) : '', namedList(names, t.rules)]), 'No move between states is defined.')}`)).join('\n');
 }
 
-function specTabs(spec, names) {
+function specTabs(spec, names, answers = {}) {
+  const points = pointsStanding(spec, answers);
+  const counts = countsOf(points);
+  const stateOf = (key) => { const p = points.find((x) => x.key === key); return p ? ` <span class="muted">(${esc(STATE_WORDS[p.state])})</span>` : ''; };
   const goal = spec.goal || {};
   const sol = spec.solution || {};
   const tech = spec.technology || {};
   const story = block('The goal', `<h3>The problem</h3><p>${esc(goal.problem || 'Not stated yet.')}</p><h3>What the product must achieve</h3><p class="lead">${esc(goal.statement || 'Not stated yet.')}</p>
-    <h3>How success is measured</h3>${list(goal.success_measures).length ? `<ul>${list(goal.success_measures).map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : '<p class="muted">No measure yet.</p>'}
-    ${goal.confirmed_words ? `<p class="said">You confirmed this goal in your words: “${esc(goal.confirmed_words)}”</p>` : takeoverMark(goal.takeover) ? `<p class="warn">This goal was chosen for you by the ${esc(LEAD_ROLE)} while you were away (takeover ${esc(goal.takeover.n)}). Why: ${esc(goal.takeover.why)}</p>` : '<p class="warn">You have not confirmed this goal in your own words yet.</p>'}`)
-    + block('The process today and tomorrow', facts([['In one sentence', esc(sol.summary)], ['Today', esc(sol.current_process)], ['With the product', esc(sol.target_process)], ['Left out on purpose', list(sol.out_of_scope).length ? `<ul class="tight">${list(sol.out_of_scope).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '']]))
+    <h3>How success is measured</h3>${list(goal.success_measures).length ? `<ul>${list(goal.success_measures).map((m) => `<li>${esc(m && m.statement)}${stateOf(m && m.id)}</li>`).join('')}</ul>` : '<p class="muted">No measure yet.</p>'}
+    <p class="${points.some((p) => p.key === 'goal' && (p.state === 'said' || p.state === 'agreed')) ? 'said' : 'warn'}">The goal: ${esc(STATE_WORDS[(points.find((p) => p.key === 'goal') || {}).state] || 'not stated')}.${takeoverMark(goal.takeover) ? ` It was chosen for you by the ${esc(LEAD_ROLE)} while you were away (takeover ${esc(goal.takeover.n)}). Why: ${esc(goal.takeover.why)}` : ''}</p>`)
+    + block('The process today and tomorrow', facts([['In one sentence', esc(sol.summary)], ['Today', esc(sol.current_process)], ['With the product', esc(sol.target_process)], ['Left out on purpose', list(sol.out_of_scope).length ? `<ul class="tight">${list(sol.out_of_scope).map((x) => `<li>${esc(x && x.statement)}${stateOf(x && x.id)}</li>`).join('')}</ul>` : '']]))
     + block('Where it runs', facts([['Where it runs', esc(tech.platform)], ['Why', esc(tech.platform_reason)], ['Who or what uses it, and how', esc(tech.interface)], ['Devices', esc(deviceNames(spec).join(', '))], ['Interface language', esc(tech.ui_language)], ['Stack', esc(tech.stack)], ['Hosting', esc(tech.hosting)], ['Constraints', esc(list(tech.constraints).join('; '))]]));
 
   const exceptionsAt = new Map();
@@ -354,14 +358,14 @@ function specTabs(spec, names) {
         ${ex.length ? `<h4>What can go wrong here</h4>${ex.map((x) => `<div class="edge-case"><strong>${idTag(x.id)} ${esc(x.name)}</strong><p>When: ${esc(x.condition)}</p><p>Handled by ${x.handled_by ? named(names, x.handled_by) : 'nobody named'}: ${esc(x.handling)}</p><p>Ends as: ${esc(x.result)}</p></div>`).join('')}` : ''}` });
     });
   }
-  const open = list(spec.assumptions).filter((a) => !a.confirmed && !takeoverMark(a.takeover));
-  const decided = list(spec.assumptions).filter((a) => !a.confirmed && takeoverMark(a.takeover));
-  const asked = list(spec.open_questions).filter((q) => !String(q.answer || '').trim());
-  const waiting = `${block('Waiting for your yes', `<h3>Assumptions that still need your yes</h3>${open.length ? `<ul>${open.map((a) => `<li>${idTag(a.id)} ${esc(a.statement)}</li>`).join('')}</ul>` : '<p>None. Every assumption below carries your own words.</p>'}
-    <h3>Questions without an answer</h3>${asked.length ? `<ul>${asked.map((q) => `<li>${idTag(q.id)} ${esc(q.question)}</li>`).join('')}</ul>` : '<p>None.</p>'}`)}
-    ${decided.length ? block('Decided for you while you were away', `<h3>Decided for you while you were away</h3><p class="muted">A choice is a preference you never stated. An assumption is a fact you never stated, taken with the most cautious answer.</p>${table(['', 'What', 'Sort', 'Why'], decided.map((a) => [idTag(a.id), esc(a.statement), esc(a.takeover.kind), esc(a.takeover.why)]))}`) : ''}
-    ${block('What you already settled', `<h3>What you already settled</h3>${table(['', 'Assumption', 'Your words'], list(spec.assumptions).filter((a) => a.confirmed).map((a) => [idTag(a.id), esc(a.statement), `“${esc(a.confirmed_words || '')}”`]), 'Nothing yet.')}
-    ${table(['', 'Question', 'Your answer'], list(spec.open_questions).filter((q) => String(q.answer || '').trim()).map((q) => [idTag(q.id), esc(q.question), esc(q.answer)]), 'No question has been answered yet.')}`)}`;
+  // Every statement of the phase with where it comes from, the ones that
+  // are not the user's words first.
+  const ORDER = { asked: 0, proposed: 1, takeover: 2, agreed: 3, said: 4, code: 5 };
+  const from = (p) => (p.state === 'said' ? `“${esc(p.words)}” <span class="muted">(${esc(p.note)})</span>` : p.state === 'code' ? 'read from the code' : `${esc(p.why)}${p.state === 'asked' && p.answer.comment ? `<br><strong>You wrote:</strong> “${esc(p.answer.comment)}”` : ''}`);
+  const sorted = [...points].sort((a, b) => ORDER[a.state] - ORDER[b.state]);
+  const qs = questionsOf(spec);
+  const waiting = `${block('Where each statement comes from', `<h3>Where each statement comes from</h3><p class="lead">${counts.total} statements: ${counts.said} in your own words, ${counts.agreed} proposed by the team and agreed to by you, ${counts.proposed + counts.asked + counts.takeover} proposed and not agreed to${counts.asked ? ` (${counts.asked} you asked to change)` : ''}${counts.takeover ? ` (${counts.takeover} decided while you were away)` : ''}${counts.code ? `, ${counts.code} read from the code` : ''}.</p><p class="muted">You answer the proposals in the first tab, under “What we need from you”.</p>${table(['', 'What', 'Statement', 'Where it stands', 'Your words, or why the team proposes it'], sorted.map((p) => [idTag(p.key), esc(KIND_WORDS[p.kind] || ''), esc(p.text), esc(STATE_WORDS[p.state]) + (p.care ? ' <span class="muted">(care any sound build takes)</span>' : ''), from(p)]), 'Nothing yet.')}`)}
+    ${block('What you were asked', `<h3>What you were asked, and what you answered</h3>${table(['', 'Question', 'Your answer'], qs.map((q) => [idTag(q.id), esc(q.question) + (q.options.length ? `<ul class="tight">${q.options.map((o) => `<li><strong>${esc(o.label)}:</strong> ${esc(o.story)}</li>`).join('')}</ul>` : ''), q.answer ? `“${esc(q.answer.words)}”${q.passed ? ' <span class="muted">(you left the choice to the team)</span>' : ''}` : '<span class="warn">not answered yet</span>']), 'Nothing was asked.')}`)}`;
   return [
     tabPlain('The goal', story),
     tabCards('Walk the process', walk, '<p class="muted">One step at a time, in order, with the rules that apply and what can go wrong at that step.</p>'),
@@ -372,7 +376,7 @@ function specTabs(spec, names) {
     tabPlain('Beyond the steps', block('Beyond the steps', '<p class="muted">Three questions are asked of every product beyond its steps. Each is answered by the items named here, or by "nothing" with the reason.</p>' + Object.entries(WIDER_QUESTIONS).map(([key, q]) => { const a = (spec.wider && spec.wider[key]) || {}; const found = list(a.found); return `<h3>${esc(q.question)}</h3>${found.length ? `<p>${namedList(names, found)}</p>` : `<p>${a.nothing ? `Nothing: ${esc(a.nothing)}` : '<span class="muted">Not answered yet.</span>'}</p>`}`; }).join('\n'))),
     tabPlain('Exceptions', list(spec.exceptions).map((x) => block(`${x.id} ${x.name}`, `<h3>${idTag(x.id)} ${esc(x.name)}</h3>${facts([['When', esc(x.condition)], ['Arises at', namedList(names, x.arises_at)], ['Handled by', x.handled_by ? named(names, x.handled_by) : ''], ['How', esc(x.handling)], ['Ends as', esc(x.result)]])}`)).join('\n') || '<p class="muted">No exception yet.</p>'),
     tabPlain('Proof and settings', block('Records', `<h3>What is kept as proof</h3>${table(['', 'Record', 'Proves', 'Written at', 'Kept for'], list(spec.records).map((r) => [idTag(r.id), esc(r.name), esc(r.evidence_of), r.created_at_step ? named(names, r.created_at_step) : '', esc(r.retention)]))}`) + block('Settings', `<h3>What can be set without code</h3>${table(['', 'Setting', 'What it does', 'Default'], list(spec.config).map((c) => [idTag(c.id), esc(c.name), esc(c.description), esc(c.default)]), 'No setting.')}`) + block('Glossary', `<h3>Your words</h3>${table(['Term', 'Meaning'], list(spec.glossary).map((g) => [`<strong>${esc(g.term)}</strong>`, esc(g.definition)]), 'No term yet.')}`)),
-    tabPlain('Waiting for your yes', waiting),
+    tabPlain('Where it all comes from', waiting),
   ];
 }
 
@@ -525,7 +529,7 @@ function fixedTabs(ctx, spec, names) {
   const cards = (label, rel, intro = '') => (file(rel).trim() ? [tabCards(label, cardsFromDoc(file(rel)), intro)] : []);
   const plan = loadBuildPlan(solutionDir) || {};
   switch (stageId) {
-    case 'spec': return specTabs(spec, names);
+    case 'spec': return specTabs(spec, names, (ctx.state && ctx.state.agreed) || {});
     case 'design-direction': {
       const roles = cardsFromDoc(file('design/direction/interaction.md'));
       const actors = list(spec.actors).filter((a) => a && a.kind === 'human');
@@ -601,7 +605,7 @@ function fixedTabs(ctx, spec, names) {
     case 'process-found': return [
       ...specTabs(spec, names),
       tabPlain('Where each fact comes from', block('Origins', `<p>Every item is marked: <strong>from the code</strong>, with the file and line it was read from, or <strong>from your words</strong>. What is from the code describes the product as it stands. It is not asked of you again until a change touches it.</p>${originsHtml(spec)}`)),
-      tabPlain('Intended or bug?', block('Oddities', `<p>Behaviour that looked odd in the code. Nothing here was fixed: each is listed for you to call intended or a bug.</p>${table(['', 'What was seen', 'Where', 'Your answer'], list(spec.open_questions).filter((q) => q && q.kind === 'intended-or-bug').map((q) => [idTag(q.id), esc(q.question), esc(list(q.evidence).map((e) => `${e.file}:${e.line}`).join(', ')), q.answer ? esc(q.answer) : '<span class="warn">not answered yet</span>']), 'Nothing odd was found.')}`)),
+      tabPlain('Intended or bug?', block('Oddities', `<p>Behaviour that looked odd in the code. Nothing here was fixed: each is listed for you to call intended or a bug.</p>${table(['', 'What was seen', 'Where', 'Your answer'], list(spec.open_questions).filter((q) => q && q.kind === 'intended-or-bug').map((q) => [idTag(q.id), esc(q.question), esc(list(q.evidence).map((e) => `${e.file}:${e.line}`).join(', ')), q.answer ? `“${esc(q.answer && q.answer.words)}”` : '<span class="warn">not answered yet</span>']), 'Nothing odd was found.')}`)),
     ];
     case 'design-found': return [
       tabCards('Tasks', taskCards(solutionDir, spec, names), '<p class="muted">What each role gets done in the product today, read from its screens.</p>'),
@@ -642,7 +646,7 @@ function releaseHtml(plan) {
 
 function originsHtml(spec) {
   const rows = [];
-  const add = (item, kind) => { if (item && item.id) rows.push([idTag(item.id), esc(kind), esc(item.name || item.statement || ''), item.origin === 'code' ? `from the code: ${esc(list(item.evidence).map((e) => `${e.file}:${e.line}`).join(', '))}` : item.origin === 'user' ? `from your words${item.source ? ` (${esc(item.source)})` : ''}` : '<span class="warn">not marked</span>']); };
+  const add = (item, kind) => { if (item && item.id) rows.push([idTag(item.id), esc(kind), esc(item.name || item.statement || ''), item.origin === 'code' ? `from the code: ${esc(list(item.evidence).map((e) => `${e.file}:${e.line}`).join(', '))}` : item.from && item.from.note ? `from your words: “${esc(item.from.words)}” (${esc(item.from.note)})` : item.from && item.from.proposed ? `proposed by the team: ${esc(item.from.proposed)}` : '<span class="warn">not marked</span>']); };
   for (const [section, kind] of [['outcomes', 'outcome'], ['actors', 'actor'], ['entities', 'entity'], ['events', 'event'], ['workflows', 'workflow'], ['rules', 'rule'], ['records', 'record'], ['exceptions', 'exception'], ['config', 'setting']]) for (const item of list(spec[section])) add(item, kind);
   for (const w of list(spec.workflows)) for (const x of list(w.steps)) add(x, 'step');
   for (const e of list(spec.entities)) for (const t of list(e.transitions)) add({ ...t, name: `${t.from} to ${t.to}` }, 'state change');
@@ -857,6 +861,8 @@ function statusLine(state, stageId, sprints) {
   if (st.status === 'confirmed' && tko) return tko.endorsed
     ? { cls: 'confirmed', text: `Confirmed for you by the ${LEAD_ROLE} while you were away (takeover ${tko.n}), and kept by ${tko.endorsed.by} on ${String(tko.endorsed.at).slice(0, 10)}: “${tko.endorsed.words}”` }
     : { cls: 'ready', text: `Confirmed for you by the ${LEAD_ROLE} on ${String(st.confirmed.at).slice(0, 10)}, while you were away (takeover ${tko.n}). Not endorsed yet: it is yours to keep or reopen. Why it judged you would say yes: ${tko.why}` };
+  const unv = st.confirmed && st.confirmed.unvouched;
+  if (st.status === 'confirmed' && unv && !unv.endorsed) return { cls: 'ready', text: `This phase reads as confirmed by ${st.confirmed.by} in a progress record that the orchestrator did not write itself, taken back on ${String(unv.at).slice(0, 10)}. Not endorsed yet: it is yours to keep or reopen.` };
   if (st.status === 'confirmed' && st.confirmed) return { cls: 'confirmed', text: `Confirmed by ${st.confirmed.by} on ${String(st.confirmed.at).slice(0, 10)}: “${st.confirmed.words}”${st.confirmed.as_found ? ' (as found, when the product was imported)' : ''}${st.confirmed.carried ? ` (kept through change ${st.confirmed.carried.change}: nothing in it was touched)` : ''}` };
   if (st.status === 'ready') return { cls: 'ready', text: 'Every auditor has passed this phase. It waits for your confirmation.' };
   if (st.status === 'submitted') return { cls: '', text: 'The auditors are checking this phase. Nothing here is final yet.' };

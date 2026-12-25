@@ -12,19 +12,15 @@ import {
   WORKSHOP, GUARD, EXAMPLE_SPEC, FILLER, REPORT, SYS,
   F, workspace, record, passAndConfirm, confirmSpec, writeRules, writeDirection, confirmDirection,
   confirmTasks, writeTexts, nextOf, denied, toBuild, writeBuild, writeProof, mustProve, sprintHandIn, sprintCheck, passSprints,
-  RISK, NOTHING_ELSE,
-} from './helpers.mjs';
+  RISK, NOTHING_ELSE, WIREFRAME_PAGE, writeSpec, clone, leaveSpec, passAudits } from './helpers.mjs';
 
-const exampleSpec = () => JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8'));
 
 // A solution whose spec is in audit, with the hooks running.
 function specInAudit(ws, slug = 'demo', change = (s) => s) {
   ws.must('init', slug, '--name', 'Demo');
   ws.guard('edit', { tool_input: { file_path: path.join(ws.root, slug, 'notes', '01.md') } });
-  const spec = exampleSpec();
-  for (const words of [spec.goal.confirmed_words, ...spec.assumptions.map((a) => a.confirmed_words)]) ws.say(words);
-  ws.write(`${slug}/spec.json`, change(spec));
   ws.must('begin', slug, 'spec');
+  writeSpec(ws, slug, { spec: change(leaveSpec()) });
 }
 
 test('audits recorded at the same moment are all kept', async () => {
@@ -34,7 +30,7 @@ test('audits recorded at the same moment are all kept', async () => {
   confirmDirection(ws, 'demo', 1);
   confirmTasks(ws, 'demo');
   ws.must('begin', 'demo', 'wireframes');
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   writeTexts(ws, 'demo');
   ws.must('submit', 'demo', 'wireframes');
   const agents = ['design-auditor', 'usability-auditor', 'domain-guardian'];
@@ -56,7 +52,11 @@ test('the first verdict of a round stands', () => {
   ws.write('demo/reports/spec/spec-auditor-r1b.md', REPORT('spec', 'spec-auditor', 'pass'));
   const again = ws.run('audit', 'demo', 'spec', '--agent', 'spec-auditor', '--report', 'reports/spec/spec-auditor-r1b.md');
   assert.ok(!again.ok);
-  assert.match(again.out, /already reported on this round of "spec": fail/);
+  // A second report under another name has no receipt: no agent the orchestrator dispatched wrote it.
+  assert.match(again.out, /is not taken: no agent wrote it through the guard/);
+  const same = ws.run('audit', 'demo', 'spec', '--agent', 'spec-auditor', '--report', 'reports/spec/spec-auditor-r1.md');
+  assert.ok(!same.ok);
+  assert.match(same.out, /already reported on this round of "spec": fail/);
   assert.match(record(ws, 'demo', 'spec', 'domain-guardian'), /failed its audit/);
 });
 
@@ -67,10 +67,8 @@ test('a session opened above the project still counts what the user writes', () 
   const parent = path.dirname(ws.dir);
   const above = (mode, input) => spawnSync(process.execPath, [GUARD, mode], { cwd: parent, input: JSON.stringify({ cwd: parent, ...input }), encoding: 'utf8', env: ws.env }).stdout;
   above('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'notes', '01.md') } });
-  const spec = exampleSpec();
-  for (const words of [spec.goal.confirmed_words, ...spec.assumptions.map((a) => a.confirmed_words)]) above('prompt', { prompt: words });
-  ws.write('demo/spec.json', spec);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo', { say: (text) => above('prompt', { prompt: text }) });
   ws.must('submit', 'demo', 'spec');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   above('prompt', { prompt: 'Yes, confirmed.' });
@@ -104,38 +102,45 @@ test('a damaged state file closes its own solution and leaves the others guarded
   assert.match(ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'aaa', 'spec.json') } }), /state file of aaa cannot be read/);
   const status = ws.run('status');
   assert.ok(status.ok, status.out);
-  assert.match(status.out, /state file of aaa is damaged[\s\S]*state\.json\.bak/);
+  assert.match(status.out, /progress record of aaa is damaged[\s\S]*restore aaa state/);
+  assert.doesNotMatch(status.out, /copy .* over|git checkout/, 'no repair is named that the guard refuses');
   assert.match(status.out, /Demo \(demo\)/);
   const next = ws.run('next', 'aaa');
   assert.ok(!next.ok);
-  assert.match(next.out, /^REFUSED: The state file of this solution is damaged/m);
+  assert.match(next.out, /^REFUSED: The progress record of aaa is damaged/m);
   assert.doesNotMatch(next.out, /at JSON\.parse/, 'no stack trace');
   assert.equal(nextOf(ws, 'demo').stage, 'design-direction');
 
-  // The copy from before the last change brings it back.
-  fs.copyFileSync(path.join(ws.root, 'aaa', 'state.json.bak'), path.join(ws.root, 'aaa', 'state.json'));
+  // The orchestrator repairs it itself, from the newest record it signed: the
+  // copy from before the last command. What stood there is kept beside it.
+  const back = ws.must('restore', 'aaa', 'state');
+  assert.match(back, /again the newest one the orchestrator signed itself: the copy from before the last command/);
+  assert.match(back, /state\.json\.refused/);
   assert.ok(ws.run('status', 'aaa').ok);
+  assert.equal(nextOf(ws, 'aaa').action, 'begin', 'the last command before the damage is done again');
+  assert.equal(fs.readFileSync(path.join(ws.root, 'aaa', 'state.json.refused'), 'utf8'), '{ "cut short');
+  assert.match(ws.run('restore', 'aaa', 'state').out, /REFUSED: The progress record of aaa is the one the orchestrator signed/);
   assert.ok(good.length > 0);
 });
 
-test('recorded confirmations and brand facts must be the user\'s', () => {
+test('what stands in the user\'s name in the spec, and brand facts, must be the user\'s', () => {
   const ws = workspace();
-  specInAudit(ws, 'demo', (spec) => {
-    spec.goal.confirmed_words = 'words nobody ever wrote';
-    spec.assumptions.push({ id: 'AS-09', statement: 'Refunds above 500 need the director.', about: [], confirmed: true, confirmed_words: '' });
-    return spec;
-  });
-  let r = ws.run('submit', 'demo', 'spec');
-  assert.ok(!r.ok);
-  assert.match(r.out, /ASK USER AS-09: Assumption marked confirmed without the user's own words/);
-  const spec = ws.read('demo/spec.json');
-  spec.assumptions.pop();
-  ws.write('demo/spec.json', spec);
-  r = ws.run('submit', 'demo', 'spec');
-  assert.ok(!r.ok);
-  assert.match(r.out, /ASK USER goal: the words recorded as the user's confirmation \("words nobody ever wrote"\) are not in anything they wrote/);
-  spec.goal.confirmed_words = exampleSpec().goal.confirmed_words;
-  ws.write('demo/spec.json', spec);
+  ws.must('init', 'demo', '--name', 'Demo');
+  ws.must('begin', 'demo', 'spec');
+  const spec = writeSpec(ws, 'demo');
+  const dry = (change) => { const forged = clone(spec); change(forged); ws.write('demo/spec.json', forged); const r = ws.run('submit', 'demo', 'spec', '--dry'); assert.ok(!r.ok, r.out); return r.out; };
+  // Words that no note quotes.
+  assert.match(dry((x) => x.assumptions.push({ id: 'AS-09', statement: 'Refunds above 500 need the director.', about: [], from: { note: 'notes/01-intake.md', words: 'refunds above 500 need the director' } })), /AS-09 is marked as the user's words, and "refunds above 500 need the director" is not in any quotation of notes\/01-intake\.md/);
+  // A statement with no origin at all.
+  assert.match(dry((x) => x.assumptions.push({ id: 'AS-09', statement: 'Refunds above 500 need the director.', about: [] })), /AS-09 does not say where it comes from/);
+  // A quotation typed into a note by hand, which no message of theirs holds.
+  fs.appendFileSync(path.join(ws.root, 'demo/notes/01-intake.md'), '\n> Refunds above 500 need the director.\n');
+  assert.match(dry((x) => x.assumptions.push({ id: 'AS-09', statement: 'Refunds above 500 need the director.', about: [], from: { note: 'notes/01-intake.md', words: 'refunds above 500 need the director' } })), /notes\/01-intake\.md quotes the user with words that are in no message of theirs: "Refunds above 500 need the director\."/);
+  // Once they wrote it, it stands.
+  ws.say('Refunds above 500 need the director.');
+  const held = clone(spec);
+  held.assumptions.push({ id: 'AS-09', statement: 'Refunds above 500 need the director.', about: [], from: { note: 'notes/01-intake.md', words: 'refunds above 500 need the director' } });
+  ws.write('demo/spec.json', held);
   ws.must('submit', 'demo', 'spec');
   passAndConfirm(ws, 'demo', 'spec');
 
@@ -211,6 +216,10 @@ test('a domain question raised in a report stays open until the user answers', (
   const next = nextOf(ws, 'demo');
   assert.equal(next.action, 'questions');
   assert.match(next.instruction, /supervisor is absent/);
+  // An answer counts only after the question was put to them.
+  ws.say('The director approves then.');
+  assert.match(ws.run('answer', 'demo', 'DQ-01', '--by', 'Tester', '--words', 'The director approves then.').out, /REFUSED/);
+  ws.must('ask', 'demo');
   ws.say('Yes, confirmed.');
   let r = ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', 'Yes, confirmed.');
   assert.ok(!r.ok);
@@ -259,7 +268,7 @@ test('a domain question raised in a report stays open until the user answers', (
   ws.must('answer', 'demo', 'DQ-02', '--settled', craft);
   judged('agree');
   assert.match(ws.must('answer', 'demo', 'DQ-02', '--checked'), /DQ-02 is closed/);
-  assert.match(nextOf(ws, 'demo').instruction, /closed without asking them, and why: DQ-02 \(a layout choice/);
+  assert.match(nextOf(ws, 'demo').message, /closed without asking you, and why:\n- DQ-02: a layout choice/);
 });
 
 test('a changed confirmed stage is named file by file and can be put back', () => {
@@ -429,7 +438,7 @@ test('every step is saved to git, marked while it is not confirmed, and only wha
 
   // Switched off, or refused by git: the confirmation stands either way.
   ws.must('begin', 'demo', 'wireframes');
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   writeTexts(ws, 'demo');
   ws.must('submit', 'demo', 'wireframes');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'wireframes', a);
@@ -461,7 +470,7 @@ test('the build commit holds the locked files and never a local settings file', 
   ws.must('submit', 'demo', 'build');
   writeProof(ws, 'demo', prove);
   ws.must('prove', 'demo');
-  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'build', a);
+  passAudits(ws, 'demo', 'build');
   ws.say('Yes, confirmed.');
   const out = ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   assert.match(out, /Committed to git as [0-9a-f]{7,}: "Demo: build confirmed by Tester"\. Not pushed: this repository has no remote\./);
@@ -491,10 +500,8 @@ function cloned() {
 test('a confirmed stage is pushed, and a push that fails is said plainly', () => {
   const { ws, remote, onRemote } = cloned();
   ws.must('init', 'demo', '--name', 'Demo');
-  fs.copyFileSync(EXAMPLE_SPEC, path.join(ws.root, 'demo', 'spec.json'));
-  const spec = exampleSpec();
-  for (const words of [spec.goal.confirmed_words, ...spec.assumptions.map((a) => a.confirmed_words)]) ws.say(words);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo');
   ws.must('submit', 'demo', 'spec');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   ws.say('Yes, confirmed.');
@@ -541,10 +548,8 @@ test('in a cloud session: started above the repository, on a new machine, with t
   assert.equal(JSON.parse(from(['next', 'demo', '--json']).stdout).stage, 'spec');
 
   ws.guard('edit', { tool_input: { file_path: path.join(ws.root, 'demo', 'notes', '01.md') } });
-  const spec = exampleSpec();
-  for (const words of [spec.goal.confirmed_words, ...spec.assumptions.map((a) => a.confirmed_words)]) ws.say(words);
-  ws.write('demo/spec.json', spec);
   ws.must('begin', 'demo', 'spec');
+  writeSpec(ws, 'demo');
   ws.must('submit', 'demo', 'spec');
   for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'spec', a);
   const confirm = (words) => ws.run('confirm', 'demo', 'spec', '--by', 'Tester', '--words', words);
@@ -578,21 +583,16 @@ test('the user\'s words are copied by the orchestrator, as they typed them', asy
   assert.equal(asTyped('nothing of the kind', 'yes'), null);
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
-  ws.write('demo/spec.json', JSON.parse(fs.readFileSync(EXAMPLE_SPEC, 'utf8')));
   ws.say('We lose track of the days.\n\nIt costs "$40" a week, and it\'s   always `me` who pays.');
   const n = JSON.parse(ws.must('messages', '--json')).slice(-1)[0].message;
   ws.must('quote', 'demo', '--message', String(n), '--to', 'notes/01-intake.md', '--title', 'First call');
   assert.match(fs.readFileSync(path.join(ws.root, 'demo/notes/01-intake.md'), 'utf8'), /## First call\n\nMessage \d+, [^\n]*\n\n> We lose track of the days\.\n>\n> It costs "\$40" a week, and it's {3}always `me` who pays\.\n$/);
   assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'notes/../../x.md').out, /is not a note/);
-  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'goal', '--only', 'it saves a day').out, /does not hold/);
-  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'goal').out, /The spec is written while its phase is being worked on/);
-  ws.must('begin', 'demo', 'spec');
-  ws.must('quote', 'demo', '--message', String(n), '--to', 'goal', '--only', 'we lose track of the DAYS');
-  assert.equal(ws.read('demo/spec.json').goal.confirmed_words, 'We lose track of the days.');
-  // A decision quoted with small changes is recorded as they wrote it.
-  ws.say('Yes: the   Goal is right.');
-  const r = ws.run('quote', 'demo', '--message', String(n + 1), '--to', 'AS-02', '--only', 'yes the goal is right');
-  assert.ok(r.ok, r.out);
-  const a = ws.read('demo/spec.json').assumptions.find((x) => x.id === 'AS-02');
-  assert.deepEqual([a.confirmed, a.confirmed_words], [true, 'Yes: the Goal is right.']);
+  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'notes/02.md', '--only', 'it saves a day').out, /does not hold/);
+  // A statement of the spec is not written by quoting into it: it names the note and the words.
+  assert.match(ws.run('quote', 'demo', '--message', String(n), '--to', 'goal').out, /"goal" is neither a note nor a brand fact\. A statement of the spec quotes the user through a note/);
+  // A part of a message is copied as they typed it, whatever the case it is asked for in.
+  ws.say('Yes: the   Goal is right. And one more thing.');
+  ws.must('quote', 'demo', '--message', String(n + 1), '--to', 'notes/02.md', '--only', 'yes the goal is RIGHT');
+  assert.match(fs.readFileSync(path.join(ws.root, 'demo/notes/02.md'), 'utf8'), /> Yes: the {3}Goal is right\.\n$/);
 });

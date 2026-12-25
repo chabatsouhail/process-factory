@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { workspace, record, nextOf, passAndConfirm, denied, PLUGIN } from './helpers.mjs';
+import { workspace, record, nextOf, passAndConfirm, denied, PLUGIN, writeSpec } from './helpers.mjs';
 import { product, settle, git, TEST_FILE } from './product.mjs';
 import { SURVEY, existingProduct, specAsFound, importAll } from './imported.mjs';
 import { REPORT } from './helpers.mjs';
@@ -31,12 +31,12 @@ test('a change reruns the phases it touches and keeps the others, each with its 
   ws.write('demo/spec.json', spec);
   ws.must('submit', 'demo', 'spec');
   const first = confirmNow(ws, 'demo', 'spec').out;
-  assert.match(first, /What changed in "spec", by id: R-05\./);
+  assert.match(first, /What changed in "spec", by id: [^.]*R-05\./);
   assert.match(first, /\(stage "design-direction"\) runs again: its files name what changed: R-05/);
   const said = settle(ws);
   for (const kept of ['wireframes', 'visual-system', 'prototype', 'rollout']) assert.match(said, new RegExp(`\\(stage "${kept}"\\) does not run again: its \\d+ file\\(s\\) are byte for byte what Tester confirmed on [-0-9]+ \\(fingerprint [0-9a-f]{12}\\), none of them names any of the 1 id\\(s\\) that changed`), `${kept} keeps its confirmation, on evidence`);
-  // The tasks name every step a person does, so a step that depends on the rule brings them back.
-  assert.match(said, /\(stage "tasks"\) runs again: its files name what depends on what changed: EX-04 \(through R-05\), S-06 \(through R-05\)/);
+  // The tasks name the rule where it refuses, so the change brings them back.
+  assert.match(said, /\(stage "tasks"\) runs again: its files name what changed: R-05/);
   for (const again of ['architecture', 'build']) assert.match(said, new RegExp(`\\(stage "${again}"\\) runs again: its files name what changed: R-05`));
   assert.equal(nextOf(ws, 'demo').action, 'done');
   const state = ws.read('demo/state.json');
@@ -68,7 +68,7 @@ test('a change reruns the phases it touches and keeps the others, each with its 
   // A change that cannot be tied to an id reaches every later phase.
   ws.must('reopen', 'demo', 'tasks', '--reason', 'the wording of a task');
   ws.must('begin', 'demo', 'tasks');
-  ws.write('demo/design/tasks.md', '# Tasks\n\nA paragraph that names no id at all.\n');
+  ws.write('demo/design/information-architecture.md', '# IA\n\nA paragraph that names no id at all.\n');
   ws.must('submit', 'demo', 'tasks');
   const wide = confirmNow(ws, 'demo', 'tasks').out;
   assert.match(wide, /cannot be tied to ids alone[^]*so every phase after it runs again/);
@@ -82,11 +82,16 @@ test('something added to the spec makes every phase that lacks it run again', ()
   ws.must('reopen', 'demo', 'spec', '--kind', 'a law changed', '--reason', 'a rule for part-time staff', '--by', 'Tester', '--words', 'Add a rule for part-time staff.');
   ws.must('begin', 'demo', 'spec');
   const spec = ws.read('demo/spec.json');
-  spec.rules.push({ id: 'R-09', statement: 'Part-time staff ask in half days.', kind: 'validation', refuses: true, applies_to: ['S-01'], enforced_by: 'system', variability: 'core', source: 'HR officer' });
+  spec.rules.push({ id: 'R-09', statement: 'Part-time staff ask in half days.', kind: 'validation', refuses: true, applies_to: ['S-01'], enforced_by: 'system', variability: 'core', source: 'HR officer', from: { proposed: 'The user asked for a rule for part-time staff and left its wording to the team.' } });
   ws.write('demo/spec.json', spec);
+  // A rule that refuses is shown refusing in a walk of its own.
+  const walks = ws.read('demo/walks.json');
+  const like = walks.walks.find((w) => w.id === 'WK-04');
+  walks.walks.push({ ...like, id: 'WK-99', name: 'A part-time employee asks for a single hour', goal: like.goal, steps: [{ step: 'S-01', who: 'P-01', tells: 'Amina, who works part time, asks for one hour off. The request is not sent.', refused_by: 'R-09' }] });
+  ws.write('demo/walks.json', walks);
   ws.must('submit', 'demo', 'spec');
   const out = confirmNow(ws, 'demo', 'spec').out;
-  assert.match(out, /What changed in "spec", by id: R-09/);
+  assert.match(out, /What changed in "spec", by id: R-09, WK-99\./);
   assert.match(out, /\(stage "design-direction"\) runs again/, 'a rule that can refuse needs its message');
   assert.doesNotMatch(out, /design-direction"\) does not run again/);
 });
@@ -128,16 +133,20 @@ test('import: five steps record a product as found, no file of it changes, and i
 
   // Step 2: every fact says where it comes from, and the file and line are real.
   ws.must('begin', 'leave', 'process-found');
-  const spec = specAsFound();
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
-  const wrong = specAsFound();
+  // What is the user's own is written as their words, as in any phase 1; what was read from the code names its file and line.
+  writeSpec(ws, 'leave', { spec: specAsFound(), walks: null });
+  const spec = ws.read('leave/spec.json');
+  const wrong = JSON.parse(JSON.stringify(spec));
   wrong.rules[0].evidence = [{ file: 'src/leave.js', line: 4000 }];
   ws.write('leave/spec.json', wrong);
+  // Handed in as it stands: the helpers that complete a hand-in stay out of it.
+  ws.bare = true;
   assert.match(ws.run('submit', 'leave', 'process-found').out, /REFUSED[^]*R-01/);
   delete wrong.rules[0].origin;
+  delete wrong.rules[0].from;
   ws.write('leave/spec.json', wrong);
   assert.match(ws.run('submit', 'leave', 'process-found').out, /REFUSED[^]*R-01/);
+  ws.bare = false;
   ws.write('leave/spec.json', spec);
   assert.match(ws.must('submit', 'leave', 'process-found'), /item\(s\) are marked "from the code", each with the file and line it was read from/);
   passAndConfirm(ws, 'leave', 'process-found');
@@ -246,9 +255,9 @@ test('the workshop speaks of any interface, a release by kind of product, and a 
   // The Domain Expert keeps its name and brings the field as questions.
   const expert = text('agents/domain-guardian.md');
   assert.match(expert, /^description: "Domain Expert of Atelier\./m);
-  assert.match(expert, /as \*\*questions\*\*/);
-  assert.match(expert, /a spec never fails because of them/);
-  assert.match(expert, /at most five in a round, the most consequential first/);
+  assert.match(expert, /as questions for the user and never as facts/);
+  assert.match(expert, /That knowledge is never a fact of this product/);
+  assert.match(expert, /In the audit rounds you bring no new question of the field: the user was asked/);
   // The takeover: one question, Custom Instructions only when they wrote some, Restricted always recommended.
   const takeover = text('skills/takeover/SKILL.md');
   const at = (s) => { const i = takeover.indexOf(s); assert.ok(i > 0, s); return i; };

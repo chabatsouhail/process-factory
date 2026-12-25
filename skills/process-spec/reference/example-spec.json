@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 4,
+  "workshop_spec": 5,
   "version": 1,
   "solution": {
     "name": "Leave requests",
@@ -8,19 +8,54 @@
     "current_process": "Paper forms are signed by the supervisor and carried to HR, who update a spreadsheet. Forms get lost and balances drift.",
     "target_process": "The employee submits the request on a phone, the system checks the balance and overlaps, the supervisor decides on a phone or PC, and the system updates the balance and keeps the trail.",
     "out_of_scope": [
-      "Payroll calculation of leave pay",
-      "Sick leave with medical certificates"
+      {
+        "id": "OUT-01",
+        "statement": "Payroll calculation of leave pay",
+        "from": {
+          "note": "notes/01-intake.md",
+          "words": "payroll stays where it is, this is not about pay"
+        }
+      },
+      {
+        "id": "OUT-02",
+        "statement": "Sick leave with medical certificates",
+        "from": {
+          "proposed": "A medical certificate is a document of its own with its own rules, and the user spoke only of paid leave."
+        }
+      }
     ]
   },
   "goal": {
     "problem": "Leave is requested on paper. Forms get lost, employees wait days without an answer, and the balances in the HR spreadsheet no longer match reality.",
     "statement": "Every employee gets a visible decision on a leave request within two working days, and nobody has to correct a leave balance by hand.",
     "success_measures": [
-      "At least 95% of requests decided within 2 working days",
-      "Fewer than 2 manual balance corrections per month",
-      "No paper leave forms after the first month"
+      {
+        "id": "M-01",
+        "statement": "At least 95% of requests decided within 2 working days",
+        "from": {
+          "proposed": "The user gave the goal and no number to check it against. 95% leaves room for the supervisor who is away, which the notes mention."
+        }
+      },
+      {
+        "id": "M-02",
+        "statement": "Fewer than 2 manual balance corrections per month",
+        "from": {
+          "proposed": "The notes say balances are corrected by hand most weeks, so fewer than two a month would show the goal is reached."
+        }
+      },
+      {
+        "id": "M-03",
+        "statement": "No paper leave forms after the first month",
+        "from": {
+          "note": "notes/01-intake.md",
+          "words": "I do not want to see a paper form after the first month"
+        }
+      }
     ],
-    "confirmed_words": "Yes, that is exactly what I want it to fix."
+    "from": {
+      "note": "notes/01-intake.md",
+      "words": "every employee should see a decision within two working days, and nobody should have to correct a balance by hand"
+    }
   },
   "technology": {
     "platform": "web",
@@ -42,7 +77,27 @@
     "constraints": [
       "Operators have no company email address"
     ],
-    "source": "recommended from user research, confirmed by the user (AS-02)"
+    "from": {
+      "platform": {
+        "note": "notes/01-intake.md",
+        "words": "a web page they open on their phone is fine, no app to install"
+      },
+      "interface": {
+        "proposed": "It follows from who uses it and on what: forms short enough for a phone, and lists to decide from."
+      },
+      "devices": {
+        "note": "notes/01-intake.md",
+        "words": "operators only have their own phones on the floor, and the supervisors share the office PC"
+      },
+      "ui_language": {
+        "note": "notes/01-intake.md",
+        "words": "everything has to be in French"
+      },
+      "constraints": {
+        "note": "notes/01-intake.md",
+        "words": "the operators have no company email address"
+      }
+    }
   },
   "outcomes": [
     {
@@ -140,28 +195,46 @@
         {
           "name": "employee",
           "type": "reference to Employee",
-          "required": true
+          "required": true,
+          "from": {
+            "proposed": "A request belongs to the person who asks: without it nobody could be answered."
+          }
         },
         {
           "name": "start_date",
           "type": "date",
-          "required": true
+          "required": true,
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "a request is for a period of paid leave, from one day to another"
+          }
         },
         {
           "name": "end_date",
           "type": "date",
-          "required": true
+          "required": true,
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "a request is for a period of paid leave, from one day to another"
+          }
         },
         {
           "name": "working_days",
           "type": "integer, calculated",
-          "required": true
+          "required": true,
+          "from": {
+            "proposed": "The balance is counted in days, so the days a period costs have to be kept with the request."
+          }
         },
         {
           "name": "decision_reason",
           "type": "text",
           "required": false,
-          "notes": "Required when rejected"
+          "notes": "Required when rejected",
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "when it is refused the employee must be told why"
+          }
         }
       ],
       "relationships": [
@@ -205,7 +278,11 @@
           "by": "S-03",
           "rules": [
             "R-03"
-          ]
+          ],
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "the supervisor approves after looking who else is away"
+          }
         },
         {
           "id": "T-02",
@@ -214,14 +291,22 @@
           "by": "S-04",
           "rules": [
             "R-04"
-          ]
+          ],
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "or refuses and says why"
+          }
         },
         {
           "id": "T-03",
           "from": "submitted",
           "to": "cancelled",
           "by": "S-06",
-          "rules": []
+          "rules": [],
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "the employee can cancel as long as the leave has not started"
+          }
         },
         {
           "id": "T-04",
@@ -230,14 +315,21 @@
           "by": "S-06",
           "rules": [
             "R-05"
-          ]
+          ],
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "the employee can cancel as long as the leave has not started"
+          }
         },
         {
           "id": "T-05",
           "from": "approved",
           "to": "taken",
           "by": "EV-03",
-          "rules": []
+          "rules": [],
+          "origin": {
+            "proposed": "It is the change of state that EV-03 makes, and nobody said in words what the leave request is called afterwards."
+          }
         }
       ],
       "from": {
@@ -254,17 +346,28 @@
         {
           "name": "name",
           "type": "text",
-          "required": true
+          "required": true,
+          "from": {
+            "proposed": "The supervisor has to see who asks."
+          }
         },
         {
           "name": "supervisor",
           "type": "reference to Employee",
-          "required": true
+          "required": true,
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "each employee has a supervisor and a number of days left"
+          }
         },
         {
           "name": "leave_balance_days",
           "type": "decimal",
-          "required": true
+          "required": true,
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "each employee has a supervisor and a number of days left"
+          }
         }
       ],
       "relationships": [],
@@ -496,7 +599,6 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "HR officer",
       "from": {
         "note": "notes/01-intake.md",
         "words": "nobody can ask for more days than they have left"
@@ -512,7 +614,6 @@
       ],
       "enforced_by": "system",
       "variability": "config",
-      "source": "HR policy",
       "from": {
         "note": "notes/01-intake.md",
         "words": "they have to ask at least three days ahead"
@@ -529,7 +630,6 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "HR officer",
       "from": {
         "note": "notes/01-intake.md",
         "words": "only their own supervisor can say yes or no"
@@ -545,7 +645,6 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "Supervisor interviews",
       "from": {
         "note": "notes/01-intake.md",
         "words": "when it is refused the employee must be told why"
@@ -561,7 +660,6 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "HR officer",
       "from": {
         "note": "notes/01-intake.md",
         "words": "once the leave has started it cannot be cancelled any more"
@@ -576,7 +674,6 @@
       ],
       "enforced_by": "human",
       "variability": "core",
-      "source": "Supervisor interviews",
       "from": {
         "note": "notes/01-intake.md",
         "words": "the supervisor should keep enough people on the line"
@@ -746,32 +843,69 @@
       "about": [
         "E-01"
       ],
-      "confirmed": true,
-      "confirmed_words": "Right, always full days."
-    },
-    {
-      "id": "AS-02",
-      "statement": "The solution is a web app used on operators' own phones and on the shared office PC.",
-      "about": [],
-      "confirmed": true,
-      "confirmed_words": "Yes, a web page they open on their phone is fine. No app to install."
+      "from": {
+        "note": "notes/answers.md",
+        "words": "always full days"
+      }
     }
   ],
   "open_questions": [
     {
       "id": "Q-01",
-      "question": "Do public holidays inside the period count as leave days?",
+      "kind": "fact",
+      "question": "What happens to the public holidays that fall inside the period someone asks for?",
       "about": [
         "R-01"
       ],
-      "blocking": true,
-      "answer": "No. Public holidays are not counted, only working days."
+      "answer": {
+        "note": "notes/answers.md",
+        "words": "Public holidays are not counted, only working days"
+      }
+    },
+    {
+      "id": "Q-02",
+      "kind": "fact",
+      "question": "Do people ever ask for part of a day?",
+      "about": [
+        "E-01"
+      ],
+      "answer": {
+        "note": "notes/answers.md",
+        "words": "always full days"
+      }
+    },
+    {
+      "id": "Q-03",
+      "kind": "fork",
+      "question": "A supervisor has not answered a request after two working days. What then?",
+      "about": [
+        "W-03"
+      ],
+      "options": [
+        {
+          "label": "Chase, then tell HR",
+          "story": "Karim has not answered Amina by Wednesday. He gets a reminder. On Thursday he still has not, so Salma at HR sees the request in her list and decides who answers it."
+        },
+        {
+          "label": "It is approved by itself",
+          "story": "Karim has not answered Amina by Wednesday. The request counts as approved, her balance goes down, and Karim is told that it happened."
+        }
+      ],
+      "answer": {
+        "note": "notes/answers.md",
+        "words": "remind him, and if he still does nothing HR has to know"
+      }
     }
   ],
   "glossary": [
     {
       "term": "Working days",
-      "definition": "Days of the period on which the employee was scheduled to work."
+      "definition": "Days of the period on which the employee was scheduled to work.",
+      "from": {
+        "note": "notes/answers.md",
+        "words": "working days are the days they were scheduled to work"
+      }
     }
-  ]
+  ],
+  "understood": "Today people ask for leave on a paper form, the supervisor signs it and HR updates a spreadsheet. Forms get lost and the balances drift. You want an employee to ask from their own phone, their supervisor to say yes or no within two working days, and the balance to follow by itself, so that nobody corrects it by hand."
 }

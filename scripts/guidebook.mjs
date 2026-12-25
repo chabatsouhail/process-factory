@@ -24,8 +24,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { sha256, readJson, exists, plainWords, loadBuildPlan, AUDIT_TESTS_DIRNAME, MESSAGE_TEXTS, interfaceAnswers, GUIDE_LAYERS, GUIDE_ROUTE_NAME, GUIDE_DIRNAME } from './lib.mjs';
+import { sha256, readJson, exists, plainWords, loadBuildPlan, currentDigest, AUDIT_TESTS_DIRNAME, MESSAGE_TEXTS, interfaceAnswers, GUIDE_LAYERS, GUIDE_ROUTE_NAME, GUIDE_DIRNAME } from './lib.mjs';
 import { refusingRules } from './spec.mjs';
+import { standing as pointsStanding, countsOf, KIND_WORDS } from './points.mjs';
 import { parseTerminal, parseSpeech, findBrowser } from './checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -71,57 +72,11 @@ function specIndex(spec) {
     for (const s of arr(w.steps)) if (s && s.id) steps.set(s.id, { step: s, workflow: w });
   }
   const by = (key) => new Map(arr(spec[key]).filter((x) => x && x.id).map((x) => [x.id, x]));
-  return { steps, workflows, actors: by('actors'), rules: by('rules'), exceptions: by('exceptions'), refusing: new Set(refusingRules(spec).map((r) => (typeof r === 'string' ? r : r.id))) };
+  const transitions = new Map();
+  for (const e of arr(spec.entities)) for (const t of arr(e && e.transitions)) if (t && t.id) transitions.set(t.id, { transition: t, entity: e });
+  return { steps, workflows, transitions, entities: by('entities'), actors: by('actors'), rules: by('rules'), exceptions: by('exceptions'), refusing: new Set(refusingRules(spec).map((r) => (typeof r === 'string' ? r : r.id))) };
 }
 const isHuman = (ix, actorId) => (ix.actors.get(actorId) || {}).kind === 'human';
-
-// ---------- where a statement of phase 1 comes from ----------
-// From format 4 on, every numbered item of the model says whether it is the
-// user's own words or the team's proposal:
-//   "from": { "note": "notes/01-intake.md", "words": "<their words, as quoted there>" }
-//   "from": { "proposed": "<why the team proposes it>" }
-// An item read from the code of an imported product keeps "origin": "code".
-export const ORIGIN_SECTIONS = ['outcomes', 'actors', 'entities', 'events', 'rules', 'records', 'exceptions', 'config'];
-const MIN_PROPOSED = 20;
-const MIN_WORDS = 3;
-export const ORIGIN_HELP = 'Every numbered item of the model says where it comes from: "from": { "note": "notes/<file>", "words": "<the user\'s own words, as that note quotes them>" } for what the user said, or "from": { "proposed": "<why the team proposes it>" } for what they did not say. Nothing is marked as theirs that is not in their notes.';
-
-export function originItems(spec) {
-  const out = [];
-  for (const key of ORIGIN_SECTIONS) for (const item of arr(spec[key])) if (item && item.id) out.push(item);
-  for (const w of arr(spec.workflows)) for (const s of arr(w.steps)) if (s && s.id) out.push(s);
-  return out;
-}
-export function originOf(item) {
-  const from = obj(item && item.from);
-  if (text(from.note)) return { kind: 'user', note: text(from.note), words: text(from.words) };
-  if (text(from.proposed)) return { kind: 'proposed', why: text(from.proposed) };
-  if (item && item.origin === 'code') return { kind: 'code' };
-  if (item && item.origin === 'user') return { kind: 'user', note: text(item.source), words: text(item.confirmed_words) };
-  return { kind: 'unmarked' };
-}
-// quotes: [{ rel, words }], the quotations in notes/ (each already checked as the user's own).
-export function originProblems(spec, quotes) {
-  const problems = [];
-  const byNote = new Map();
-  for (const q of quotes) byNote.set(q.rel, `${byNote.get(q.rel) || ''} ${plainWords(q.words)}`);
-  for (const item of originItems(spec)) {
-    const o = originOf(item);
-    if (o.kind === 'code') continue;
-    if (o.kind === 'unmarked') { problems.push(`${item.id} does not say where it comes from.`); continue; }
-    if (o.kind === 'proposed') { if (o.why.length < MIN_PROPOSED) problems.push(`${item.id} is marked as proposed, and "${o.why}" does not say why the team proposes it.`); continue; }
-    if (!byNote.has(o.note)) { problems.push(`${item.id} is marked as the user's words from ${o.note}, and that note holds no quotation of theirs (lines that start with ">").`); continue; }
-    const words = plainWords(o.words);
-    if (words.split(' ').filter(Boolean).length < MIN_WORDS) problems.push(`${item.id} is marked as the user's words, and "words" quotes fewer than ${MIN_WORDS} words of them.`);
-    else if (!byNote.get(o.note).includes(words)) problems.push(`${item.id} is marked as the user's words, and "${o.words.slice(0, 100)}" is not in any quotation of ${o.note}. Quote them as the note has them, or mark the item as proposed.`);
-  }
-  return problems;
-}
-export function originCounts(spec) {
-  const c = { user: 0, proposed: 0, code: 0, unmarked: 0, total: 0 };
-  for (const item of originItems(spec)) { c[originOf(item).kind]++; c.total++; }
-  return c;
-}
 
 // ---------- phase 1: the walks ----------
 export const WALKS_HELP = `${WALKS_FILE} holds the walks: { "cast": [{ "id": "P-01", "actor": "A-01", "name": "<a first name>" }], "walks": [{ "id": "WK-01", "workflow": "W-01", "name": "<what happens in this example>", "goal": "<what the person sets out to do, in their words>", "steps": [{ "step": "S-01", "who": "P-01", "tells": "<one plain sentence: what happens at this step in this example, with its sample values>" }] }] }. A step where a rule refuses carries "refused_by": "<rule id>", and one where an exception arises carries "exception": "<exception id>". Every workflow has a walk in which nothing goes wrong, and every step, every branch, every refusing rule and every exception is in a walk.`;
@@ -130,16 +85,26 @@ const MIN_TELLS = 20;
 export function readWalks(solutionDir) {
   const { data, problem } = load(path.join(solutionDir, WALKS_FILE));
   if (problem) return { cast: [], walks: [], problem: `${WALKS_FILE} ${problem}.` };
-  return { cast: arr(data.cast).filter((c) => c && typeof c === 'object'), walks: arr(data.walks).filter((w) => w && typeof w === 'object'), problem: null };
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const bad = [];
+  arr(data.cast).forEach((c, i) => { if (!isObj(c)) bad.push(`Entry ${i + 1} of the cast is not written as { "id", "actor", "name" }.`); });
+  arr(data.walks).forEach((w, i) => {
+    if (!isObj(w)) { bad.push(`Entry ${i + 1} of the walks is not written as a walk.`); return; }
+    arr(w.steps).forEach((x, n) => { if (!isObj(x)) bad.push(`${text(w.id) || `Walk ${i + 1}`}, step ${n + 1} is not written as { "step", "who", "tells" }.`); });
+    arr(w.before).forEach((x, n) => { if (!isObj(x)) bad.push(`${text(w.id) || `Walk ${i + 1}`}, entry ${n + 1} of "before" is not written as { "thing", "entity", "state" }.`); });
+  });
+  return { cast: arr(data.cast).filter(isObj), walks: arr(data.walks).filter(isObj), problem: null, malformed: bad };
 }
+const stepTransitions = (s) => (Array.isArray(s.transition) ? s.transition : s.transition ? [s.transition] : []);
 const wentWrong = (ws) => text(ws.refused_by) || text(ws.exception);
 export const walkKind = (walk, firstOfWorkflow) => (arr(walk.steps).some((s) => text(s.exception)) ? 'exception' : arr(walk.steps).some((s) => text(s.refused_by)) ? 'refusal' : firstOfWorkflow ? 'normal' : 'branch');
 
 export function walksProblems(spec, read) {
   if (read.problem) return [read.problem];
   const ix = specIndex(spec);
-  const problems = [];
+  const problems = [...arr(read.malformed)];
   const cast = new Map();
+  const shown = new Set();
   for (const c of read.cast) {
     if (!/^P-\d{2,}$/.test(text(c.id))) { problems.push(`A member of the cast has the id "${text(c.id)}". Ids read P-01, P-02 and so on.`); continue; }
     if (cast.has(c.id)) problems.push(`${c.id} is in the cast twice.`);
@@ -160,6 +125,16 @@ export function walksProblems(spec, read) {
     if (text(w.goal).length < 8) problems.push(`${id} has no goal: what the person sets out to do, in their own words.`);
     const steps = arr(w.steps).filter((s) => s && typeof s === 'object');
     if (!steps.length) { problems.push(`${id} has no steps.`); continue; }
+    // What is on record when the walk starts, and what state each thing is in.
+    const things = new Map();
+    for (const b of arr(w.before).filter((x) => x && typeof x === 'object')) {
+      const e = ix.entities.get(b.entity);
+      if (text(b.thing).length < 2) { problems.push(`${id}: an entry of "before" names no thing.`); continue; }
+      if (!e) { problems.push(`${id}: "${text(b.thing)}" is a "${text(b.entity)}", which is not an entity of the spec.`); continue; }
+      const states = arr(e.states).map((x) => text(x && x.name));
+      if (states.length && !states.includes(text(b.state))) problems.push(`${id}: "${text(b.thing)}" starts as "${text(b.state)}", and ${e.id} can be: ${states.join(', ')}.`);
+      things.set(text(b.thing), { entity: e.id, state: text(b.state) });
+    }
     const first = arr(wf.steps)[0];
     if (first && steps[0].step !== first.id) problems.push(`${id} starts at ${text(steps[0].step)}, and ${wf.id} starts at ${first.id}.`);
     steps.forEach((ws, i) => {
@@ -180,7 +155,26 @@ export function walksProblems(spec, read) {
       }
       if (text(ws.refused_by)) {
         if (!ix.refusing.has(ws.refused_by)) problems.push(`${id}, step ${i + 1}: "${ws.refused_by}" is not a rule of the spec that can refuse.`);
-        else inWalk.rules.add(ws.refused_by);
+        else { inWalk.rules.add(ws.refused_by); shown.add(ws.refused_by); }
+      }
+      for (const r of arr(ws.shows)) { if (!ix.rules.has(r)) problems.push(`${id}, step ${i + 1}: "shows" names "${r}", which is not a rule of the spec.`); else shown.add(r); }
+      // The thing this step is done to, and the state it is in by now.
+      if (text(ws.creates)) {
+        const e = ix.entities.get(s.entity);
+        const initial = e ? arr(e.states).find((x) => x && x.initial) : null;
+        if (!e) problems.push(`${id}, step ${i + 1} (${s.id}): "creates" names "${ws.creates}", and the step acts on no entity of the spec.`);
+        else if (!wentWrong(ws)) things.set(text(ws.creates), { entity: e.id, state: initial ? text(initial.name) : '' });
+      }
+      const changes = stepTransitions(s).map((t) => ix.transitions.get(t)).filter(Boolean);
+      if (text(ws.thing) && !things.has(text(ws.thing))) problems.push(`${id}, step ${i + 1} (${s.id}): it is done to "${ws.thing}", which is not there yet: nothing in "before" and no earlier step ("creates") puts it on record.`);
+      else if (changes.length && !text(ws.creates)) {
+        const thing = things.get(text(ws.thing));
+        if (!thing) problems.push(`${id}, step ${i + 1} (${s.id}): this step changes the state of a ${text((changes[0].entity || {}).name) || 'thing'}, and "thing" does not say which one. Name it, and say under "before" what is on record when the walk starts.`);
+        else {
+          const fit = changes.find((c) => c.entity.id === thing.entity && text(c.transition.from) === thing.state);
+          if (!fit) problems.push(`${id}, step ${i + 1} (${s.id}): "${ws.thing}" is "${thing.state}" by now, and this step changes a thing that is ${changes.map((c) => `"${text(c.transition.from)}"`).join(' or ')}. The walk cannot happen as told.`);
+          else if (!wentWrong(ws)) thing.state = text(fit.transition.to);
+        }
       }
       const prev = steps[i - 1];
       if (prev && ix.steps.has(prev.step)) {
@@ -200,6 +194,7 @@ export function walksProblems(spec, read) {
   for (const id of ix.workflows.keys()) if (arr(ix.workflows.get(id).steps).length && !inWalk.clean.has(id)) problems.push(`${id} has no walk in which nothing goes wrong.`);
   for (const id of ix.exceptions.keys()) if (!inWalk.exceptions.has(id)) problems.push(`No walk shows exception ${id}.`);
   for (const id of ix.refusing) if (!inWalk.rules.has(id)) problems.push(`No walk shows rule ${id} refusing.`);
+  for (const [id, r] of ix.rules) if ((r.enforced_by === 'system' || r.enforced_by === 'both') && r.care !== true && !shown.has(id)) problems.push(`No walk shows rule ${id} at work: name it at the step where it can be seen ("shows": ["${id}"]), in a "tells" that says what the person sees of it.`);
   for (const actor of new Set([...ix.steps.values()].map((x) => x.step.actor).filter((a) => isHuman(ix, a)))) if (![...cast.values()].some((c) => c.actor === actor)) problems.push(`Nobody of the cast plays ${actor}.`);
   return problems;
 }
@@ -293,7 +288,7 @@ function resolveWalk(ix, walk, cast, tasks) {
     if (!found) return;
     const s = found.step;
     const human = isHuman(ix, s.actor);
-    const row = { n: i + 1, step: s, human, who: cast.get(ws.who) || null, tells: text(ws.tells), exception: text(ws.exception) || null, refused_by: text(ws.refused_by) || null, task_steps: [] };
+    const row = { n: i + 1, step: s, human, who: cast.get(ws.who) || null, tells: text(ws.tells), exception: text(ws.exception) || null, refused_by: text(ws.refused_by) || null, shows: arr(ws.shows), task_steps: [] };
     rows.push(row);
     if (!tasks) return;
     const when = row.refused_by || row.exception;
@@ -436,9 +431,17 @@ export function readRoute(file, label) {
   return { start: text(data.start) || null, prepare: text(data.prepare) || null, walks: new Map(arr(data.walks).filter((w) => w && typeof w === 'object' && text(w.walk)).map((w) => [w.walk, w])), problem: null };
 }
 // due: the resolved walks the route must hold. kind: browser | terminal | speech.
-export function routeProblems(route, due, kind, label) {
+// command: for a product used by commands, the command a person types to
+// use it (the build plan's run_command); expect: what the
+// wireframes say must show after each task step.
+export function routeProblems(route, due, kind, label, { command = null, expect = null } = {}) {
   if (route.problem) return [route.problem];
   const problems = [];
+  // A walk through a product is followed on the product: every command of a
+  // route is the product's own, so nothing else can stand in for it.
+  const its = (run) => { const c = text(run); return c === command || c.startsWith(`${command} `); };
+
+  if (kind !== 'browser' && expect && !command) problems.push(`${label} cannot be followed: the build plan names no "run_command", the command a person types to use the product. Every action of a route begins with it.`);
   if (kind === 'browser' && !route.start) problems.push(`${label} names no "start": the page every walk opens first.`);
   const actionProblem = (a) => {
     if (!a || typeof a !== 'object') return 'is not an action';
@@ -447,6 +450,7 @@ export function routeProblems(route, due, kind, label) {
     if (kind === 'browser' && keys[0] === 'run') return 'runs a command, and this product is read in a browser';
     if (kind !== 'browser' && keys[0] !== 'run') return `is "${keys[0]}", and this product is used by commands: an action reads { "run": "<command>" }`;
     if ((keys[0] === 'fill' || keys[0] === 'choose') && typeof a.value !== 'string') return `"${keys[0]}" has no "value"`;
+    if (keys[0] === 'run' && command && !its(a.run)) return `runs "${text(a.run).slice(0, 80)}", which does not begin with the product's own command, "${command}" (run_command of the build plan). A walk is followed on the product and on nothing else: what was saved is shown through the product too`;
     return null;
   };
   for (const r of due) {
@@ -461,6 +465,8 @@ export function routeProblems(route, due, kind, label) {
       const lists = [arr(s.do), ...Object.values(obj(s.on)).map(arr)];
       if (!arr(s.do).length && !text(s.only_reads)) problems.push(`${r.walk.id}, ${s.task_step}: "do" holds no action. A step in which the person only reads says so: "only_reads": "<what they read>".`);
       for (const list of lists) for (const a of list) { const p = actionProblem(a); if (p) problems.push(`${r.walk.id}, ${s.task_step}: an action ${p}.`); }
+      // A step that expects nothing checks nothing.
+      if (kind !== 'browser' && expect && arr(s.do).length && !expect[s.task_step] && !arr(s.do).some((a) => a && text(a.expect))) problems.push(`${r.walk.id}, ${s.task_step}: nothing is expected of this step, so following it would prove nothing. Phase 4 says where the person is after it, or an action says what the product ${kind === 'speech' ? 'says' : 'prints'}: { "run": "...", "expect": "<words it ${kind === 'speech' ? 'says' : 'prints'}>" }.`);
     }
   }
   for (const id of route.walks.keys()) if (!due.some((r) => r.walk.id === id) && !/^WK-\d{2,}$/.test(id)) problems.push(`A route is for "${id}", which is not a walk.`);
@@ -468,7 +474,7 @@ export function routeProblems(route, due, kind, label) {
 }
 
 // What must show after each task step, from the wireframes: never from the route.
-function expectations(solutionDir, due) {
+export function expectations(solutionDir, due) {
   const places = hasPlaces(solutionDir) ? readPlaces(solutionDir).steps : new Map();
   const wording = readWording(solutionDir);
   const names = readMarksFile(solutionDir);
@@ -492,6 +498,8 @@ export function followRoute({ solutionDir, level, route, due, kind, sizes = [], 
   const shotsDir = path.join(solutionDir, SHOTS_DIR, level);
   fs.rmSync(shotsDir, { recursive: true, force: true });
   const walks = due.map((r) => ({ id: r.walk.id, ...route.walks.get(r.walk.id) }));
+  // The task steps at which the story has the product refuse, or something go wrong.
+  const refusing = new Set(due.flatMap((r) => arr(r.rows).filter((row) => row.refused_by || row.exception).flatMap((row) => arr(row.task_steps).map((t) => t.id))));
   const problems = [];
   let record = { level, kind, at: new Date().toISOString(), walks: [] };
   if (route.prepare && level === 'build') {
@@ -528,6 +536,8 @@ export function followRoute({ solutionDir, level, route, due, kind, sizes = [], 
         for (const a of arr(s.do)) {
           const r = spawnSync(a.run, { cwd, shell: true, encoding: 'utf8', input: typeof a.stdin === 'string' ? a.stdin : '', timeout: timeout * 1000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, CI: '1' } });
           if (r.error) { stop(s.task_step, `"${a.run}" did not run (${r.error.message}).`); break; }
+          // A command that ends in an error has failed, unless the story has the product refuse here.
+          if (r.status !== 0 && !refusing.has(s.task_step)) { stop(s.task_step, `"${a.run}" ended with ${r.status === null ? `signal ${r.signal}` : `exit code ${r.status}`}, and the story has nothing refused or going wrong at this step.${r.stderr ? ` ${String(r.stderr).trim().slice(-300)}` : ''}`); break; }
           last = read(`${r.stdout || ''}`);
           const shown = plain(last);
           stepOut.actions.push({ kind: 'run', command: a.run, typed: typeof a.stdin === 'string' ? a.stdin : '', printed: shown.split('\n').slice(0, 16).join('\n').slice(0, 1400) });
@@ -558,8 +568,11 @@ const printedHolds = (printed, wording) => new RegExp(`^${String(wording).replac
 // ---------- the whole guidebook, as it stands ----------
 // Reads every layer that exists and joins them. Nothing here refuses: a layer
 // that does not hold yet is simply not shown.
-export function readGuidebook(rootDir, solutionDir, spec) {
+export function readGuidebook(rootDir, solutionDir, spec, answers = {}) {
   if (!hasWalks(solutionDir)) return null;
+  const points = pointsStanding(spec, answers);
+  const pointOf = new Map(points.map((p) => [p.key, p]));
+  const originOf = (item) => (item && pointOf.get(item.id)) || null;
   const walks = readWalks(solutionDir);
   if (walks.problem) return null;
   const tasksRead = exists(path.join(solutionDir, TASKS_FILE)) ? readTasks(solutionDir) : { tasks: [] };
@@ -573,6 +586,10 @@ export function readGuidebook(rootDir, solutionDir, spec) {
     build: productRel && exists(path.resolve(path.dirname(rootDir), productRel)) ? readRoute(path.resolve(path.dirname(rootDir), productRel), productRel) : null,
   };
   const records = Object.fromEntries(Object.entries(ROUTE_RECORDS).map(([level, rel]) => [level, load(path.join(solutionDir, rel)).data]));
+  // A walk was followed on certain files: the prototype, or the product, as
+  // they stood then. On other files it has not been followed, and a mark the
+  // user gave is for the version they tried.
+  const filesNow = Object.fromEntries(Object.keys(ROUTE_RECORDS).map((level) => { try { return [level, records[level] ? currentDigest(rootDir, solutionDir, level) : null]; } catch { return [level, null]; } }));
   const catalog = readCatalog(solutionDir);
   const wording = readWording(solutionDir);
   const ix = specIndex(spec);
@@ -587,8 +604,8 @@ export function readGuidebook(rootDir, solutionDir, spec) {
     for (const level of ['prototype', 'build']) {
       const route = routes[level] && routes[level].walks.get(r.walk.id);
       const rec = records[level] && arr(records[level].walks).find((w) => w.id === r.walk.id && w.ok);
-      const made = route && rec && records[level].routes && records[level].routes[r.walk.id] === sha256(JSON.stringify(route));
-      if (made) { parts[level] = records[level].routes[r.walk.id]; done[level] = rec; }
+      const made = route && rec && records[level].routes && records[level].routes[r.walk.id] === sha256(JSON.stringify(route)) && records[level].files && records[level].files === filesNow[level];
+      if (made) { parts[level] = sha256(JSON.stringify([records[level].routes[r.walk.id], records[level].files])); done[level] = rec; }
     }
     const level = done.build ? 'build' : done.prototype ? 'prototype' : parts.places ? 'wireframes' : parts.tasks ? 'tasks' : 'spec';
     const messagesFor = (id) => catalog.filter((m) => arr(m.covers).includes(id));
@@ -598,7 +615,7 @@ export function readGuidebook(rootDir, solutionDir, spec) {
       rows: r.rows.map((row) => ({
         ...row,
         origin: originOf(row.step),
-        rules: arr(row.step.rules).map((id) => ix.rules.get(id)).filter(Boolean).map((rule) => ({ id: rule.id, statement: text(rule.statement), origin: originOf(rule) })),
+        rules: [...new Set([...arr(row.shows), ...arr(row.step.rules)])].map((id) => ix.rules.get(id)).filter(Boolean).map((rule) => ({ id: rule.id, statement: text(rule.statement), origin: originOf(rule) })),
         refusal: row.refused_by ? { id: row.refused_by, statement: text((ix.rules.get(row.refused_by) || {}).statement), origin: originOf(ix.rules.get(row.refused_by)), says: messagesFor(row.refused_by).map((m) => text(m.says)) } : null,
         went_wrong: row.exception ? { id: row.exception, name: text((ix.exceptions.get(row.exception) || {}).name), handling: text((ix.exceptions.get(row.exception) || {}).handling), origin: originOf(ix.exceptions.get(row.exception)), says: messagesFor(row.exception).map((m) => text(m.says)) } : null,
         task_steps: row.task_steps.map((ts) => {
@@ -615,7 +632,7 @@ export function readGuidebook(rootDir, solutionDir, spec) {
       })),
     });
   }
-  return { walks: out, cast: walks.cast, origins: originCounts(spec), marked: Number(spec.workshop_spec) >= 4, has: { tasks: tasksRead.tasks.length > 0, places: places.size > 0, prototype: Boolean(records.prototype), build: Boolean(records.build) }, records };
+  return { walks: out, cast: walks.cast, points, counts: countsOf(points), has: { tasks: tasksRead.tasks.length > 0, places: places.size > 0, prototype: Boolean(records.prototype), build: Boolean(records.build) }, records };
 }
 
 // The order the user reads the walks in: what matters most first.
@@ -653,6 +670,18 @@ export function parseResults(message) {
   }
   return out;
 }
+// The user's answers to the team's proposals travel in the same message:
+//   - R-09 [1a2b3c4d] agree
+//   - E-01.due date [5e6f7a8b] change: there is no due date, only a day
+const ANSWER_LINE = /^\s*[-*•]?\s*(.+?)\s*\[([0-9a-f]{8})\]\s*(agree|change)\b\s*(?::\s*(.*))?$/i;
+export function parseAnswers(message) {
+  const out = [];
+  for (const line of String(message || '').split(/\r?\n/)) {
+    const m = ANSWER_LINE.exec(line);
+    if (m) out.push({ key: m[1].trim(), digest: m[2].toLowerCase(), answer: m[3].toLowerCase(), comment: text(m[4]) });
+  }
+  return out;
+}
 const LEVEL_PHASE = { spec: 1, tasks: 3, wireframes: 4, prototype: 6, build: 8 };
 export const levelPhase = (level) => LEVEL_PHASE[level];
 // How each walk stands against the marks on record: { id, mark, current, stale, what }.
@@ -672,7 +701,7 @@ export const checkedCount = (book, marks) => ({ checked: standing(book, marks).f
 
 // ---------- the page ----------
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const LAYER_WORDS = { walks: 'the story', tasks: 'the task steps', places: 'where each step happens', prototype: 'the steps in the prototype', build: 'the steps in the product' };
+const LAYER_WORDS = { walks: 'the story', tasks: 'the task steps', places: 'where each step happens', prototype: 'the prototype, or the steps in it', build: 'the product, or the steps in it' };
 const QUESTIONS = {
   spec: ['Is this how it goes, or should go?', 'Is a step missing?', 'Is anything marked as proposed wrong?'],
   tasks: ['Is this the order you would do it in?', 'Is anything you need in order to decide missing?'],
@@ -683,10 +712,29 @@ const QUESTIONS = {
 const MAX_SHOT_BYTES = 5 * 1024 * 1024;
 
 function originBadge(o) {
-  if (o.kind === 'user') return `<span class="gb-o gb-yours" title="${esc(`${o.note}: “${o.words}”`)}">your words</span>`;
-  if (o.kind === 'proposed') return `<span class="gb-o gb-prop" title="${esc(o.why)}">proposed by the team</span>`;
-  if (o.kind === 'code') return '<span class="gb-o">read from the code</span>';
+  if (!o) return '';
+  if (o.state === 'said') return `<span class="gb-o gb-yours" title="${esc(`${o.note}: “${o.words}”`)}">your words</span>`;
+  if (o.state === 'agreed') return `<span class="gb-o gb-yours" title="${esc(o.why)}">proposed, and you agreed</span>`;
+  if (o.state === 'asked') return `<span class="gb-o gb-prop" title="${esc(o.answer.comment || '')}">you asked for a change</span>`;
+  if (o.state === 'proposed') return `<span class="gb-o gb-prop" title="${esc(o.why)}">${o.changed_since ? 'changed since you answered' : 'proposed, not yet answered'}</span>`;
+  if (o.state === 'takeover') return `<span class="gb-o gb-prop" title="${esc(o.why)}">decided for you while you were away</span>`;
+  if (o.state === 'code') return '<span class="gb-o">read from the code</span>';
   return '';
+}
+
+// What the user is asked to answer: every proposal they have not answered as
+// it reads now. Care any sound build takes is folded, with one button.
+export function pointsHtml(points) {
+  const open = arr(points).filter((p) => p.state === 'proposed' || p.state === 'asked' || p.state === 'takeover');
+  if (!open.length) return '';
+  const one = (p) => `<div class="gb-point" data-point="${esc(p.key)}" data-digest="${esc(p.digest)}"${p.care ? ' data-care="1"' : ''}><p><span class="id">${esc(p.key)}</span> <span class="muted">${esc(KIND_WORDS[p.kind] || '')}${p.added ? ` to ${esc(p.holder)}` : ''}:</span> ${esc(p.text)}</p><p class="muted">Why the team proposes it: ${esc(p.why || 'no reason given')}${p.changed_since ? ' <strong>It was reworded since you answered it.</strong>' : ''}${p.state === 'asked' ? ` <strong>You asked for a change${p.answer.comment ? `: “${esc(p.answer.comment)}”` : ''}. It still reads as it did.</strong>` : ''}</p><div class="gb-mark"><button type="button" class="btn gb-agree">Agree</button><button type="button" class="btn gb-change">Change</button><span class="gb-mine muted"></span><textarea class="gb-note" placeholder="What should it be, in your words" hidden></textarea></div></div>`;
+  const main = open.filter((p) => !p.care);
+  const care = open.filter((p) => p.care);
+  return `<section class="gb-need" id="gb-need"><h2>What we need from you</h2>
+<p class="lead">${open.length} statement${open.length === 1 ? '' : 's'} of this phase ${open.length === 1 ? 'is' : 'are'} the team's proposal and not your words. Answer the ones you care about: “Agree”, or “Change” with what it should be. Your answers go into the same results you paste into the chat. What you leave unanswered stays marked as proposed in every later phase.</p>
+${main.map(one).join('\n')}
+${care.length ? `<details class="gb-care"><summary>${care.length} thing${care.length === 1 ? '' : 's'} any sound build takes care of (not asked one by one)</summary><p><button type="button" class="btn" id="gb-care-all">Agree to all ${care.length}</button></p>${care.map(one).join('\n')}</details>` : ''}
+</section>`;
 }
 
 function instructionsHtml(solutionDir, rec, ts, budget) {
@@ -718,7 +766,7 @@ function walkHtml(solutionDir, w, st, ctx, budget) {
   const label = ctx.labelOf(w);
   const recorded = st.mark ? (st.current ? `You marked this <strong>${st.mark === 'works' ? 'works' : 'something’s wrong'}</strong> on ${esc(String(st.m.at).slice(0, 10))}${st.m.comment ? `: “${esc(st.m.comment)}”` : ''}.`
     : st.deeper ? `You marked this ${st.mark === 'works' ? 'works' : 'wrong'} before ${esc(st.added.map((k) => LAYER_WORDS[k]).join(' and '))} existed. There is more to check now.`
-      : `Changed since you checked: ${esc([...st.changed, ...st.added].map((k) => LAYER_WORDS[k]).join(', '))}. Your mark (${st.mark === 'works' ? 'works' : 'wrong'}) was for the earlier state.`) : '';
+      : `Changed since you checked: ${esc([...st.changed, ...st.added].map((k) => LAYER_WORDS[k]).join(', '))}. You marked this ${st.mark === 'works' ? 'works' : 'wrong'} on an earlier version.`) : '';
   const rec = w.done.build || w.done.prototype || null;
   const recLevel = w.done.build ? 'build' : 'prototype';
   const steps = w.rows.map((row) => {
@@ -761,6 +809,7 @@ export const GUIDE_STYLE = `
 .gb-flag.on{background:var(--warn);color:#fff;border-color:var(--warn)}
 .gb-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.gb-bar .grow{flex:1}
 .gb-out{width:100%;min-height:120px;font:14px/1.5 ui-monospace,Menlo,monospace;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.gb-need{background:var(--panel);border:2px solid var(--accent);border-radius:12px;padding:14px 20px;margin:0 0 14px}.gb-point{border-top:1px solid var(--line);padding:10px 0}.gb-point p{margin:.2em 0}.gb-point .gb-mark{border-top:0;padding-top:4px;margin-top:4px}.gb-care{margin-top:10px}
 .gb-sum{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 20px;margin:0 0 14px}
 `;
 
@@ -771,7 +820,7 @@ var root=document.getElementById('guidebook');if(!root)return;
 var KEY='atelier-guidebook:'+root.getAttribute('data-slug');
 var store={};try{store=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
 function keep(){try{localStorage.setItem(KEY,JSON.stringify(store));}catch(e){}draw();}
-var walks=[].slice.call(root.querySelectorAll('.gb-walk'));
+var walks=[].slice.call(root.querySelectorAll('.gb-walk'));var points=[].slice.call(root.querySelectorAll('.gb-point'));
 function draw(){var n=0;walks.forEach(function(w){var id=w.getAttribute('data-walk'),m=store[id];if(m&&m.digest!==w.getAttribute('data-digest')){delete store[id];m=null;}
   var works=w.querySelector('.gb-works'),bad=w.querySelector('.gb-bad'),note=w.querySelector('.gb-note'),mine=w.querySelector('.gb-mine');
   works.className='btn gb-works'+(m&&m.mark==='works'?' on':'');bad.className='btn gb-bad'+(m&&m.mark==='wrong'?' on':'');
@@ -779,15 +828,26 @@ function draw(){var n=0;walks.forEach(function(w){var id=w.getAttribute('data-wa
   mine.textContent=m?'Not sent yet: paste your results into the chat.':'';
   [].slice.call(w.querySelectorAll('.gb-flag')).forEach(function(b){b.className='gb-flag'+(m&&m.mark==='wrong'&&String(m.step)===b.getAttribute('data-step')?' on':'');});
   if(m)n++;});
+  points.forEach(function(p){var k='p:'+p.getAttribute('data-point'),m=store[k];if(m&&m.digest!==p.getAttribute('data-digest')){delete store[k];m=null;}
+  var a=p.querySelector('.gb-agree'),b=p.querySelector('.gb-change'),note=p.querySelector('.gb-note'),mine=p.querySelector('.gb-mine');
+  a.className='btn gb-agree'+(m&&m.mark==='agree'?' on':'');b.className='btn gb-change gb-bad'+(m&&m.mark==='change'?' on':'');
+  note.hidden=!(m&&m.mark==='change');if(m&&document.activeElement!==note)note.value=m.comment||'';
+  mine.textContent=m?'Not sent yet: paste your results into the chat.':'';if(m)n++;});
   var c=document.getElementById('gb-count');if(c)c.textContent=n?n+' result'+(n>1?'s':'')+' to send':'Nothing marked yet';
   var out=document.getElementById('gb-out');if(out)out.value=text();}
 function text(){var lines=[root.getAttribute('data-opening')];walks.forEach(function(w){var id=w.getAttribute('data-walk'),m=store[id];if(!m)return;
-  lines.push('- '+id+' ['+m.digest+'] '+m.mark+(m.mark==='wrong'&&m.step?', step '+m.step:'')+(m.mark==='wrong'&&(m.comment||'').trim()?': '+m.comment.trim().replace(/\\n+/g,' '):''));});return lines.join('\\n');}
+  lines.push('- '+id+' ['+m.digest+'] '+m.mark+(m.mark==='wrong'&&m.step?', step '+m.step:'')+(m.mark==='wrong'&&(m.comment||'').trim()?': '+m.comment.trim().replace(/\\n+/g,' '):''));});
+  points.forEach(function(p){var key=p.getAttribute('data-point'),m=store['p:'+key];if(!m)return;lines.push('- '+key+' ['+m.digest+'] '+m.mark+(m.mark==='change'&&(m.comment||'').trim()?': '+m.comment.trim().replace(/\\n+/g,' '):''));});return lines.join('\\n');}
 walks.forEach(function(w){var id=w.getAttribute('data-walk'),d=w.getAttribute('data-digest');
   w.querySelector('.gb-works').onclick=function(){store[id]=store[id]&&store[id].mark==='works'?undefined:{mark:'works',digest:d};if(!store[id])delete store[id];keep();};
   w.querySelector('.gb-bad').onclick=function(){if(store[id]&&store[id].mark==='wrong'){delete store[id];}else{store[id]={mark:'wrong',digest:d,comment:''};}keep();if(store[id])w.querySelector('.gb-note').focus();};
   w.querySelector('.gb-note').oninput=function(e){if(store[id]){store[id].comment=e.target.value;try{localStorage.setItem(KEY,JSON.stringify(store));}catch(x){}var out=document.getElementById('gb-out');if(out)out.value=text();}};
   [].slice.call(w.querySelectorAll('.gb-flag')).forEach(function(b){b.onclick=function(){var s=b.getAttribute('data-step');if(store[id]&&store[id].mark==='wrong'&&String(store[id].step)===s){delete store[id].step;}else{store[id]={mark:'wrong',digest:d,step:Number(s),comment:(store[id]&&store[id].comment)||''};}keep();w.querySelector('.gb-note').focus();};});});
+points.forEach(function(p){var k='p:'+p.getAttribute('data-point'),d=p.getAttribute('data-digest');
+  p.querySelector('.gb-agree').onclick=function(){if(store[k]&&store[k].mark==='agree')delete store[k];else store[k]={mark:'agree',digest:d};keep();};
+  p.querySelector('.gb-change').onclick=function(){if(store[k]&&store[k].mark==='change')delete store[k];else store[k]={mark:'change',digest:d,comment:''};keep();if(store[k])p.querySelector('.gb-note').focus();};
+  p.querySelector('.gb-note').oninput=function(e){if(store[k]){store[k].comment=e.target.value;try{localStorage.setItem(KEY,JSON.stringify(store));}catch(x){}var out=document.getElementById('gb-out');if(out)out.value=text();}};});
+var all=document.getElementById('gb-care-all');if(all)all.onclick=function(){points.forEach(function(p){if(p.getAttribute('data-care'))store['p:'+p.getAttribute('data-point')]={mark:'agree',digest:p.getAttribute('data-digest')};});keep();};
 var only=document.getElementById('gb-short');if(only)only.onclick=function(){var on=only.getAttribute('aria-pressed')!=='true';only.setAttribute('aria-pressed',on?'true':'false');walks.forEach(function(w){w.hidden=on&&!w.getAttribute('data-short');});};
 var copy=document.getElementById('gb-copy');if(copy)copy.onclick=function(){var out=document.getElementById('gb-out');out.hidden=false;out.value=text();out.focus();out.select();var done=function(){document.getElementById('gb-copied').textContent='Copied. Paste it into the chat.';};
   try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(out.value).then(done,function(){document.execCommand('copy')&&done();});else if(document.execCommand('copy'))done();}catch(e){}};
@@ -798,7 +858,7 @@ draw();
 
 // The guidebook as a part of a page. stageId: the phase a review page is for,
 // or null for the whole guidebook. labelOf(walk) -> { text, cls }.
-export function guidebookHtml({ solutionDir, slug, name, book, marks, stageId = null, labelOf, screens = false, note = '' }) {
+export function guidebookHtml({ solutionDir, slug, name, book, marks, stageId = null, labelOf, screens = false, note = '', ask = false }) {
   const stand = new Map(standing(book, marks).map((s) => [s.id, s]));
   const short = shortRoute(book);
   const budget = { left: MAX_SHOT_BYTES, cut: false };
@@ -807,8 +867,8 @@ export function guidebookHtml({ solutionDir, slug, name, book, marks, stageId = 
   for (const w of ordered(book)) { if (!groups.has(w.workflow.id)) groups.set(w.workflow.id, { workflow: w.workflow, walks: [] }); groups.get(w.workflow.id).walks.push(w); }
   const count = checkedCount(book, marks);
   const wrong = wrongMarks(book, marks);
-  const o = book.origins;
-  const origins = book.marked ? `<p>Of the ${o.total} statements of phase 1, <strong>${o.user}</strong> are your own words and <strong>${o.proposed}</strong> are the team's proposals${o.code ? `, and ${o.code} were read from the code` : ''}. Each is marked where it shows. Hold the pointer over a mark to see the words or the reason.</p>` : '<p class="muted">This product\'s phase 1 was written before each statement said whether it is your words or a proposal, so the marks are not shown.</p>';
+  const o = book.counts;
+  const origins = `<p>Of the ${o.total} statements of phase 1, <strong>${o.said}</strong> are your own words${o.agreed ? `, <strong>${o.agreed}</strong> are proposals you agreed to` : ''}${o.code ? `, ${o.code} were read from the code` : ''} and <strong>${o.proposed + o.asked + o.takeover}</strong> are the team's proposals you have not agreed to${o.asked ? ` (${o.asked} of them you asked to change)` : ''}. Each is marked where it shows. Hold the pointer over a mark to see the words or the reason.</p>`;
   const stageNote = stageId && !['spec', 'tasks', 'wireframes', 'prototype', 'build'].includes(stageId) ? `<p class="honest">This phase adds no step to the walks. ${esc(note)}</p>` : note ? `<p class="honest">${esc(note)}</p>` : '';
   const body = [...groups.values()].map((g) => `<h2>${esc(text(g.workflow.name) || g.workflow.id)}</h2>${g.walks.map((w) => walkHtml(solutionDir, w, stand.get(w.walk.id), ctx, budget)).join('\n')}`).join('\n');
   return `<div id="guidebook" data-slug="${esc(slug)}" data-opening="${esc(`${RESULTS_OPENING} ${name}:`)}">
@@ -817,6 +877,7 @@ ${origins}
 <p class="muted">Each walk is one example, told with people who have names. It opens with the goal: try it before you open the steps. Mark each walk, then press “Copy my results” and paste them into the chat. Until then nothing reaches the workshop, and another browser or device does not have your marks.</p>${stageNote}${budget.cut ? '<p class="muted">Some pictures were left out to keep this page small: those of the walks further down.</p>' : ''}</div>
 <div class="gb-bar"><button type="button" class="btn" id="gb-short" aria-pressed="false">Only the ten-minute route (${short.length})</button><span class="grow muted" id="gb-count"></span><span class="muted" id="gb-copied"></span><button type="button" class="btn primary" id="gb-copy">Copy my results</button></div>
 <textarea class="gb-out" id="gb-out" readonly hidden></textarea>
+${ask ? pointsHtml(book.points) : ''}
 ${body}
 </div>`;
 }

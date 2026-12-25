@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { listFiles, sha256, isInside, isRuntimeFile, exists, AUDIT_TESTS_DIRNAME, TOOL_DIRS } from './lib.mjs';
+import { listFiles, sha256, isInside, isRuntimeFile, exists, AUDIT_TESTS_DIRNAME, TOOL_DIRS, OLDER_ROOTS } from './lib.mjs';
 
 const slash = (p) => p.split(path.sep).join('/');
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -25,8 +25,10 @@ export function productFiles(projectDir, rootDir) {
   const out = new Map();
   const r = spawnSync('git', ['ls-files', '-z', '--cached'], { cwd: projectDir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const tracked = r.status === 0 ? new Set(r.stdout.split('\0').filter(Boolean)) : null;
+  // Records that one of the first versions of Atelier left in the project are no part of the product.
+  const older = OLDER_ROOTS.filter((n) => exists(path.join(projectDir, n.dir, n.marker))).map((n) => path.join(projectDir, n.dir));
   for (const file of listFiles(projectDir, { topOnly: true })) {
-    if (isInside(rootDir, file) || isRuntimeFile(file)) continue;
+    if (isInside(rootDir, file) || isRuntimeFile(file) || older.some((dir) => isInside(dir, file))) continue;
     const rel = slash(path.relative(projectDir, file));
     if (tracked && !tracked.has(rel) && rel.split('/').slice(1, -1).some((seg) => OUTPUT_NAMES.has(seg))) continue;
     out.set(rel, file);
@@ -179,12 +181,8 @@ export function asFoundProblems(spec, projectDir, rootDir, solutionDir) {
         if (!file || !isInside(projectDir, abs) || isInside(rootDir, abs) || !exists(abs) || !fs.statSync(abs).isFile()) problems.push(`${item.id}: evidence file "${file || ''}" is not a file of the product.`);
         else if (!Number.isInteger(e.line) || e.line < 1 || e.line > linesOf(abs)) problems.push(`${item.id}: evidence line ${e.line} is not a line of ${file} (it has ${linesOf(abs)}).`);
       }
-    } else if (item.origin === 'user') {
-      const source = text(item.source);
-      const abs = source ? path.resolve(solutionDir, source) : '';
-      if (!text(item.confirmed_words) && (!source || !isInside(path.join(solutionDir, 'notes'), abs) || !exists(abs))) problems.push(`${item.id} is marked "from your words" but names no note that holds them ("source": "notes/<file>.md") and no confirmed_words.`);
-    } else {
-      problems.push(`${item.id}${where ? ` (${where})` : ''} does not say where it comes from: "origin": "code" with evidence, or "origin": "user" with its source.`);
+    } else if (!((where || '').startsWith('transition') ? item.origin : item.from) || typeof ((where || '').startsWith('transition') ? item.origin : item.from) !== 'object') {
+      problems.push(`${item.id}${where ? ` (${where})` : ''} does not say where it comes from: "origin": "code" with evidence, or "from": { "note": "notes/<file>.md", "words": "<the user's words, as that note quotes them>" } for what the user said.`);
     }
   };
   for (const section of ['actors', 'entities', 'events', 'workflows', 'rules', 'records', 'exceptions', 'config', 'outcomes', 'extensions']) for (const item of arr(spec[section])) check(item, section);

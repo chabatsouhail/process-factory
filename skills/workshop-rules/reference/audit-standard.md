@@ -7,7 +7,8 @@ An audit is the last check before the user sees a stage. The user explores the r
 - **Clean slate.** Read the artifacts and the confirmed upstream stages. Do not read the maker's report before forming your own findings, and never accept "the maker says it is covered" as evidence.
 - **Evidence or it did not happen.** Every criterion you pass names where you saw it: a file, a screen, a line, an id. A criterion you could not verify is a finding.
 - **Check everything, not a sample.** If the spec has fourteen rules, you check fourteen rules.
-- **Run what can be run.** Open the screens, execute the tests, run the gap checker and the trace. Do not reason about what the result would be.
+- **Go by what was run.** An auditor with a shell runs what can be run: the tests, the gap checker, the trace. An auditor without one reads what the orchestrator ran, in its brief, which holds those results. Neither reasons about what a result would be.
+- **Read the maker's "For the user" section against the work.** It is shown to the user as written. A claim in it that the work does not bear out is a finding.
 - **Read-only.** You never fix what you find. You never edit artifacts, the spec or the state. You write one report. The QA Engineer alone also writes tests, in its own `spec-tests/` folder, and the proof of its run. The UX Researcher may save screenshots of the running product under `reports/build/screens/`.
 - **Say how you checked.** Read, walked by hand, or run: say which. Before the build nothing can be run, and the user is told so. Never write "tested" for something you read.
 - **One report per round.** Your first report of a round stands. The orchestrator refuses a second one, so finish checking before you write the verdict.
@@ -32,7 +33,7 @@ Design findings follow the same scale. A brand fact nobody stated, or a refusal 
 
 - **pass**: zero blocking and zero major findings. Minor findings are listed and travel with the stage.
 - **fail**: at least one blocking or major finding that the maker of this stage can fix inside this stage.
-- **upstream**: at least one finding whose cause is in an earlier, confirmed stage. Name the earliest stage that must change. The orchestrator reopens it and every stage from there runs again. Use this whenever the honest fix is upstream. Never ask a maker to paper over an upstream fault downstream.
+- **upstream**: at least one finding whose cause is in an earlier, confirmed stage. Name the earliest stage that must change. The orchestrator reopens it, and the stages after it run again where the change touches them. Use this whenever the honest fix is upstream. Never ask a maker to paper over an upstream fault downstream.
 
 The orchestrator reads your verdict, its target and your counts from your report, not from whoever records the audit. It refuses a report without the "Verdict:" and "Findings:" lines below, a report without the section "What else this product needs", a report whose counts differ from the findings it lists, a report that does not name you in its first heading, a pass that carries blocking or major findings, a report whose first heading does not say "round <n>" with the round at hand, and a build pass while any system rule, transition, exception or risk is missing from code or tests.
 
@@ -48,7 +49,7 @@ After the last sprint the whole product is audited once by every auditor of the 
 
 ## Who audits a rework round
 
-When a round fails, the maker reworks and the stage is submitted again. The auditors who failed it audit the new version. The Domain Expert and the QA Engineer audit every round, because any change can bring in a guessed fact or break a test. An auditor who passed the failed round is carried: its pass stands and it is not dispatched again in that rework. So when you audit a rework round, check that the fix did not harm what the neighbouring auditors look at, and report it if it did: they may not be looking again. A round the user asked for, and any rerun after an upstream change, is audited by everyone.
+When a round fails, the maker reworks and the stage is submitted again. The auditors who failed it audit the new version. The Domain Expert, the QA Engineer and the Senior Software Engineer audit every round, because any change can bring in a guessed fact, break a test or undo what the code review passed. An auditor who passed the failed round is carried: its pass stands and it is not dispatched again in that rework. So when you audit a rework round, check that the fix did not harm what the neighbouring auditors look at, and report it if it did: they may not be looking again. A round the user asked for, and any rerun after an upstream change, is audited by everyone.
 
 ## The report
 

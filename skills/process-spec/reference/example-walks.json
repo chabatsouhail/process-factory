@@ -31,7 +31,8 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "Amina has 12 days left. She asks for Monday 14 to Wednesday 16 of next month, which counts 3 working days, and sends the request."
+          "tells": "Amina has 12 days left. She asks for Monday 14 to Wednesday 16 of next month, which counts 3 working days, and sends the request.",
+          "creates": "Amina's request"
         },
         {
           "step": "S-02",
@@ -40,7 +41,8 @@
         {
           "step": "S-03",
           "who": "P-02",
-          "tells": "Karim sees that nobody else of the line is away on those dates and approves."
+          "tells": "Karim sees that nobody else of the line is away on those dates and approves.",
+          "thing": "Amina's request"
         },
         {
           "step": "S-05",
@@ -57,7 +59,8 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "Amina asks for Thursday 24 and Friday 25 of next month, 2 working days."
+          "tells": "Amina asks for Thursday 24 and Friday 25 of next month, 2 working days.",
+          "creates": "Amina's request"
         },
         {
           "step": "S-02",
@@ -66,7 +69,8 @@
         {
           "step": "S-04",
           "who": "P-02",
-          "tells": "Two operators of the line are already away on those days. Karim rejects and writes: \"Two of the line are already away on the 24th and 25th.\""
+          "tells": "Two operators of the line are already away on those days. Karim rejects and writes: \"Two of the line are already away on the 24th and 25th.\"",
+          "thing": "Amina's request"
         }
       ]
     },
@@ -107,7 +111,8 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "Amina asks for Monday 14 to Wednesday 16 of next month."
+          "tells": "Amina asks for Monday 14 to Wednesday 16 of next month.",
+          "creates": "Amina's request"
         },
         {
           "step": "S-02",
@@ -117,7 +122,8 @@
           "step": "S-03",
           "who": "P-04",
           "tells": "Youssef, who leads another line, opens Amina's request and tries to approve it. He cannot.",
-          "refused_by": "R-03"
+          "refused_by": "R-03",
+          "thing": "Amina's request"
         }
       ]
     },
@@ -130,7 +136,8 @@
         {
           "step": "S-01",
           "who": "P-01",
-          "tells": "Amina asks for Thursday 24 and Friday 25 of next month."
+          "tells": "Amina asks for Thursday 24 and Friday 25 of next month.",
+          "creates": "Amina's request"
         },
         {
           "step": "S-02",
@@ -140,7 +147,8 @@
           "step": "S-04",
           "who": "P-02",
           "tells": "Karim presses reject and leaves the reason empty. The rejection is not taken.",
-          "refused_by": "R-04"
+          "refused_by": "R-04",
+          "thing": "Amina's request"
         }
       ]
     },
@@ -185,7 +193,15 @@
         {
           "step": "S-06",
           "who": "P-01",
-          "tells": "A week before the 14th, Amina cancels her approved request. Her balance goes back from 9 to 12 days."
+          "tells": "A week before the 14th, Amina cancels her approved request. Her balance goes back from 9 to 12 days.",
+          "thing": "Amina's request"
+        }
+      ],
+      "before": [
+        {
+          "thing": "Amina's request",
+          "entity": "E-01",
+          "state": "approved"
         }
       ]
     },
@@ -199,7 +215,15 @@
           "step": "S-06",
           "who": "P-01",
           "tells": "On the 15th, the second day of her leave, Amina tries to cancel it. The cancellation is not taken.",
-          "refused_by": "R-05"
+          "refused_by": "R-05",
+          "thing": "Amina's request"
+        }
+      ],
+      "before": [
+        {
+          "thing": "Amina's request",
+          "entity": "E-01",
+          "state": "approved"
         }
       ]
     },
@@ -213,7 +237,15 @@
           "step": "S-06",
           "who": "P-01",
           "tells": "Amina worked on the 15th and 16th although her leave ran to the 16th. She cannot cancel it any more, and sends the case to HR.",
-          "exception": "EX-04"
+          "exception": "EX-04",
+          "thing": "Amina's request"
+        }
+      ],
+      "before": [
+        {
+          "thing": "Amina's request",
+          "entity": "E-01",
+          "state": "approved"
         }
       ]
     },

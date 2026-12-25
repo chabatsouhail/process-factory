@@ -9,7 +9,7 @@ import path from 'node:path';
 import {
   workspace, confirmSpec, confirmDirection, passAndConfirm, toBuild, writeBuild, writeProof, mustProve,
   sprintHandIn, sprintCheck, nextOf, usualList, MAKER_REPORT, NOTHING_ELSE, REPORT, RISK, FILLER, ALL_COVERS, msgId,
-  confirmTasks, confirmWireframes, writeLook, LOOK,
+  confirmTasks, confirmWireframes, writeLook, LOOK, leaveTasks,
 } from './helpers.mjs';
 
 const LIST = 'demo/lists/tasks.json';
@@ -20,11 +20,8 @@ function toTasks(ws) {
   confirmSpec(ws, 'demo');
   confirmDirection(ws, 'demo', 1);
   ws.must('begin', 'demo', 'tasks');
-  // The tasks name every step a person does and every exception, as the hand-in asks.
-  const spec = ws.read('demo/spec.json');
-  const human = new Set(spec.actors.filter((x) => x.kind === 'human').map((x) => x.id));
-  const named = [...spec.workflows.flatMap((w) => w.steps).filter((x) => human.has(x.actor)).map((x) => x.id), ...spec.exceptions.map((x) => x.id)];
-  ws.write('demo/design/tasks.md', `# Tasks\n\n## TK-01 Ask for leave and decide on it\n\nSteps and exceptions: ${named.join(', ')}.\n`);
+  // The tasks cover every step a person does and every exception, as the hand-in asks.
+  ws.write('demo/design/tasks.json', leaveTasks());
   ws.bare = true;
   ws.write('demo/reports/tasks/solution-designer-r1.md', MAKER_REPORT('tasks', 'solution-designer'));
 }

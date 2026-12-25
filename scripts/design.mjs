@@ -335,7 +335,6 @@ export function readFoundations(solutionDir) {
 export const TIERS = ['primitive', 'semantic', 'component'];
 const REF = /^\{(primitive|semantic|component)\.([^{}]+)\}$/;
 const isLeafObject = (v) => v && typeof v === 'object' && !Array.isArray(v) && typeof v.value !== 'undefined' && (typeof v.value !== 'object' || v.value === null);
-export const isFlatTokens = (tokens) => Boolean(tokens) && typeof tokens === 'object' && !TIERS.some((t) => t in tokens);
 function leaves(tree, prefix = '', out = new Map()) {
   for (const [k, v] of Object.entries(obj(tree))) {
     const p = prefix ? `${prefix}.${k}` : k;
@@ -348,7 +347,6 @@ function leaves(tree, prefix = '', out = new Map()) {
 // Every token of a file, by tier and path, with what it points at.
 export function tokenTable(tokens) {
   const table = new Map();
-  if (isFlatTokens(tokens)) { for (const [p, leaf] of leaves(tokens)) table.set(`semantic.${p}`, { tier: 'semantic', path: p, value: leaf.value, flat: true }); return table; }
   for (const tier of TIERS) for (const [p, leaf] of leaves(tokens[tier])) table.set(`${tier}.${p}`, { tier, path: p, ...leaf });
   return table;
 }
@@ -358,19 +356,11 @@ export function resolveToken(table, key, seen = new Set()) {
   const t = table.get(key);
   if (!t || seen.has(key)) return null;
   const next = refOf(t.value);
-  if (!next) return t.tier === 'primitive' || t.flat ? t.value : null;
+  if (!next) return t.tier === 'primitive' ? t.value : null;
   seen.add(key);
   return resolveToken(table, next, seen);
 }
 export const resolveRef = (table, value) => { const key = refOf(value); return key ? resolveToken(table, key) : null; };
-// The flat tree of an older file, in three groups, with the same names.
-export function migrateTokens(flat) {
-  const primitive = {};
-  const semantic = {};
-  const put = (tree, p, v) => { const keys = p.split('.'); let at = tree; keys.slice(0, -1).forEach((k) => { at = at[k] = obj(at[k]); }); at[keys[keys.length - 1]] = v; };
-  for (const [p, leaf] of leaves(flat)) { put(primitive, p, leaf.value); put(semantic, p, { value: `{primitive.${p}}`, foundation: '', means: '', use_when: '', never_when: '', goes_with: [] }); }
-  return { primitive, semantic, component: {} };
-}
 // What a comparison of two versions reads: each name with the value it ends
 // at. A semantic token keeps the name it had in a flat file.
 export function tokenValues(tokens) {
@@ -410,7 +400,7 @@ export function readTokens(solutionDir, { foundations = null, meanings = null, l
   const { data, problems, missing } = load(solutionDir, TOKENS_FILE);
   const help = `${TOKENS_FILE} holds three groups: { "primitive": { "<name>": "<a raw value>" }, "semantic": { "<name>": { "value": "{primitive.<name>}", "foundation": "<which foundation it belongs to>", "means": "...", "use_when": "...", "never_when": "...", "goes_with": ["<another semantic token>"], "for": ["<a meaning>"] } }, "component": { "<component>": { "<name>": { "value": "{semantic.<name>}" } } } }.`;
   if (!data) return { problems: missing ? [`${problems[0]} ${help}`] : problems, table: new Map(), tokens: {} };
-  if (isFlatTokens(data)) return { problems: [`${TOKENS_FILE} is still one flat list of names and values, from before tokens had three groups. Run "begin" for this stage: the orchestrator moves every value to a primitive and keeps every name as a semantic token, so nothing generated from them changes its name. The Head of Design then writes what each one means. ${help}`], table: tokenTable(data), tokens: data, flat: true };
+  if (!TIERS.some((t) => t in data)) return { problems: [`${TOKENS_FILE} holds none of the three groups. ${help}`], table: new Map(), tokens: data };
   const table = tokenTable(data);
   const used = new Set();
   for (const [key, t] of table) {
@@ -659,7 +649,7 @@ export function readModel(solutionDir, spec, { messages = [], readAs = 'browser'
     // arranging of places must use it.
     const unused = [];
     for (const [key, t] of tokens.table) {
-      if (t.tier === 'primitive' || t.flat || inherited.has(key)) continue;
+      if (t.tier === 'primitive' || inherited.has(key)) continue;
       const pointedAt = [...tokens.table.values()].some((o) => refOf(o.value) === key);
       const arranging = t.tier === 'semantic' && ARRANGING.includes(text(t.foundation));
       if (!comps.usedTokens.has(key) && !pointedAt && !arranging && !(t.tier === 'semantic' && arr(t.for).length)) unused.push(key);

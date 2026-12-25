@@ -64,10 +64,9 @@ When the task message says this build replaces a release the user confirmed befo
 
 ## Your sprint report
 
-Save it as `reports/build/sprints/<slice>/builder-r<round>.md`, in the maker's format of the workshop rules. The sprint cannot be handed in without it. Its "For the user" section is what the user is told when the sprint has passed, and it is shown on the review page, so write it for a person who will open the product and try it. It says three things [complete]:
+Save it as `reports/build/sprints/<slice>/builder-r<round>.md`, in the maker's format of the workshop rules. The sprint cannot be handed in without it. Its "For the user" section is what the user is told when the sprint has passed, and it is shown on the review page, so write it for a person who will open the product and try it. It says two things [complete]:
 
 - What works now that did not before, in the user's own words. No file names.
-- How to try it: how to start the product, as whom, and one thing to do from start to done.
 - What is not there yet because a later sprint brings it.
 
 The report ends with **What else this product needs**, and the orchestrator refuses the sprint without it: what building this slice showed that the product needs and neither the plan nor the spec names (something a person would meet that nobody designed, a failure nobody planned for), each point with the file where you saw it. Or "Nothing", with what you held the slice against. You do not build such a point: you report it.

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { workspace, record, nextOf, EXAMPLE_SPEC } from './helpers.mjs';
+import { workspace, record, nextOf, EXAMPLE_SPEC, passAudits } from './helpers.mjs';
 import { product, specWithExtensions, git, gitInit, writeRunningProof } from './product.mjs';
 import { checkSpec, specWith, withRequired, setProblems } from '../scripts/spec.mjs';
 
@@ -28,7 +28,7 @@ function fixDefect(ws, slug = 'demo') {
   ws.must('submit', slug, 'build');
   writeRunningProof(ws, slug);
   ws.must('prove', slug);
-  for (const a of nextOf(ws, slug).waiting) record(ws, slug, 'build', a);
+  passAudits(ws, slug, 'build');
   ws.say('Yes, confirmed.');
   return ws.must('confirm', slug, 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
 }
@@ -253,7 +253,7 @@ test('an extension that an edition still includes cannot leave the product, and 
   assert.match(ws.run('prove', 'demo').out, /FAILED: the core alone[^]*REFUSED: The build is not proven/);
   fs.rmSync(path.join(ws.dir, 'tests/core-needs-labels.test.js'));
   ws.must('prove', 'demo');
-  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'build', a);
+  passAudits(ws, 'demo', 'build');
   ws.say('Yes, confirmed.');
   ws.must('confirm', 'demo', 'build', '--by', 'Tester', '--words', 'Yes, confirmed.');
   // The extension is taken out of the spec while Pro still includes it.

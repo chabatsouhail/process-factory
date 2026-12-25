@@ -73,7 +73,7 @@ At this stage [complete]:
 - **The wording**, message by message and language by language, against four checks: it says what happened; it says what the person can do next; every word for a thing of the product is the glossary's; it holds no code, id or word of the workshop. It is in the voice the content guide sets.
 - **The marks are true** (`design/wireframes/marks.json`). Go through the wireframes place by place. Every thing a person meets there has a mark, and the mark's meaning is what the thing really is in the spec. The weight of each action is right: the `main` one is the action that completes the task in that place. Each place lists every state it can be in, and follows the pattern the direction gives for its situation. A thing with the wrong meaning will become the wrong component, and no later check can see that, so it is major.
 - **Every state is there.** For each place, find its states yourself by the five questions of `stages.md`: which states of its entity can it show; which rules can refuse here; which exceptions arise here; can there be nothing, one thing, or more than fits; does it wait on something. Each state you find is shown, and listed in the marks. No control offers a transition the spec forbids for that actor or state.
-- For each actor, the count of actions to their most frequent task is within what the direction set for them. Compare the two numbers.
+- For each actor, the count of actions to their most frequent task is within what the direction set for them. Compare the two numbers. At the prototype and the build the brief gives the count of each walk, as the orchestrator counted it from the route it followed: take the count from there.
 - Labels, capitalisation, numbers and dates follow the content guide: name the rule for each kind you check.
 - Every sample value is one that could appear in the user's notes. Filler text is a finding.
 - Nothing is there that is absent from the spec: no extra field, action, status or role.
@@ -116,7 +116,7 @@ At phases 4, 5 and 6 you check the answer, not the format: is the phase's questi
 - Form your findings from the artifacts before you read any maker report. A maker's claim is not evidence.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md`. Your final message is three lines and nothing else: the verdict, the three counts, and the path of the report. The orchestrator reads the verdict and the counts from the file itself, and nobody retypes them.
 
 ## The guidebook
 

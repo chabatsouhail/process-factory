@@ -12,17 +12,19 @@ Maker: the Business Analyst (`spec-writer`). Auditors: the Lead Business Analyst
 
 What the phase holds [complete]:
 
-- `spec.json`: the product goal, how people manage today and how it will be done with the product, the eight-part process model, the technology decisions, assumptions, open questions, glossary.
+- `spec.json`: the product goal, how people manage today and how it will be done with the product, the eight-part process model, the technology decisions, the questions for the user, the glossary. Every statement in it is a point of its own and says where it comes from: the user's words, or the team's proposal.
 - **Whether the product has an interface is decided here**, in plain words, in `technology.interface`: does anyone or anything interact with this product, who or what, and how do they give it something and get something back? An interface is any point where someone, or something, exchanges with the product; it does not have to be a screen. Phases 4, 5 and 6 follow this answer.
 - **Three questions are asked beyond the steps**, and their answers go into the model: what could stop each step from going as described, and what happens then; what must stay true the whole time; what in the situation of the people who use it limits how they can use it. The spec records where each answer is (`wider`), or "nothing" with the reason. The parts of each question are in the `process-spec` skill.
 - Every rule the system enforces says whether it can refuse an action (`refuses`). The word for the rule's kind is the product's own.
-- The Domain Expert also brings what is commonly known about the product's field, as a few ranked questions for the user and never as facts. They never fail the phase by themselves; each is answered by the user, "no" and "later" included, before the phase is confirmed.
+- **The user is asked once.** Before anything is put to them, a fresh Domain Expert reads the draft for what only the user can know and the draft does not ask (what is commonly known about the product's field comes in here, as questions and never as facts). The orchestrator then writes one message (`ask`): what was understood, the facts only they know, and at most three forks told as stories. It records each answer from their reply (`answer`).
+- **Everything else the team decides is a proposal**, written into the spec with its reason. The user answers each on the review page, Agree or Change, and the phase is not confirmed while a change they asked for stands, nor with a goal that is neither theirs nor agreed.
+- **A rework is held to its findings.** A hand-in that answers a failed audit adds only what the user said, or what names the finding it answers.
 - `spec.md`: generated with `render`, for reading.
-- The gap checker reports no `GAP` and no `ASK USER` line before the stage can be submitted. `ASK USER` points are closed by the user, through the Product Manager (the lead conversation).
+- The gap checker reports no `GAP` and no `ASK USER` line before the stage can be submitted. `ASK USER` points are the questions the user has not answered yet. The Business Analyst runs every check of the hand-in beforehand with `submit <slug> spec --dry`, which records nothing.
 
 **The guidebook starts here.** Two things of this phase are what the user checks every later phase with (formats and rules in [guidebook.md](guidebook.md)) [complete]:
-- Every numbered item of the spec says where it comes from (`from`): the user's own words, quoted from a note, or the team's proposal with its reason. The orchestrator looks every quotation up in the notes and refuses the hand-in for an item that is marked as theirs and is not.
-- `walks.json`: every workflow as concrete examples told with named people and sample values. One walk in which nothing goes wrong per workflow, one per branch, one per rule that can refuse, one per exception. The orchestrator refuses the hand-in while a step, a branch, a refusing rule or an exception has no walk, or a walk does not follow the workflow.
+- Every statement of the spec says where it comes from: the user's own words, quoted from a note, or the team's proposal with its reason (the spec format, "Where a statement comes from"). The orchestrator looks every quotation up in the notes and refuses the hand-in for a statement that is marked as theirs and is not. The auditors get every quotation beside the statement written from it.
+- `walks.json`: every workflow as concrete examples told with named people and sample values. One walk in which nothing goes wrong per workflow, one per branch, one per rule that can refuse, one per exception. The orchestrator refuses the hand-in while a step, a branch, a refusing rule or an exception has no walk, a rule the system enforces is shown at work nowhere, or a walk could not happen: it does not follow the workflow, or it changes a thing that is not in the state the spec requires by then.
 
 ## design-direction: UX and Content Guidelines (the interaction and content rules for steps 3 to 8)
 
@@ -249,9 +251,17 @@ Every harm found becomes an entry of `risks` in the build plan, id `RK-01` onwar
   "test_paths": ["<a folder of tests>"],
   "project_files": ["<a single file outside those folders that the product needs>"],
   "test_command": "<how the tests are run>",
-  "run_command": "<how the product is started>",
+  "test_report": { "format": "<tap | junit>", "path": "<with junit: the file the test command writes>" },
+  "run_command": "<how the product is started; for a product used by commands, the command a person types>",
   "setup_command": "<how a clean copy becomes something that runs>",
   "deploy_guide": "<code folder>/<the release guide>",
+  "interface": {
+    "paths": ["<a folder that holds interface code>"],
+    "components": "<the one folder where each component of the design system is built once>",
+    "components_css": "<for a product read in a browser: the style sheet the orchestrator writes>",
+    "open": { "kind": "<read_as of design/direction/interface.json>", "openers": "<test folder>/<the file that opens every place>", "start": "<when it must be started first: the command>", "base": "<the address it then answers at>", "wait": "<what shows that it is up>" }
+  },
+  "guidebook": "<left out by most products: where the route of the walks through the product is, when not beside the QA Engineer's tests>",
   "risks": [
     { "id": "RK-01", "harm": "<who or what is harmed, and how it would happen in this product>", "prevented_by": "<where in the product it is prevented, and how>" }
   ],
@@ -269,11 +279,14 @@ Every harm found becomes an entry of `risks` in the build plan, id `RK-01` onwar
   "not_secrets": [
     { "path": "<a file that looks like a secret and is none>", "reason": "<why it holds no secret>" }
   ],
+  "outside_services": [
+    { "name": "<a service whose content the product embeds>", "what": "<what is embedded>" }
+  ],
   "extensions": [
-    { "id": "X-01", "code": "<code folder>/<the extension's own folder>", "tests": "<test folder>/<the extension's own folder>" }
+    { "id": "X-01", "code": "<code folder>/<the extension's own folder>", "tests": "<test folder>/<the extension's own folder>", "stores_no_data": "<only when it keeps nothing: why switching it off can lose nothing>" }
   ],
   "slices": [
-    { "id": "SL-01", "name": "<what it delivers, in the user's words>", "covers": ["<ids of steps, rules, transitions, records, exceptions and risks>"], "depends_on": [], "done_when": "<what a person can do once it is in>" }
+    { "id": "SL-01", "name": "<what it delivers, in the user's words>", "covers": ["<ids of steps, rules, transitions, records, exceptions and risks>"], "places": ["<the places of the wireframes this slice builds>"], "depends_on": [], "done_when": "<what a person can do once it is in>" }
   ],
   "not_in_code": [
     { "id": "<an id>", "reason": "<why this id is deliberately not realized in code>" }
@@ -285,6 +298,13 @@ What each key means [complete]:
 
 - `code_paths` and `test_paths` are folders in the project, outside `workshop/`. A folder the plan names is read whatever it is called. Only a folder that belongs to a tool (such as `node_modules` or `.git`) cannot be one, because what is in it is the tool's.
 - `risks`: see "The answer to `risks`" above. Required for every product built here.
+- `test_report` says how the test command reports each single test: `{ "format": "tap" }` when it prints TAP lines, or `{ "format": "junit", "path": "<the file it writes>" }`. The orchestrator reads the name and the result of every test from it.
+- `interface` says where the interface code is and how the orchestrator opens the product: `paths`, `components`, `components_css` for a product read in a browser, and `open` with `kind`, `openers` and, when the product must be started first, `start`, `base` and `wait`. A product used by commands is followed with its `run_command`: every action of a walk begins with it.
+- `places` in a slice names every place of the wireframes that the slice builds. Each place is in exactly one slice, and the orchestrator opens it from that sprint on.
+- `outside_services` lists every service whose content the product embeds, when the design system allows embedded content.
+- `stores_no_data` on an extension says why switching it off can lose nothing. Without it the extension has a test that proves its data survives being switched off and on.
+- `guidebook` is left out by most products. It names the route of the walks through the product when that file is not beside the QA Engineer's tests.
+- The same text is printed by the orchestrator: `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" facts plan`.
 - `rules_in` is left out by most products. It lists the settings or data files, inside a code path, that hold rules of the product (a table of rates, a list of who may do what). An id that stands in one of them then counts as being in the code. Without it an id counts only in a file that does something.
 - `project_files` lists every single file outside the code and test folders that the product needs to be installed, tested and started: the package manifest and its lock file, a build or container file at the top of the project. They are locked, saved and exported with the build like the code. **The product is what the plan names and nothing else**: the orchestrator runs the tests, tries an edition and exports from a clean copy that holds only the code folders, the test folders and these files, so a file the product needs and the plan does not name makes the tests fail there. Never list a file that holds a secret, a local settings file, or a folder.
 - `not_secrets` is almost always left out. The orchestrator refuses to save, copy or export a file in the product that looks like a secret (a private key, a key store, a credentials file, a token in the text). A file that looks like one and is none, such as a key made only for the tests, is listed here with the reason, and the user is shown the list before every export.
@@ -326,7 +346,7 @@ A sprint passes only when what its slice covers is in the code and in tests, and
 
 After the last sprint the build is handed to all five auditors with `submit <slug> build`. At that hand-in the orchestrator runs everything itself once more, on the whole product and on every setup of its extensions and editions, and opens every place of the product. Then each auditor checks the whole product once, and the user confirms. The orchestrator refuses to hand the build in while a sprint has not passed.
 
-A build that is reworked or reopened for a defect keeps the sprints it passed: the Software Engineer makes the change and the whole product is audited again. A new run of the build after an earlier stage changed runs every sprint again.
+A build that is reworked or reopened for a defect keeps the sprints it passed: the Software Engineer makes the change and the whole product is audited again. A new run of the build after an earlier stage changed runs again the sprints that cover something the change touches; the others stand (`begin` says how many).
 
 ### What is built [complete]
 

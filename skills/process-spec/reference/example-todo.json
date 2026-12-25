@@ -1,5 +1,5 @@
 {
-  "workshop_spec": 4,
+  "workshop_spec": 5,
   "version": 1,
   "solution": {
     "name": "To-do list",
@@ -8,18 +8,46 @@
     "current_process": "Tasks are kept in the head and on paper notes. Notes get lost, and a task with a day attached is remembered after the day has passed.",
     "target_process": "The person notes a task the moment it comes to mind, with a day if it has one. The list shows what is due today and what is late. The person ticks a task off or drops it on purpose.",
     "out_of_scope": [
-      "Sharing a list with another person",
-      "Reminders that ring or notify"
+      {
+        "id": "OUT-01",
+        "statement": "Sharing a list with another person",
+        "from": {
+          "note": "notes/01-intake.md",
+          "words": "it is only for me, nobody else needs to see it"
+        }
+      },
+      {
+        "id": "OUT-02",
+        "statement": "Reminders that ring or notify",
+        "from": {
+          "proposed": "She asked to see what is due, not to be interrupted: a list that rings is another product."
+        }
+      }
     ]
   },
   "goal": {
     "problem": "Things I mean to do get forgotten, because notes get lost and nothing shows me what is due.",
     "statement": "Everything I note is either done or dropped on purpose, and I see what is due without looking for it.",
     "success_measures": [
-      "No task is found late that was never shown as due",
-      "No task older than 30 days is still open without a decision"
+      {
+        "id": "M-01",
+        "statement": "No task is found late that was never shown as due",
+        "from": {
+          "proposed": "The goal says she sees what is due; a task found late that was never shown as due would be the proof that she did not."
+        }
+      },
+      {
+        "id": "M-02",
+        "statement": "No task older than 30 days is still open without a decision",
+        "from": {
+          "proposed": "The user gave no number. Thirty days is long enough that an open task is a decision avoided, and she can change it."
+        }
+      }
     ],
-    "confirmed_words": "Yes, that is what I want: nothing I write down gets forgotten."
+    "from": {
+      "note": "notes/01-intake.md",
+      "words": "everything I note is either done or dropped on purpose, and I see what is due without looking for it"
+    }
   },
   "technology": {
     "platform": "On the person's own phone, with or without a connection",
@@ -37,7 +65,29 @@
     "constraints": [
       "Works with no connection"
     ],
-    "source": "the user"
+    "from": {
+      "platform": {
+        "note": "notes/01-intake.md",
+        "words": "it has to work on my phone, also in the cellar where there is no signal"
+      },
+      "interface": {
+        "proposed": "It follows from one person using one phone: typing a line and tapping it is the least she can be asked to do."
+      },
+      "devices": {
+        "note": "notes/01-intake.md",
+        "words": "it has to work on my phone, also in the cellar where there is no signal"
+      },
+      "hosting": {
+        "proposed": "With one phone and no connection asked for, nothing needs a server: the list lives on the phone."
+      },
+      "ui_language": {
+        "proposed": "She wrote in English, and nobody else uses it."
+      },
+      "constraints": {
+        "note": "notes/01-intake.md",
+        "words": "it has to work on my phone, also in the cellar where there is no signal"
+      }
+    }
   },
   "outcomes": [
     {
@@ -95,23 +145,37 @@
           "name": "text",
           "type": "text",
           "required": true,
-          "notes": "What is to be done, in the person's words"
+          "notes": "What is to be done, in the person's words",
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "a thing I mean to do, sometimes with a day"
+          }
         },
         {
           "name": "due day",
           "type": "date",
           "required": false,
-          "notes": "The day it must be done by, if it has one"
+          "notes": "The day it must be done by, if it has one",
+          "from": {
+            "note": "notes/01-intake.md",
+            "words": "a thing I mean to do, sometimes with a day"
+          }
         },
         {
           "name": "noted on",
           "type": "date",
-          "required": true
+          "required": true,
+          "from": {
+            "proposed": "The second measure of success counts how long a task has been open, which needs the day it was noted."
+          }
         },
         {
           "name": "closed on",
           "type": "date",
-          "required": false
+          "required": false,
+          "from": {
+            "proposed": "A closed task that is reopened by mistake can be told from an old one only by the day it was closed."
+          }
         }
       ],
       "states": [
@@ -136,7 +200,11 @@
           "id": "T-01",
           "from": "open",
           "to": "done",
-          "by": "S-02"
+          "by": "S-02",
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "when it is done I tick it off"
+          }
         },
         {
           "id": "T-02",
@@ -145,19 +213,31 @@
           "by": "S-03",
           "rules": [
             "R-02"
-          ]
+          ],
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "or I decide not to do it and drop it"
+          }
         },
         {
           "id": "T-03",
           "from": "done",
           "to": "open",
-          "by": "S-05"
+          "by": "S-05",
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "then I want it back on the list"
+          }
         },
         {
           "id": "T-04",
           "from": "dropped",
           "to": "open",
-          "by": "S-05"
+          "by": "S-05",
+          "origin": {
+            "note": "notes/01-intake.md",
+            "words": "then I want it back on the list"
+          }
         }
       ],
       "from": {
@@ -324,7 +404,6 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "the user",
       "from": {
         "proposed": "A task with no text says nothing to the person later, so the team proposes to refuse it."
       }
@@ -340,7 +419,6 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "the user",
       "from": {
         "note": "notes/01-intake.md",
         "words": "the list must never throw something away by itself"
@@ -356,10 +434,24 @@
       ],
       "enforced_by": "system",
       "variability": "core",
-      "source": "the user",
       "from": {
         "note": "notes/01-intake.md",
         "words": "late means the day has passed and I have not done it"
+      }
+    },
+    {
+      "id": "R-04",
+      "statement": "A task that is being saved when the phone goes off is either saved whole or not at all.",
+      "kind": "safety",
+      "refuses": false,
+      "care": true,
+      "applies_to": [
+        "S-01"
+      ],
+      "enforced_by": "system",
+      "variability": "core",
+      "from": {
+        "proposed": "Care any sound build takes: a list that can hold half a task would break the promise that nothing noted is lost."
       }
     }
   ],
@@ -441,19 +533,65 @@
       "about": [
         "E-01"
       ],
-      "confirmed": true,
-      "confirmed_words": "One phone is enough, I do not need it anywhere else."
+      "from": {
+        "note": "notes/answers.md",
+        "words": "One phone is enough, I do not need it anywhere else"
+      }
     }
   ],
-  "open_questions": [],
+  "open_questions": [
+    {
+      "id": "Q-01",
+      "kind": "fact",
+      "question": "On what do you want to use it, and where are you when you do?",
+      "about": [
+        "A-01"
+      ],
+      "answer": {
+        "note": "notes/answers.md",
+        "words": "it has to work on my phone, also in the cellar where there is no signal"
+      }
+    },
+    {
+      "id": "Q-02",
+      "kind": "fork",
+      "question": "You ticked off the wrong task. What then?",
+      "about": [
+        "EX-01"
+      ],
+      "options": [
+        {
+          "label": "Take it back",
+          "story": "Noor ticks off “Pay the rent” and meant “Buy milk”. She finds the rent among the closed tasks, opens it again, and it is back in her list as it was."
+        },
+        {
+          "label": "Note it again",
+          "story": "Noor ticks off “Pay the rent” and meant “Buy milk”. A closed task stays closed, so she types the rent in again as a new task."
+        }
+      ],
+      "answer": {
+        "note": "notes/answers.md",
+        "words": "I want to take it back, not type it again"
+      }
+    }
+  ],
   "glossary": [
     {
       "term": "Dropped",
-      "definition": "Decided on purpose not to do. Different from deleted: a dropped task stays visible among the closed ones."
+      "definition": "Decided on purpose not to do. Different from deleted: a dropped task stays visible among the closed ones.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "dropped means I decided not to do it, it is not the same as deleting"
+      }
     },
     {
       "term": "Late",
-      "definition": "Open after its due day has passed."
+      "definition": "Open after its due day has passed.",
+      "from": {
+        "note": "notes/01-intake.md",
+        "words": "late means the day has passed and I have not done it"
+      }
     }
-  ]
+  ],
+  "understood": "You note things you mean to do wherever they come to mind, on your phone, sometimes with a day. You want each of them to end as done or as dropped on purpose, never lost, and you want to see what is due today and what is late without looking for it. It is only for you, on one phone."
 }

@@ -69,6 +69,9 @@ export const MARKS = {
       { id: 'MK-05', meaning: 'refused', in: ['refused'], message: 'MSG-01' },
       { id: 'MK-06', meaning: 'trouble', in: ['failed'], message: 'MSG-06' },
       { id: 'MK-07', meaning: 'request-status' },
+      // Each further refusal and exception of the leave requests shows its message here.
+      ...['MSG-02', 'MSG-03', 'MSG-04', 'MSG-05'].map((message, i) => ({ id: `MK-${String(8 + i).padStart(2, '0')}`, meaning: 'refused', in: ['refused'], message })),
+      ...['MSG-07', 'MSG-08', 'MSG-09'].map((message, i) => ({ id: `MK-${String(12 + i).padStart(2, '0')}`, meaning: 'trouble', in: ['failed'], message })),
     ],
   }],
 };
@@ -197,8 +200,7 @@ export const WORDING = (id) => `Wording of ${id}.`;
 const things = (state) => [
   { ds: 'title', variant: 'place', text: 'Leave request' },
   { ds: 'status', variant: 'plain', mark: 'MK-07', text: 'Submitted' },
-  ...(state === 'refused' ? [{ ds: 'notice', variant: 'refusal', mark: 'MK-05', message: 'MSG-01', text: WORDING('MSG-01') }] : []),
-  ...(state === 'failed' ? [{ ds: 'notice', variant: 'fault', mark: 'MK-06', message: 'MSG-06', text: WORDING('MSG-06') }] : []),
+  ...MARKS.places[0].marks.filter((m) => m.message && (m.in || []).includes(state)).map((m) => ({ ds: 'notice', variant: state === 'refused' ? 'refusal' : 'fault', mark: m.id, message: m.message, text: WORDING(m.message) })),
   { ds: 'button', variant: 'primary', mark: 'MK-01', text: 'Ask for leave' },
   { ds: 'button', variant: 'secondary', mark: 'MK-02', text: 'Approve' },
   { ds: 'button', variant: 'final', mark: 'MK-03', text: 'Reject' },
@@ -210,7 +212,11 @@ const ARRANGE = 'body{margin:0}main{display:flex;flex-direction:column;align-ite
 
 // The prototype: one page per state, every thing a component of the system.
 // `change(things, state)` plants a fault; `head` adds to the page's head.
+// A click moves to the page the walk comes to next, named in the address after "#".
+export const MOVES = '<script>document.addEventListener("click", (e) => { const next = location.hash.slice(1).split(",").filter(Boolean); if (e.target.closest("button") && next.length) location.href = next[0] + ".html#" + next.slice(1).join(","); });</script>';
+export const PRODUCT_MOVES = '<script>document.addEventListener("click", (e) => { const next = location.hash.slice(1).split(",").filter(Boolean); if (e.target.closest("button") && next.length) location.href = "request.html?state=" + next[0] + "#" + next.slice(1).join(","); });</script>';
 export function prototypeFiles({ change = (list) => list, head = '', states = STATES } = {}) {
+  head = `${MOVES}${head}`;
   const out = {};
   for (const state of states) {
     out[`design/prototype/${state === 'default' ? 'index' : state}.html`] = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leave request</title>\n<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="components.css">\n<style>${ARRANGE}</style>${head}</head>\n<body><main data-place="PL-01" data-state="${state}">\n${change(things(state), state).map((t) => (typeof t === 'string' ? t : tagOf(t))).join('\n')}\n</main></body></html>\n`;
@@ -224,6 +230,7 @@ export const OPENERS = 'tests/spec-tests/openers.json';
 // The product: each component built once in app/components/, the place built
 // from them in app/pages/. Paths are relative to the project folder.
 export function productFiles({ change = (list) => list, head = '', extra = {} } = {}) {
+  head = `${PRODUCT_MOVES}${head}`;
   const build = (ds) => `// The component "${ds}" of the design system, built once.\nwindow.ui = window.ui || {};\nwindow.ui['${ds}'] = (o) => '<${TAG[ds]} data-ds="${ds}" data-variant="' + o.variant + '"' + (o.mark ? ' data-mark="' + o.mark + '"' : '') + (o.message ? ' data-message="' + o.message + '"' : '') + '${TAG[ds] === 'button' ? ' type="button"' : ''}>' + o.text + '</${TAG[ds]}>';\n`;
   const out = {};
   for (const ds of Object.keys(TAG)) out[`app/components/${ds}.js`] = build(ds);

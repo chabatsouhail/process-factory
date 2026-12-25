@@ -2,7 +2,7 @@
 // import. For the tests of importing a product.
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXAMPLE_SPEC, passAndConfirm } from './helpers.mjs';
+import { EXAMPLE_SPEC, passAndConfirm, writeSpec } from './helpers.mjs';
 import { gitInit, git, TEST_FILE } from './product.mjs';
 
 const SURVEY = {
@@ -32,6 +32,8 @@ function specAsFound() {
   for (const key of ['actors', 'entities', 'events', 'workflows', 'rules', 'records', 'exceptions', 'config', 'outcomes']) for (const x of spec[key] || []) found(x, n++);
   for (const w of spec.workflows) for (const s of w.steps) found(s, n++);
   for (const e of spec.entities) for (const t of e.transitions || []) found(t, n++);
+  // A product as found has no question waiting: what looks wrong is listed for the user, not asked here.
+  spec.open_questions = [];
   return spec;
 }
 
@@ -46,10 +48,8 @@ function importAll(ws, slug = 'leave') {
   ws.say('Yes, go on.');
   ws.must('confirm', slug, 'survey', '--by', 'Tester', '--words', 'Yes, go on.');
   ws.must('begin', slug, 'process-found');
-  const spec = specAsFound();
-  ws.say(spec.goal.confirmed_words);
-  for (const a of spec.assumptions) if (a.confirmed_words) ws.say(a.confirmed_words);
-  ws.write(`${slug}/spec.json`, spec);
+  // What was found is marked as found; what the user said about it is quoted from their own messages.
+  const spec = writeSpec(ws, slug, { spec: specAsFound(), walks: null });
   ws.must('submit', slug, 'process-found');
   passAndConfirm(ws, slug, 'process-found');
   ws.must('begin', slug, 'design-found');

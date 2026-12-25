@@ -10,7 +10,24 @@ The workshop turns a process spec into a working solution through nine stages. O
 
 The product can be any software solution, from a notepad for one person to a system for a whole company. What these documents call the *domain* is whatever the product is about, and a *domain fact* is a fact about how its process works that only the user knows. An *operator* is anyone who uses the product, a *client* is anyone it is made for. An *interface* is any point where someone, or something, exchanges with the product: it does not have to be a screen. Every rule in these documents protects someone or something. Before you reduce one for a small product, answer three things in your report: who or what the rule protects, whether that person or thing exists in this product (name the actor, entity or record of the spec, or say that the spec has none), and what you did in its place. A rule whose object does not exist in this product is recorded as not applying, with that reason. A rule whose object exists is kept whole, however small the product.
 
-In a product that was started before version 0.14 the `workshop/` folder is called `factory/`. It keeps that name: read `workshop/` in every document as the folder that is there.
+Your task message is one line that names a file the orchestrator wrote for you, `reports/<stage>/task-<you>-r<round>.md` (`-draft` or `-questions` in place of the round for the draft read and the check of the questions in phase 1). Read that file first. It holds the product, the stage, the round, the plugin root, the workspace, where your report goes, the step as the orchestrator gave it, and which sections of your own instructions are for another situation than yours: skip those. Where your own instructions say "your task message names" something, it is in that file. Anything said to you beside it is no part of your task.
+
+## Words that have more than one use [complete]
+
+These documents always say which one they mean, with the word in the second column.
+
+| Word | Always said as | What it is |
+| --- | --- | --- |
+| phase, stage | "phase" to the user, "stage" with an id in code type | The same thing. A phase is one of the nine the user sees, by number and title. Its stage is the id that commands and files use (`spec`, `build`). |
+| step | "step of the model" | One of the thirteen steps of the Process Approach Model that a phase carries out. |
+| step | "step `S-01`" | A step of a workflow in the spec. |
+| step | "task step `TK-01.1`" | What the person does at one step of a task, from phase 3 on. |
+| step | "step of the design system" | One of the six steps in which the Head of Design builds the design system. |
+| step | "import step" | One of the five steps that record an existing product as found. |
+| mark | "`[complete]`" or "`[starting points]`" | The mark on a list in these documents. |
+| mark | "mark in the wireframes" | A meaning marked on an element (`data-mark`), which the design system resolves to a component. |
+| mark | "the user's mark on a walk" | Works or Something's wrong, in the guidebook. |
+| fingerprint | "fingerprint of the hand-in" | The short code of the files as they were handed in. Never called a mark. |
 
 ## How to read a list [complete]
 
@@ -50,6 +67,9 @@ What a phase must answer is the same for every product: its questions, given in 
   ],
   "own_questions": [
     { "id": "<short id>", "question": "<a question this product raises that the phase does not ask>?" }
+  ],
+  "gaps": [
+    { "id": "<an id of the spec this phase must cover and leaves out>", "why": "<the reason; the user sees it when they confirm>" }
   ]
 }
 ```
@@ -60,6 +80,7 @@ The rules of the list:
 - A need is this product's, in this product's words: name the actor, the task or the item of the spec it comes from. "A content guide" is a file name. "The words a night nurse reads at the bedside, in French and Arabic" is a need.
 - What the phase produces is exactly what the needs name. The file names of `stages.md` are where most products keep each answer; use them when they fit, and name another file inside the phase's folder when the product calls for one.
 - A need that answers none of the phase's questions comes with a question of the product's own, written narrow enough to check.
+- `gaps` is for phases 3, 4, 6 and 7: an id of the spec that the phase must name and leaves out on purpose, with the reason. Most lists have none. The orchestrator refuses a hand-in that leaves an id out without naming it here, and the user sees each gap when they confirm. A reason does not excuse what a walk of the guidebook meets: every step, rule that refuses, exception and message on a walk has its place in phases 2 to 6, or the hand-in is refused whatever the list says. What the product should not have is taken out of the spec in phase 1. In practice gaps are listed in phase 7, for an entity, a record or a rule the architecture has no part for.
 - The orchestrator refuses a hand-in whose list leaves a question unanswered, names a file that is missing or empty, or names a file outside the phase. The auditors check that each need is the right one and truly answered. The user reads the list first on the review page.
 
 Phase 1 has no list: its answer is the eight-part model. Phase 8 has the build plan the user confirmed in phase 7, which names its folders, its slices and what is left out of the code and why.
@@ -115,7 +136,7 @@ What the orchestrator does itself [complete]:
 
 | When | What it does, with no agent |
 | --- | --- |
-| Every hand-in of phases 3, 4, 6 and 7 | Refuses while an id of the spec that the phase must cover is missing, unless the list of the phase names it under `gaps` with the reason. The user sees each gap when they confirm. |
+| Every hand-in of phases 3, 4, 6 and 7 | Refuses while an id of the spec that the phase must name is missing, unless the list of the phase names it under `gaps` with the reason. The user sees each gap when they confirm. What a walk of the guidebook meets cannot be listed away. |
 | Every step of the design system | Checks the step's files against the model (the `design-method` skill lists the checks), computes what each mark becomes, writes the preview, numbers the version and writes its changelog. |
 | The hand-in of the wireframes | Checks the marks: every meaning exists, one main action per place and state, every thing has a mark. |
 | The hand-in of the prototype, of every sprint and of the whole product | Writes the generated files. Reads the interface code for any look value that is not a token and any component built twice. Opens every place in every state, as a person would meet it, and compares what shows with the design system and the wording, value by value. |

@@ -111,7 +111,7 @@ The orchestrator refuses to submit a design direction unless: both steps are con
 
 ## Method for a visual design system
 
-`begin` puts the look into `design/visual/system/`: that of the latest published version, or an empty template. A look whose tokens were one flat list is moved by `begin`: the names stay, as semantic tokens, and the values move to primitives, so no generated name changes and the comparison reports that the new version only adds. The wireframes and their marks are confirmed by now. In this order [complete]:
+`begin` puts the look into `design/visual/system/`: that of the latest published version, or an empty template. The wireframes and their marks are confirmed by now. In this order [complete]:
 
 1. **Find what makes it recognisable**, by three questions: what does the user already show the world under this name; where in this interface does a person meet each of those things; is there a place where a person could not tell whose product this is, and does that matter for what they do there? Each thing found is a brand fact of `look.json`, with its source.
 2. **Steps 3 to 6**, each through its four hands: the component list, the foundations, the tokens, the components and choosing rules.

@@ -10,7 +10,7 @@ import {
   EXAMPLE_SPEC, FILLER, REPORT, SYS, LOOK, ALL_COVERS, msgId, changelog,
   RELEASE, workspace, record, passAndConfirm, confirmSpec, setProfile, writeRules, writeLook, writeDirection, confirmDirection, confirmVisual,
   confirmTasks, writeTexts, confirmWireframes, nextOf, denied, passSprints, writeBreaks,
-  RISK, NOTHING_ELSE, F, put, passSteps, STEP_WHY, BUILDER_REPORT,
+  RISK, NOTHING_ELSE, F, put, passSteps, STEP_WHY, BUILDER_REPORT, WIREFRAME_PAGE, writePrototype
 } from './helpers.mjs';
 
 test('the pipeline has nine stages, with the visual design system between wireframes and prototype', () => {
@@ -216,7 +216,8 @@ test('a version that changes the look asks the user, and taking it reruns from t
   // Adopting later: everything up to the visual design system stands, the prototype runs again.
   assert.match(ws.run('take-version', 'one', '--by', 'Tester', '--words', 'Take version 3.').out, /must quote the user's own message/, 'words the user did not write are refused');
   ws.guard('prompt', { prompt: 'OK, take version 3.' });
-  assert.match(ws.must('take-version', 'one', '--by', 'Tester', '--words', 'Take version 3.'), /from the prototype on/);
+  assert.match(ws.run('take-version', 'one', '--by', 'Tester', '--words', 'Take version 3.').out, /is a piece cut out of what the user wrote/, 'a piece of a sentence is not their decision');
+  assert.match(ws.must('take-version', 'one', '--by', 'Tester', '--words', 'OK, take version 3.'), /from the prototype on/);
   assert.equal(ws.read(`${LOOK('one')}/tokens.json`).primitive.blue[700], '#b91c1c');
   assert.equal(ws.read('one/design/visual/system-lock.json').version, 3);
   assert.equal(ws.read('one/design/direction/system-lock.json').version, 1, 'the rules were not touched');
@@ -267,45 +268,13 @@ test('two drafts at once: the second is brought onto the first before it can be 
   }
   passAndConfirm(ws, 'two', 'design-direction');
   const next = nextOf(ws, 'three');
-  ws.write('three/reports/design-direction/a-r1.md', REPORT('design-direction', next.waiting[0]));
-  let r = ws.run('audit', 'three', 'design-direction', '--agent', next.waiting[0], '--verdict', 'pass', '--report', 'reports/design-direction/a-r1.md', '--blocking', '0', '--major', '0', '--minor', '0');
+  ws.write(`three/reports/design-direction/${next.waiting[0]}-r1.md`, REPORT('design-direction', next.waiting[0]));
+  let r = ws.run('audit', 'three', 'design-direction', '--agent', next.waiting[0], '--verdict', 'pass', '--report', `reports/design-direction/${next.waiting[0]}-r1.md`, '--blocking', '0', '--major', '0', '--minor', '0');
   assert.ok(!r.ok);
   assert.match(r.out, /version 2 was published while/);
   ws.must('begin', 'three', 'design-direction');
   r = ws.run('submit', 'three', 'design-direction');
   assert.match(r.out, /Design system version 2 was published by "two" after this draft was started on version 1, and the draft changes or removes things of it/);
-});
-
-test('a solution from the seven-stage pipeline gains the new stages and reruns what follows', () => {
-  const ws = workspace();
-  ws.must('init', 'old', '--name', 'Old');
-  confirmSpec(ws, 'old');
-  // Make the workspace look like it was written by the seven-stage pipeline,
-  // with tasks waiting in audit, screens already drawn and an older profile.
-  const state = ws.read('old/state.json');
-  delete state.stages['design-direction'];
-  delete state.stages['visual-system'];
-  state.stages.tasks = { ...state.stages.tasks, status: 'submitted', round: 1, digest: 'x', base: 'y' };
-  ws.write('old/state.json', state);
-  ws.fromElsewhere();
-  ws.write('old/design/prototype/index.html', '<!doctype html><title>confirmed earlier</title>');
-  fs.rmSync(path.join(ws.root, 'design-system'), { recursive: true });
-  ws.write('profile.md', '# Workshop profile\n\n- Stack: PHP\n');
-
-  const rows = JSON.parse(ws.must('status', 'old', '--json'))[0].stages;
-  assert.equal(rows[0].valid, true, 'the confirmed spec stays confirmed');
-  assert.equal(rows[1].id, 'design-direction');
-  assert.equal(rows[1].status, 'pending');
-  assert.equal(rows[2].status, 'stale', 'the stage that was in audit runs again');
-  assert.equal(rows[4].id, 'visual-system');
-  const next = nextOf(ws, 'old');
-  assert.equal(next.stage, 'design-direction');
-  assert.match(next.instruction, /derive the direction from them/);
-  assert.match(fs.readFileSync(path.join(ws.root, 'profile.md'), 'utf8'), /PHP[\s\S]*## Brand/, 'the older profile gains a Brand section');
-
-  ws.must('begin', 'old', 'design-direction');
-  assert.ok(fs.existsSync(path.join(ws.root, SYS('old'), 'system.json')), 'begin seeds the solution\'s copy');
-  assert.ok(ws.read('old/state.json').history.some((h) => h.event === 'pipeline-updated'));
 });
 
 // The design system as versions before 0.4.0 kept it: one folder, rules and look together.
@@ -330,109 +299,6 @@ function writeWholeSystem(dir, slug) {
   file('preview/index.html', '<!doctype html><title>preview</title>');
 }
 
-test('a design system kept as one live folder becomes a published version, and its solutions stay confirmed', () => {
-  const ws = workspace();
-  ws.must('init', 'demo', '--name', 'Demo');
-  confirmSpec(ws, 'demo');
-  confirmDirection(ws, 'demo', 1);
-  confirmTasks(ws, 'demo');
-  // Put the workspace back into the earliest layout: the system as one live
-  // folder, no copy in the solution, the direction confirmed without it.
-  const live = path.join(ws.root, 'design-system');
-  fs.rmSync(live, { recursive: true });
-  writeWholeSystem(live, 'demo');
-  fs.rmSync(path.join(ws.root, SYS('demo')), { recursive: true });
-  ws.write('demo/design/direction/system-lock.json', { version: 1, digest: 'the-old-kind-of-digest' });
-  const state = ws.read('demo/state.json');
-  delete state.stages['visual-system'];
-  ws.write('demo/state.json', state);
-  ws.fromElsewhere();
-
-  const rows = JSON.parse(ws.must('status', 'demo', '--json'))[0].stages;
-  assert.deepEqual(rows.slice(0, 3).map((r) => r.valid), [true, true, true], 'nothing confirmed is lost');
-  assert.equal(ws.read('design-system/versions/v1/rules/system.json').version, 1);
-  assert.equal(ws.read('design-system/versions/v1/look/look.json').brand.colours.value, 'blue and white');
-  assert.equal(fs.existsSync(path.join(live, 'system.json')), false);
-  assert.equal(ws.read(`${SYS('demo')}/system.json`).version, 1);
-  assert.equal(ws.read(`${LOOK('demo')}/tokens.json`).color.primary, '#1d4ed8');
-  assert.equal(nextOf(ws, 'demo').stage, 'wireframes');
-});
-
-test('a solution whose design direction held the whole system keeps its work and gains the visual stage', () => {
-  const ws = workspace();
-  ws.must('init', 'demo', '--name', 'Demo');
-  confirmSpec(ws, 'demo');
-  confirmDirection(ws, 'demo', 1);
-  confirmTasks(ws, 'demo');
-  confirmWireframes(ws, 'demo');
-  // Put the workspace back into the eight-stage layout: published versions and
-  // the solution's copy hold rules and look together, the direction holds the
-  // visual direction and the solution's tokens, and the prototype is under way.
-  const v1 = path.join(ws.root, 'design-system', 'versions', 'v1');
-  fs.rmSync(v1, { recursive: true });
-  writeWholeSystem(v1, 'demo');
-  fs.rmSync(path.join(ws.root, SYS('demo')), { recursive: true });
-  writeWholeSystem(path.join(ws.root, SYS('demo')), 'demo');
-  fs.rmSync(path.join(ws.root, 'demo/design/visual'), { recursive: true, force: true });
-  ws.write('demo/design/direction/visual.md', '# Visual direction\n');
-  ws.write('demo/design/direction/tokens.json', { color: { highlight: '#fde047' } });
-  ws.write('demo/design/direction/system-lock.json', { version: 1, digest: 'digest-of-the-whole-copy' });
-  const profile = path.join(ws.root, 'profile.md');
-  fs.writeFileSync(profile, fs.readFileSync(profile, 'utf8').replace('Tone of voice: open', 'Tone of voice: plain and direct'));
-  const state = ws.read('demo/state.json');
-  delete state.stages['visual-system'];
-  delete state.accepted_words; // a state from before confirmations were checked against the user's messages
-  state.stages.prototype = { ...state.stages.prototype, status: 'in_progress', round: 1 };
-  ws.write('demo/state.json', state);
-  ws.fromElsewhere();
-
-  const rows = JSON.parse(ws.must('status', 'demo', '--json'))[0].stages;
-  assert.deepEqual(rows.slice(0, 4).map((r) => r.valid), [true, true, true, true], 'direction, tasks and wireframes stand');
-  assert.equal(rows[4].id, 'visual-system');
-  assert.equal(rows[4].status, 'pending');
-  assert.equal(rows[5].status, 'stale', 'the prototype runs again after the new stage');
-
-  // The look moved out of the direction, with the visual direction and the solution's tokens.
-  assert.equal(fs.existsSync(path.join(ws.root, SYS('demo'), 'tokens.json')), false);
-  assert.equal(ws.read(`${SYS('demo')}/system.json`).brand.colours, undefined);
-  assert.equal(ws.read(`${LOOK('demo')}/look.json`).brand.colours.value, 'blue and white');
-  assert.equal(ws.read(`${LOOK('demo')}/tokens.json`).color.primary, '#1d4ed8');
-  assert.ok(fs.existsSync(path.join(ws.root, 'demo/design/visual/visual.md')));
-  assert.equal(ws.read('demo/design/visual/tokens.json').color.highlight, '#fde047');
-  assert.equal(ws.read('design-system/versions/v1/look/look.json').version, 1);
-  assert.equal(ws.read('demo/design/visual/system-lock.json').version, 1);
-
-  // The new stage starts from the look the solution already had, and publishes nothing new.
-  const next = nextOf(ws, 'demo');
-  assert.equal(next.stage, 'visual-system');
-  assert.match(next.instruction, /already has a look/);
-  assert.match(ws.must('begin', 'demo', 'visual-system'), /was written before the design system had its six layers[^]*tokens\.json \(every value is now a primitive, and every name a semantic token that points at it/);
-  // Every name the flat tokens had stays, so nothing generated from them changes its name.
-  const moved = ws.read(`${LOOK('demo')}/tokens.json`);
-  assert.equal(moved.primitive.color.primary, '#1d4ed8');
-  assert.equal(moved.semantic.color.primary.value, '{primitive.color.primary}');
-  assert.equal(moved.semantic.color.highlight.value, '{primitive.color.highlight}', 'the solution\'s own token is a token of the system now');
-  assert.ok(!fs.existsSync(path.join(ws.root, 'demo/design/visual/tokens.json')), 'and its own file is gone');
-  // The phase cannot be handed in on the old look alone: the steps of the design system are built on it.
-  ws.plain = true;
-  assert.match(ws.run('submit', 'demo', 'visual-system').out, /REFUSED[^]*Step 3 of 6 \(Component list\) is not confirmed/);
-  // The Head of Design builds them, keeping every token the old look had and saying what each is for.
-  const said = (t) => ({ ...t, foundation: 'colour', means: 'A colour the earlier look already had.', use_when: 'Where the earlier screens used it.', never_when: 'For anything new: the tokens made for this look serve that.' });
-  const kept = { color: { primary: said(moved.semantic.color.primary), highlight: said(moved.semantic.color.highlight) }, space: { 1: { ...said(moved.semantic.space[1]), foundation: 'spacing' } } };
-  const tokens = { primitive: { ...F.TOKENS.primitive, color: moved.primitive.color, space: moved.primitive.space }, semantic: { ...F.TOKENS.semantic, color: { ...F.TOKENS.semantic.color, ...kept.color }, space: { ...F.TOKENS.semantic.space, ...kept.space } }, component: F.TOKENS.component };
-  writeLook(ws, 'demo', 2, { tokens });
-  // A token the published look held stays, used here or not: another product may use it. The solution's own token that nothing uses is taken out.
-  assert.throws(() => passSteps(ws, 'demo'), /Step 6 of 6[^]*These tokens are used by no component, serve no meaning and arrange nothing: semantic\.color\.highlight\./);
-  delete tokens.semantic.color.highlight;
-  delete tokens.primitive.color.highlight;
-  writeLook(ws, 'demo', 2, { tokens });
-  passSteps(ws, 'demo');
-  assert.match(ws.must('submit', 'demo', 'visual-system'), /becomes version 2/);
-  assert.match(passAndConfirm(ws, 'demo', 'visual-system'), /version 2 is published \(it only adds/);
-  assert.equal(nextOf(ws, 'demo').stage, 'prototype');
-  assert.deepEqual(ws.read('design-system/index.json').versions.map((v) => v.version), [1, 2]);
-});
-
 test('message wording is written with the wireframes, and tokens and wording are generated', () => {
   const ws = workspace();
   ws.must('init', 'demo', '--name', 'Demo');
@@ -442,7 +308,7 @@ test('message wording is written with the wireframes, and tokens and wording are
 
   // Wireframes: every message needs its wording in every language.
   ws.must('begin', 'demo', 'wireframes');
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   writeTexts(ws, 'demo', 3);
   let r = ws.run('submit', 'demo', 'wireframes');
   assert.ok(!r.ok);
@@ -455,14 +321,13 @@ test('message wording is written with the wireframes, and tokens and wording are
   writeTexts(ws, 'demo');
   ws.must('submit', 'demo', 'wireframes');
   passAndConfirm(ws, 'demo', 'wireframes');
-  // The wording file does not count as a screen showing the message.
-  assert.equal(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.wireframes.messages.length, ALL_COVERS.length);
+  // Every message is shown by a mark of the wireframes.
+  assert.equal(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.wireframes.messages.length, 0);
 
   // Prototype: a token file of its own is refused, and the generated files are the orchestrator's, whatever stood there.
   confirmVisual(ws, 'demo', 2);
   ws.must('begin', 'demo', 'prototype');
-  put(ws, 'demo', F.prototypeFiles());
-  ws.write('demo/design/usability-test.md', '# Test\n');
+  writePrototype(ws, 'demo');
   ws.write('demo/design/prototype/tokens.json', { color: { highlight: '#fde047' } });
   assert.match(ws.run('submit', 'demo', 'prototype').out, /REFUSED: design\/prototype\/tokens\.json adds tokens for the prototype alone\. Every look value comes from the design system/);
   fs.rmSync(path.join(ws.root, 'demo/design/prototype/tokens.json'));
@@ -535,8 +400,12 @@ test('message wording is written with the wireframes, and tokens and wording are
   assert.match(fs.readFileSync(path.join(ws.dir, 'app/tokens.css'), 'utf8'), /--color-action: var\(--primitive-blue-700\);/);
   assert.match(fs.readFileSync(path.join(ws.dir, 'app/components.css'), 'utf8'), /\[data-ds="button"\]/);
   ws.must('submit', 'demo', 'build');
-  // The generated file does not count as the code using a message.
-  assert.ok(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.build.messages_not_in_code.includes(msgId(ALL_COVERS.length - 1)));
+  // The generated file does not count as the code using a message: taken out of the code, a message is missing, though the generated file still holds it.
+  const last = msgId(ALL_COVERS.length - 1);
+  const strip = (dir) => { for (const d of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, d.name); if (d.isDirectory()) strip(f); else if (f !== path.join(ws.dir, 'app/messages.json')) { const t = fs.readFileSync(f, 'utf8'); if (t.includes(last)) fs.writeFileSync(f, t.split(last).join('a message')); } } };
+  strip(path.join(ws.dir, 'app'));
+  assert.ok(fs.readFileSync(path.join(ws.dir, 'app/messages.json'), 'utf8').includes(last));
+  assert.ok(JSON.parse(ws.must('trace', 'demo', '--json')).gaps.build.messages_not_in_code.includes(last));
 });
 
 test('after a failed round, auditors who passed are carried, except the domain guardian', () => {
@@ -546,14 +415,14 @@ test('after a failed round, auditors who passed are carried, except the domain g
   confirmDirection(ws, 'demo', 1);
   confirmTasks(ws, 'demo');
   ws.must('begin', 'demo', 'wireframes');
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE);
   writeTexts(ws, 'demo');
   ws.must('submit', 'demo', 'wireframes');
   record(ws, 'demo', 'wireframes', 'design-auditor');
   record(ws, 'demo', 'wireframes', 'domain-guardian');
   assert.match(record(ws, 'demo', 'wireframes', 'usability-auditor', 'fail'), /These audit again: usability-auditor, domain-guardian\./);
 
-  ws.write('demo/design/wireframes/index.html', '<!doctype html><title>wireframes, fixed</title>');
+  ws.write('demo/design/wireframes/index.html', WIREFRAME_PAGE.replace('<h1>', '<h1>Fixed: '));
   assert.match(ws.must('submit', 'demo', 'wireframes'), /carried, not audited again: design-auditor/);
   const next = nextOf(ws, 'demo');
   assert.deepEqual(next.waiting, ['usability-auditor', 'domain-guardian']);

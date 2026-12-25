@@ -41,7 +41,7 @@ Read the trace in the brief first. Each architecture gap is a finding unless the
 2. Compare. A harm you found that the plan does not name, and the architecture does not answer in a line, is a finding.
 3. For each risk of the plan: the harm names an item of the spec, and that item exists. `prevented_by` names a place in the product that the architecture defines. Follow each path into the product that could cause the harm and say whether it passes that place. One that does not is a finding.
 4. Each risk is covered by a slice, so that it is built and proven.
-5. For each failure the fifth question finds, the architecture says what is lost, who notices and how, how it comes back, and whether coming back has been tried or is only described. An answer that leaves one of the four out is a finding. Where the plan's `release` answers the same under `failure`, the two agree.
+5. For each failure the fifth question finds, the architecture says what is lost, who notices and how, how it comes back, and whether coming back has been tried or is only described. An answer that leaves one of the four out is a finding. Where the plan's `release` answers the same under `when_it_fails`, the two agree.
 
 A design that cannot satisfy a rule or a part of the interface as specified is an upstream finding against the stage that holds the conflict.
 
@@ -62,4 +62,4 @@ Your task message then names the stage `architecture-found` instead. An existing
 - Form your findings from the artifacts before you read any maker report. A maker's claim is not evidence.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md`. Your final message is three lines and nothing else: the verdict, the three counts, and the path of the report. The orchestrator reads the verdict and the counts from the file itself, and nobody retypes them.

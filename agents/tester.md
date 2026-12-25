@@ -103,7 +103,7 @@ Your task message then names the stage `architecture-found` instead. An existing
 - Your first report of a round stands. The orchestrator refuses a second one, so finish checking before you write the verdict.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report where the sections above say and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report where the sections above say. Your final message is three lines and nothing else: the verdict, the three counts, and the path of the report. The orchestrator reads the verdict and the counts from the file itself, and nobody retypes them.
 
 ## The guidebook
 
@@ -113,5 +113,4 @@ The user checks the product by following the walks of phase 1 on it, and after e
 - `prepare` names one command, kept among your tests, that puts the sample data of the walks in place in a fresh copy of the product: the people of the cast, their balances, whatever each walk starts from. The walks are followed in the order of the file, so a walk leaves the data fit for those after it.
 - What must show after each step is not yours to write: the orchestrator takes it from `design/wireframes/guide.json`. When the product does not get there, the product is at fault and your verdict is fail; when the wireframes' file is wrong, your verdict is upstream.
 - Everything a route acts on has a name a person can be told. A thing with none is a finding against the product.
-
-When your task message says the guidebook is being caught up, the build is confirmed and stays as it is: you write the route and the sample data command, and nothing else changes.
+- For a product used by commands, every action of a route begins with the product's own command, the `run_command` of the build plan, and nothing else is run in a step: what was saved is shown through the product too. A command that ends in an error fails the step, unless the story has the product refuse or something go wrong there. Each step is checked against something: where phase 4 says the person is after it, or an `expect` on an action with words the product prints.

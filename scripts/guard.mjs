@@ -42,6 +42,7 @@ async function main() {
     if (!input || typeof input !== 'object') { input = {}; throw new Error('what the hook was given is not an object'); }
     outcome = await ask(mode, input);
   } catch (e) { outcome = { error: line(e) }; }
+  if (mode === 'wrote') process.exit(0); // after the fact: nothing to refuse
   if (mode === 'prompt') await onPrompt(input, outcome);
   else if (outcome.error) broken(input, outcome.error);
   else if (outcome.refusal) refuse(outcome.refusal);
@@ -97,8 +98,8 @@ function readPass() {
 // folders below. When that cannot be told either, the answer is yes.
 function nearWorkspace(input) {
   try {
-    const is = (dir) => (path.basename(dir) === 'workshop' && fs.existsSync(path.join(dir, '.workshop-root'))) || (path.basename(dir) === 'factory' && fs.existsSync(path.join(dir, '.factory-root')));
-    const holds = (dir) => is(dir) || is(path.join(dir, 'workshop')) || is(path.join(dir, 'factory'));
+    const is = (dir) => path.basename(dir) === 'workshop' && fs.existsSync(path.join(dir, '.workshop-root'));
+    const holds = (dir) => is(dir) || is(path.join(dir, 'workshop'));
     const cwd = path.resolve(String(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()));
     const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
     const file = ti.file_path || ti.notebook_path;

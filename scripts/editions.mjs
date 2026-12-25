@@ -21,10 +21,10 @@ export const EDITIONS_DIRNAME = 'editions';
 export const BASE = 'base';
 export const BASE_NAME = 'Base';
 export const EXPORT_MARKER = '.workshop-export.json';
-export const EXPORT_MARKERS = [EXPORT_MARKER, '.factory-export.json']; // the second is what exports made before version 0.14 hold
+export const EXPORT_MARKERS = [EXPORT_MARKER];
 // The mark of a copy that "run" made for trying. It is never a delivery.
 export const RUN_MARKER = '.workshop-run.json';
-export const RUN_MARKERS = [RUN_MARKER, '.factory-run.json'];
+export const RUN_MARKERS = [RUN_MARKER];
 const EDITION_KEYS = ['edition', 'name', 'for', 'extensions', 'settings', 'notes'];
 
 const slash = (p) => p.split(path.sep).join('/');

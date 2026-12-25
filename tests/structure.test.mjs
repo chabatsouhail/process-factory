@@ -187,10 +187,15 @@ test('the build runs in sprints: one slice at a time, checked before the next, a
   ws.project('app/DEPLOY.md', 'Deployment guide. '.repeat(30));
   ws.must('submit', 'demo', 'build');
   next = nextOf(ws, 'demo');
-  assert.deepEqual(next.waiting, ['tester', 'code-reviewer', 'usability-auditor', 'design-auditor', 'domain-guardian']);
+  // The Senior Software Engineer reads the QA Engineer's tests, so it is dispatched after that verdict.
+  assert.deepEqual(next.waiting, ['tester', 'usability-auditor', 'design-auditor', 'domain-guardian']);
+  assert.deepEqual(next.later, ['code-reviewer']);
   writeProof(ws, 'demo', prove);
   ws.must('prove', 'demo');
   for (const a of next.waiting) record(ws, 'demo', 'build', a);
+  next = nextOf(ws, 'demo');
+  assert.deepEqual([next.action, next.waiting], ['audit', ['code-reviewer']]);
+  record(ws, 'demo', 'build', 'code-reviewer');
   next = nextOf(ws, 'demo');
   assert.equal(next.action, 'confirm');
   assert.equal(next.review_page, 'workshop/demo/review/build/index.html');
@@ -233,11 +238,11 @@ test('every phase gets a review page made from its files, and nobody edits it', 
   confirmSpec(ws, 'demo');
   const spec = ws.read('demo/spec.json');
 
-  // Phase 1: the process can be walked step by step, and what waits for a yes is on top.
+  // Phase 1: the process can be walked step by step, and where each statement comes from is on the page.
   let html = page(ws, 'spec');
   assert.match(html, /<title>Demo: Discovery and Requirements<\/title>/);
   assert.match(html, /Confirmed by Tester on \d{4}-\d\d-\d\d: “Yes, confirmed\.”/, 'the page is written again at the confirmation');
-  for (const label of ['The goal', 'Walk the process', 'Roles', 'Record lifecycle', 'Rules', 'Exceptions', 'Waiting for your yes', 'How it was checked']) assert.ok(html.includes(`data-label="${label}"`), `no tab "${label}"`);
+  for (const label of ['The goal', 'Walk the process', 'Roles', 'Record lifecycle', 'Rules', 'Exceptions', 'Where it all comes from', 'How it was checked']) assert.ok(html.includes(`data-label="${label}"`), `no tab "${label}"`);
   const step = spec.workflows[0].steps[0];
   assert.ok(html.includes(`data-title="${step.id} ${step.name}"`), 'every step is a card');
   assert.ok(html.includes(spec.exceptions[0].name) && html.includes(spec.rules[0].statement.slice(0, 40).replace(/&/g, '&amp;')));
@@ -277,9 +282,10 @@ test('every phase gets a review page made from its files, and nobody edits it', 
   let next = nextOf(ws, 'demo');
   assert.equal(next.action, 'confirm');
   assert.equal(next.review_page, 'workshop/demo/review/tasks/index.html');
-  assert.match(next.instruction, /review page/);
+  assert.match(next.message, /Open this page to look at it, try it and comment on it: workshop\/demo\/review\/tasks\/index\.html/);
   html = page(ws, 'tasks');
-  for (const t of ['TK-01 Open a case', 'TK-02 Close a case', 'TK-03 Find a case']) assert.ok(html.includes(`data-title="${t}`), `no card for ${t}`);
+  // The cards are the tasks of design/tasks.json: the text beside it is written from them.
+  for (const t of ws.read('demo/design/tasks.json').tasks.map((k) => `${k.id} ${k.name}`)) assert.ok(html.includes(`data-title="${t}`), `no card for ${t}`);
   assert.ok(html.includes(`data-tags="${human.name}"`), 'a task is tagged with the role that does it');
   assert.ok(html.includes('Edge cases in this task') && html.includes(ex.name), 'the exceptions a task names are spelled out');
   assert.match(html, /This task names no exception of the process\./);
@@ -292,7 +298,7 @@ test('every phase gets a review page made from its files, and nobody edits it', 
   ws.must('begin', 'demo', 'wireframes');
   ws.write('demo/design/wireframes/wire.css', '.box { border: 1px solid #999; }');
   ws.write('demo/design/wireframes/index.html', '<!doctype html><title>All screens</title><link rel="stylesheet" href="wire.css"><a href="cases/new.html">New case</a>');
-  ws.write('demo/design/wireframes/cases/new.html', '<!doctype html><title>New case</title><link rel="stylesheet" href="../wire.css"><body data-task="TK-01"><a href="../index.html">Back</a><script>var s = "</script" + ">";</script></body>');
+  ws.write('demo/design/wireframes/cases/new.html', '<!doctype html><title>New case</title><link rel="stylesheet" href="../wire.css"><body data-task="TK-01"><main data-place="PL-01"><a href="../index.html">Back</a></main><script>var s = "</script" + ">";</script></body>');
   writeTexts(ws, 'demo');
   ws.must('submit', 'demo', 'wireframes');
   passAndConfirm(ws, 'demo', 'wireframes');
@@ -429,7 +435,9 @@ test('on a new machine the progress record is compared with the one last saved o
   const spec = { tool_input: { file_path: path.join(b.root, 'demo/spec.json') } };
   assert.match(b.guard('edit', spec), /has not been compared with the last saved one yet[^"]*sync/, 'nothing is written before the record is checked');
   assert.doesNotMatch(b.must('next', 'demo'), /progress record/);
-  assert.equal(b.git('status', '--porcelain').stdout.trim(), '');
+  // Nothing but the task the orchestrator wrote for the maker, which is saved with the next step.
+  assert.equal(b.git('status', '--porcelain').stdout.trim(), '?? workshop/demo/reports/');
+  assert.deepEqual(fs.readdirSync(path.join(b.root, 'demo/reports/spec')), ['task-spec-writer-r1.md']);
   assert.ok(!denied(b.guard('edit', spec)));
   // Changed on this machine, before it ever wrote one of its own: also after it was compared once.
   const good = fs.readFileSync(file(b), 'utf8');
@@ -466,9 +474,17 @@ test('on a new machine the progress record is compared with the one last saved o
   // The user can say that the one here is right.
   const c = session('thread-c');
   forge(c);
+  // What they wrote before the change was shown is not about it.
   c.say('Yes, that record is right.');
+  let r = c.run('accept-state', 'demo', '--by', 'Tester', '--words', 'Yes, that record is right.');
+  assert.ok(!r.ok);
+  assert.match(r.out, /Against the last save[^]*differs in this:\n- [^\n]*Discovery and Requirements[^\n]*\n[^]*REFUSED: This change is reported only now/);
   assert.ok(!c.run('next', 'demo').ok);
-  c.must('accept-state', 'demo', '--by', 'Tester', '--words', 'that record is right');
+  r = c.run('accept-state', 'demo', '--by', 'Tester', '--words', 'Yes, that record is right.');
+  assert.match(r.out, /REFUSED/, 'still the words from before');
+  c.say('I have read the differences. Take the record as it stands here.');
+  assert.match(c.run('accept-state', 'demo', '--by', 'Tester', '--words', 'take the record').out, /a piece cut out of what the user wrote/);
+  c.must('accept-state', 'demo', '--by', 'Tester', '--words', 'Take the record as it stands here.');
   c.must('status', 'demo');
   assert.ok(on('main').length > 2);
 });
@@ -482,33 +498,6 @@ test('a session that may only push its own branch still gets the work onto the s
   assert.match(out, /NOT PUSHED to origin, branch main: .*Pushed to branch claude\/thread-a instead, so the work is on the server, but a new session will not find it on main until that branch has it\. Tell the user\./);
   assert.equal(on('claude/thread-a')[0], 'Demo: solution created (not confirmed)');
   assert.deepEqual(on('main'), ['Start']);
-});
-
-test('a phase that gains an auditor while it waits for the user is audited by them first', () => {
-  const ws = workspace();
-  ws.must('init', 'demo', '--name', 'Demo');
-  confirmSpec(ws, 'demo');
-  confirmDirection(ws, 'demo', 1);
-  ws.must('begin', 'demo', 'tasks');
-  ws.write('demo/design/tasks.md', '# Tasks\n');
-  ws.write('demo/design/information-architecture.md', '# IA\n');
-  ws.must('submit', 'demo', 'tasks');
-  for (const a of nextOf(ws, 'demo').waiting) record(ws, 'demo', 'tasks', a);
-  assert.equal(nextOf(ws, 'demo').action, 'confirm');
-  // As a version before this one left it: ready, without the UX Researcher's audit.
-  for (const name of ['state.json', 'state.json.bak']) {
-    const file = path.join(ws.root, 'demo', name);
-    if (!fs.existsSync(file)) continue;
-    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-    state.stages.tasks.audits = state.stages.tasks.audits.filter((x) => x.agent !== 'usability-auditor');
-    fs.writeFileSync(file, JSON.stringify(state, null, 2));
-  }
-  ws.fromElsewhere();
-  const next = nextOf(ws, 'demo');
-  assert.equal(next.action, 'audit');
-  assert.deepEqual(next.waiting, ['usability-auditor']);
-  ws.say('Yes, confirmed.');
-  assert.ok(!ws.run('confirm', 'demo', 'tasks', '--by', 'Tester', '--words', 'Yes, confirmed.').ok);
 });
 
 test('the names the user sees are the professional ones, everywhere the workshop speaks', () => {

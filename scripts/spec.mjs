@@ -2,6 +2,7 @@
 // A spec is plain JSON so that agents and scripts read the same source of truth.
 
 import { readDevice, deviceNames, DEVICES_HELP } from './screens.mjs';
+import { SPEC_FORMAT, pointsOf, questionsOf } from './points.mjs';
 
 const PREFIX = {
   outcomes: 'O', actors: 'A', entities: 'E', events: 'EV', workflows: 'W',
@@ -10,15 +11,10 @@ const PREFIX = {
 const PLACEHOLDER = /^\s*(todo|tbd|to be defined|n\/a\?|\?+|…|\.{3,}|xxx+)\s*$/i;
 const VAGUE = /\b(etc\.?|and so on|as needed|if needed|if necessary|as appropriate|appropriate(ly)?|usually|normally|sometimes|generally|quickly|soon|in time|timely|various|several|some cases|in general|si n[ée]cessaire|g[ée]n[ée]ralement|parfois|rapidement|normalement|le cas [ée]ch[ée]ant)(?![\w-])/i;
 const ACTOR_KINDS = ['human', 'system', 'scheduled', 'external'];
-// The kind of a rule is a word of the product's own. What the workshop needs
-// to know about a rule is asked directly: who enforces it, and whether it can
-// refuse an action ("refuses"). These four kinds are how a spec written
-// before that question existed said that a rule can refuse.
-const REFUSING_KINDS = new Set(['validation', 'permission', 'constraint', 'policy']);
 // Rules the system enforces that can refuse an action. Each needs a message
 // the person reads when it does.
 export function refusingRules(spec) {
-  return arr(spec && spec.rules).filter((r) => r && (r.enforced_by === 'system' || r.enforced_by === 'both') && (typeof r.refuses === 'boolean' ? r.refuses : REFUSING_KINDS.has(r.kind))).map((r) => r.id);
+  return arr(spec && spec.rules).filter((r) => r && (r.enforced_by === 'system' || r.enforced_by === 'both') && r.refuses === true).map((r) => r.id);
 }
 // Three questions every product is asked beyond its steps. Each is answered
 // in the spec by the items that hold the answer, or by "nothing" with the
@@ -148,9 +144,8 @@ export function takeoverMark(mark) {
 // Every such mark in a spec: [{ where, n, kind, why, statement, touches }].
 export function takeoverMarks(spec) {
   const out = [];
-  const goal = (spec && spec.goal) || {};
-  if (goal.takeover && typeof goal.takeover === 'object') out.push({ where: 'goal', ...goal.takeover, statement: text(goal.statement) });
-  for (const a of arr(spec && spec.assumptions)) if (a && a.takeover && typeof a.takeover === 'object') out.push({ where: a.id, ...a.takeover, statement: text(a.statement) });
+  for (const p of pointsOf(spec)) if (p.item && p.item.takeover && typeof p.item.takeover === 'object') out.push({ where: p.key, ...p.item.takeover, statement: p.text });
+  for (const q of arr(spec && spec.open_questions)) if (q && q.takeover && typeof q.takeover === 'object') out.push({ where: q.id, ...q.takeover, statement: text(q.question) });
   return out;
 }
 
@@ -228,7 +223,6 @@ export function checkSpec(spec, { whole = true } = {}) {
   if (!text(goal.problem)) err('goal.problem', 'The problem the product solves is not stated.');
   if (!text(goal.statement)) err('goal.statement', 'The product goal (what it must achieve) is not stated.');
   if (!arr(goal.success_measures).length) err('goal.success_measures', 'Nothing says how anyone will know the goal is reached.');
-  if (text(goal.statement) && !text(goal.confirmed_words) && !takeoverMark(goal.takeover)) blockers.push({ where: 'goal', message: `Product goal not yet confirmed in the user's own words: ${text(goal.statement)}` });
   const tech = spec.technology || {};
   const platform = text(tech.platform);
   if (!platform || /^open$/i.test(platform)) err('technology.platform', 'Where the product runs is not decided. Say it in plain words (a website, a phone app, a program in a terminal and a service other programs call are four of many possible answers). It follows from where and on what each actor works, and the whole design depends on it.');
@@ -237,10 +231,10 @@ export function checkSpec(spec, { whole = true } = {}) {
   // where, and how they give and receive information. Not picked from a list.
   if (!text(tech.interface)) {
     const message = 'Whether the product has an interface is not decided. Answer in plain words: does anyone or anything interact with this product, who or what, and how do they give it something and get something back? An interface is any point where someone, or something, exchanges with the product. It does not have to be a screen. The design phases follow this answer.';
-    if (Number(spec.workshop_spec) >= 2) err('technology.interface', message); else warn('technology.interface', message);
+    err('technology.interface', message);
   }
   // The devices say at which sizes every screen is opened and read.
-  arr(tech.devices).forEach((d, i) => { const { problem } = readDevice(d); if (problem) (typeof d === 'string' ? warn : err)(`technology.devices[${i}]`, problem); });
+  arr(tech.devices).forEach((d, i) => { const { problem } = readDevice(d); if (problem) err(`technology.devices[${i}]`, problem); });
   if (!arr(tech.devices).length) warn('technology.devices', `No device is named, so a product with screens is looked at as a phone and as a computer. ${DEVICES_HELP}`);
   if (!text(tech.stack) || /^open$/i.test(text(tech.stack))) warn('technology.stack', 'Stack is open. The Solution Architect will propose one at the architecture stage unless the user or the workshop profile names it.');
 
@@ -395,7 +389,7 @@ export function checkSpec(spec, { whole = true } = {}) {
     if (!text(r.kind)) warn(r.id, 'Rule has no kind: one word of this product\'s own for what sort of rule it is.');
     if ((r.enforced_by === 'system' || r.enforced_by === 'both') && typeof r.refuses !== 'boolean') {
       const message = 'Rule does not say whether it can refuse an action ("refuses": true or false). A rule that can refuse needs a message the person reads when it does.';
-      if (Number(spec.workshop_spec) >= 3) err(r.id, message); else if (!REFUSING_KINDS.has(r.kind)) warn(r.id, message);
+      err(r.id, message);
     }
     if (!ENFORCERS.includes(r.enforced_by)) err(r.id, `Rule must say who enforces it: ${ENFORCERS.join(', ')}.`);
     if (r.variability && !VARIABILITY.includes(r.variability)) err(r.id, `Variability must be one of: ${VARIABILITY.join(', ')}.`);
@@ -429,22 +423,22 @@ export function checkSpec(spec, { whole = true } = {}) {
   for (const [key, q] of Object.entries(WIDER_QUESTIONS)) {
     const a = wider[key] && typeof wider[key] === 'object' ? wider[key] : {};
     const found = arr(a.found);
-    const say = (message) => { if (Number(spec.workshop_spec) >= 3) err(`wider.${key}`, message); else warn(`wider.${key}`, message); };
+    const say = (message) => err(`wider.${key}`, message);
     for (const id of found) if (!q.holds.some((kind) => has(kind, id))) err(`wider.${key}`, `"found" names "${id}", which is not one of this spec's ${q.held}.`);
     if (found.length && text(a.nothing)) err(`wider.${key}`, 'Says both what was found and that there is nothing.');
     if (!found.length && text(a.nothing).length < 20) say(`Not answered: ${q.question} Put the answers into the spec as ${q.held} and name them here ("found": [ids]), or say "nothing" with the reason, from what the user said.`);
   }
 
-  // Assumptions and open questions.
-  // Domain knowledge the user has not stated is an assumption, and an
-  // assumption the user has not confirmed is a gap.
+  // An assumption is a statement like any other: the team proposes it, and
+  // the user answers it on the review page.
   for (const a of arr(spec.assumptions)) {
     if (!text(a.statement)) err(a.id, 'Assumption has no statement.');
     for (const about of arr(a.about)) if (!anyId(about)) warn(a.id, `Assumption is about unknown id "${about}".`);
-    if (takeoverMark(a.takeover)) continue;
-    if (!a.confirmed) blockers.push({ where: a.id, message: `Unconfirmed assumption: ${text(a.statement)}` });
-    else if (!text(a.confirmed_words)) blockers.push({ where: a.id, message: `Assumption marked confirmed without the user's own words (confirmed_words): ${text(a.statement)}` });
   }
+  // The measures of success and what is left out are statements too.
+  arr(goal.success_measures).forEach((m, i) => { if (!m || typeof m !== 'object' || !text(m.statement)) err(`goal.success_measures[${i}]`, 'A measure of success reads { "id": "M-01", "statement": "<how anyone will know>", "from": {...} }.'); else if (!/^M-\d{2,}$/.test(text(m.id))) err(`goal.success_measures[${i}]`, `Id "${text(m.id)}" should look like M-01.`); });
+  arr(sol.out_of_scope).forEach((m, i) => { if (!m || typeof m !== 'object' || !text(m.statement)) err(`solution.out_of_scope[${i}]`, 'A thing left out on purpose reads { "id": "OUT-01", "statement": "<what the product does not do>", "from": {...} }.'); else if (!/^OUT-\d{2,}$/.test(text(m.id))) err(`solution.out_of_scope[${i}]`, `Id "${text(m.id)}" should look like OUT-01.`); });
+  for (const r of arr(spec.rules)) if (r && r.care !== undefined && r.care !== true) err(r.id, '"care" is true, or it is not there.');
 
   // Vague wording hides missing domain knowledge.
   const vague = (where, value) => {
@@ -456,9 +450,9 @@ export function checkSpec(spec, { whole = true } = {}) {
   for (const { step } of stepIndex.values()) { vague(step.id, step.action); vague(step.id, step.decision); }
   for (const o of arr(spec.outcomes)) vague(o.id, o.statement);
   vague('goal.statement', goal.statement);
-  for (const q of arr(spec.open_questions)) {
-    if (!text(q.question)) err(q.id, 'Open question has no question.');
-    if (q.blocking !== false && !text(q.answer)) blockers.push({ where: q.id, message: `Unanswered question: ${text(q.question)}` });
+  for (const q of questionsOf(spec)) {
+    if (!q.question) err(q.id, 'Open question has no question.');
+    if (!q.answer && !takeoverMark(arr(spec.open_questions).find((x) => x && x.id === q.id).takeover)) blockers.push({ where: q.id, message: `Unanswered question: ${q.question}` });
   }
 
   // Extensions: named, standing apart, and a product that is whole without them.
@@ -477,8 +471,8 @@ export function checkSpec(spec, { whole = true } = {}) {
     outcomes: ids.O.length, actors: ids.A.length, entities: ids.E.length, events: ids.EV.length,
     workflows: ids.W.length, steps: ids.S.length, transitions: ids.T.length, rules: ids.R.length,
     records: ids.RC.length, exceptions: ids.EX.length, config: ids.C.length, extensions: ids.X.length,
-    assumptions_unconfirmed: arr(spec.assumptions).filter((a) => !a.confirmed).length,
-    open_questions: arr(spec.open_questions).filter((q) => !text(q.answer)).length,
+    assumptions: ids.AS.length, points: pointsOf(spec).length,
+    open_questions: questionsOf(spec).filter((q) => !q.answer).length,
   };
   return { ok: errors.length === 0 && blockers.length === 0, errors, blockers, warnings, stats };
 }
@@ -500,13 +494,13 @@ export function renderSpec(spec, lockLine) {
   out.push('## Summary', '', sol.summary || '_Missing._', '');
   out.push('**How it is done today:** ' + (sol.current_process || '_missing_'), '');
   out.push('**How it will be done with the product:** ' + (sol.target_process || '_missing_'), '');
-  if (arr(sol.out_of_scope).length) out.push('**Out of scope:**', '', list(sol.out_of_scope));
+  if (arr(sol.out_of_scope).length) out.push('**Out of scope:**', '', list(arr(sol.out_of_scope).map((m) => `${text(m && m.id)} ${text(m && m.statement)}`)));
   const goal = spec.goal || {};
   out.push('## Product goal', '');
   out.push('**Problem:** ' + (goal.problem || '_missing_'), '');
   out.push('**Goal:** ' + (goal.statement || '_missing_'), '');
-  out.push('**Reached when:**', '', list(goal.success_measures));
-  out.push(goal.confirmed_words ? `Confirmed by the user: "${goal.confirmed_words}"` : takeoverMark(goal.takeover) ? `Chosen for the user by the Product Manager during takeover ${goal.takeover.n}, because: ${goal.takeover.why}` : '_Not yet confirmed by the user._', '');
+  out.push('**Reached when:**', '', list(arr(goal.success_measures).map((m) => `${text(m && m.id)} ${text(m && m.statement)}`)));
+  if (takeoverMark(goal.takeover)) out.push(`Chosen for the user by the Product Manager during takeover ${goal.takeover.n}, because: ${goal.takeover.why}`, '');
   out.push('## Technology', '');
   out.push(table(['Item', 'Decision'], [
     ['Where it runs', `${tech.platform || 'open'}${tech.platform_reason ? ' (' + tech.platform_reason + ')' : ''}`],
@@ -559,20 +553,20 @@ export function renderSpec(spec, lockLine) {
   const owners = extensionOwners(spec);
   out.push(table(['Id', 'Extension', 'What it adds', 'What belongs to it'], arr(spec.extensions).map((x) => [x.id, x.name, x.description || '', [...owners].filter(([, o]) => o === x.id).map(([id]) => id).join(', ')])));
   out.push('## Assumptions', '');
-  out.push(table(['Id', 'Assumption', 'About', 'Confirmed'], arr(spec.assumptions).map((a) => [a.id, a.statement, arr(a.about).join(', '), a.confirmed ? 'yes' : takeoverMark(a.takeover) ? `decided for the user in takeover ${a.takeover.n} (${a.takeover.kind}): ${a.takeover.why}` : 'no'])));
+  out.push(table(['Id', 'Assumption', 'About', 'Decided in a takeover'], arr(spec.assumptions).map((a) => [a.id, a.statement, arr(a.about).join(', '), takeoverMark(a.takeover) ? `takeover ${a.takeover.n} (${a.takeover.kind}): ${a.takeover.why}` : ''])));
   out.push('## Open questions', '');
-  out.push(table(['Id', 'Question', 'About', 'Blocking', 'Answer'], arr(spec.open_questions).map((q) => [q.id, q.question, arr(q.about).join(', '), q.blocking === false ? 'no' : 'yes', q.answer || ''])));
+  out.push(table(['Id', 'Question', 'Kind', 'About', 'Their answer'], questionsOf(spec).map((q) => [q.id, q.question + (q.options.length ? ` (${q.options.map((o) => o.label).join(' / ')})` : ''), q.kind || '', q.about.join(', '), q.answer ? `“${q.answer.words}”${q.passed ? ' (left to the team)' : ''}` : ''])));
   if (arr(spec.glossary).length) { out.push('## Glossary', ''); out.push(table(['Term', 'Meaning'], arr(spec.glossary).map((g) => [g.term, g.definition]))); }
   return out.join('\n');
 }
 
 export function emptySpec(name, slug) {
   return {
-    workshop_spec: 4,
+    workshop_spec: SPEC_FORMAT,
     version: 1,
     solution: { name, slug, summary: '', current_process: '', target_process: '', out_of_scope: [] },
-    goal: { problem: '', statement: '', success_measures: [], confirmed_words: '' },
-    technology: { platform: 'open', platform_reason: '', interface: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], source: '' },
+    goal: { problem: '', statement: '', success_measures: [] },
+    technology: { platform: 'open', platform_reason: '', interface: '', devices: [], stack: 'open', hosting: 'open', ui_language: '', constraints: [], from: {} },
     outcomes: [], actors: [], entities: [], events: [], workflows: [], rules: [], records: [], exceptions: [],
     wider: Object.fromEntries(Object.keys(WIDER_QUESTIONS).map((k) => [k, { found: [] }])),
     config: [], extensions: [], assumptions: [], open_questions: [], glossary: [],

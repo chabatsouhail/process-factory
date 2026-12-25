@@ -9,10 +9,10 @@
 // and a file that names none changes nothing another phase was made from.
 // No dependencies beyond Node itself.
 
-export const ID_PATTERN = /\b(?:MSG|EX|EV|RC|RK|AS|TK|SL|[EAWSRTOCQX])-\d{2,}\b/g;
-const ID_ONE = /^(?:MSG|EX|EV|RC|RK|AS|TK|SL|[EAWSRTOCQX])-\d{2,}$/;
+export const ID_PATTERN = /\b(?:MSG|OUT|EX|EV|RC|RK|AS|TK|SL|WK|DQ|[EAWSRTOCQXM])-\d{2,}\b/g;
+const ID_ONE = /^(?:MSG|OUT|EX|EV|RC|RK|AS|TK|SL|WK|DQ|[EAWSRTOCQXM])-\d{2,}$/;
 // Keys of a JSON file that change by themselves and say nothing about the work.
-const IGNORED_KEYS = new Set(['version', 'workshop_spec', 'factory_spec', '_note']);
+const IGNORED_KEYS = new Set(['version', 'workshop_spec', '_note']);
 const MAX_DIFF_CELLS = 6000000;
 
 export const idsIn = (text) => [...new Set(String(text).match(ID_PATTERN) || [])];

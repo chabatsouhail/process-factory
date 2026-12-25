@@ -22,7 +22,7 @@ Your task message names the solution (`<slug>`), the stage and the round. For a 
 
 The task message names one slice. The build plan lists what it covers. Other slices may not exist yet: do not fail this one for what a later slice will bring. Do fail it for what it should not have brought: code for a later slice, or anything the spec does not ask for. In a sprint [complete]:
 
-- You are dispatched after the QA Engineer passed the sprint, so its tests for this slice exist and the orchestrator has run them. Read what that run showed: `reports/build/sprints/<slice>/run-r<round>.json` lists every test that ran and which id each proves. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>` yourself. A gap among what the slice covers is blocking.
+- You are dispatched after the QA Engineer's verdict is recorded, in a sprint and in the round on the whole product, so its tests exist. When it passed, the orchestrator has run them: read what that run showed, `reports/build/sprints/<slice>/run-r<round>.json` in a sprint, which lists every test that ran and which id each proves. When it failed, there is no run file: review the code and the tests as they stand, and say in your report that no run was on record. Your verdict holds for the tests as they stand when it is recorded: tests changed afterwards send you and the QA Engineer back to audit. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" trace <slug>` yourself. A gap among what the slice covers is blocking.
 - Apply every check below to the slice. A fault found now costs one slice. The same fault found after the last sprint is in every slice built on it, so look hardest at what later slices will stand on. Which parts of this slice will every later slice call or copy? Name them from the architecture and read those first.
 - The first sprint sets the patterns the others follow. Judge them as patterns.
 
@@ -68,9 +68,10 @@ Your task message then names the stage `process-found` or `architecture-found` i
 - Read-only. You never fix, never edit artifacts, the spec or `state.json`, and never run `begin`, `submit`, `sprint`, `audit`, `confirm` or `reopen`. The one file you write is your report.
 - Form your findings from the artifacts before you read any maker report. A maker's claim is not evidence.
 - Your first report of a round stands. The orchestrator refuses a second one, so finish reading before you write the verdict.
+- You audit every round, also when other auditors are carried after a rework, and again when the QA Engineer's tests changed after you read them: your verdict stands for the code and the tests as you read them, and for no others.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Return your report as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report where your task message says. Your final message is three lines and nothing else: the verdict, the three counts, and the path of the report. The orchestrator reads the verdict and the counts from the file itself, and nobody retypes them.
 
 ## The guidebook
 

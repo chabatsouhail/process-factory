@@ -8,7 +8,7 @@ user-invocable: false
 
 A solution succeeds or fails on two things that no agent can supply: **the product goal** and **the domain knowledge**. Good orchestration and good code built on a guessed process solve the wrong problem. So the spec has one iron rule.
 
-**Never guess domain knowledge and never ignore it.** Every fact in the spec is either stated by the user, or written down as an assumption the user then confirms in their own words, or raised as an open question. Everything the user said is either used in the spec, placed out of scope, or raised as a question. Nothing is invented and nothing is dropped silently.
+**Never guess domain knowledge and never ignore it.** Every statement in the spec says where it comes from: the user's own words, quoted from a note, or the team's proposal with its reason. Nothing the team proposes passes as theirs, and the user answers every proposal, one by one, on the review page. What only the user can know is asked. Everything the user said is either used in the spec, placed out of scope, or raised as a question. Nothing is invented and nothing is dropped silently.
 
 ## What a process is
 
@@ -55,7 +55,8 @@ The user does not fill in a form. They talk about what they want in whatever ord
 7. Decide where the product runs from the user research: where each actor is when they use it, with what, and what else they are doing. Take the stack and hosting from what the user said or from the workshop profile. Leave them open if neither says.
 8. Decide whether the product has an interface, and what it is (the section of that name).
 9. Sort each rule by who gets it. **Core**: everyone who gets the product gets it. **Setting** (`config`): everyone gets the same behaviour, with a value that may differ from one to the next. **Extension**: an optional part that some get and others do without. Standardize the invariant, configure the variation. An extension is named after what it does, never after who asked for it, is listed under `extensions`, and everything that belongs to it says so. The core never depends on it. When a core feature must be left out for some, it moves into an extension of its own; `check` lists what in the core would break, and that list goes to the user. A product made for one person has a core and nothing else until the user says otherwise. The format reference has the rules.
-10. List what you could not ground.
+10. Mark every statement with where it comes from (the section of that name), and write what you understood, told back in their terms, in `understood`.
+11. Write what only the user can settle as questions ("What to do with a gap").
 
 ## Does the product have an interface?
 
@@ -65,20 +66,32 @@ An interface is any point where someone, or something, exchanges with the produc
 - Who or what?
 - How do they give it something, and how do they get something back?
 
-The answer goes in `technology.interface`, in the user's words where they gave them, and it is grounded like every other fact: stated by the user, or an assumption they confirm. It is not picked from a list of kinds of interface, because any list would leave something out. The three phases that design the interface (Wireframing, Visual Design, UI Design and Prototyping) follow this answer: the Head of Design reads it and decides the form their work takes for this product.
+The answer goes in `technology.interface`, in the user's words where they gave them, and it is marked like every other statement: theirs, or proposed. It is not picked from a list of kinds of interface, because any list would leave something out. The three phases that design the interface (Wireframing, Visual Design, UI Design and Prototyping) follow this answer: the Head of Design reads it and decides the form their work takes for this product.
+
+## Where a statement comes from
+
+Phase 1 fails in one way more than any other: the team writes ten statements from three sentences of the user, and the user confirms a page they cannot check. So every statement is a point of its own, and says one of two things [complete]:
+
+- **The user said it**: `"from": { "note": "notes/<file>", "words": "<their words>" }`. The point then says what the quotation says and nothing more. A number, a limit, a condition or a consequence that the quotation does not hold is not theirs.
+- **The team proposes it**: `"from": { "proposed": "<why>" }`. Also what the team adds to something they said: it stands under `adds` on that point.
+
+Write few points. A proposal the product does not need in order to do what the user asked for is left out, not proposed: each one costs the user a reading and an answer. Care any sound build takes (nothing lost when the page is closed, no double entry on a double click) is one short rule each with `"care": true`; the user agrees to those in one go.
+
+The orchestrator works out where each point stands (said, agreed, change asked, proposed) from what the user answered on the review page, and keeps the answer with the fingerprint of the text they answered. Rewording a point opens it again. The format reference has the fields.
 
 ## What to do with a gap
 
-When knowledge is missing, vague or contradictory, do not fill it with what is usual elsewhere, what the law probably says or what similar software does. Choose one of two honest forms [complete].
+When knowledge is missing, vague or contradictory, do not fill it with what is usual elsewhere, what the law probably says or what similar software does. There are three honest forms, and the first is the usual one [complete].
 
-- **Assumption**: you can state a specific, likely answer. Write it as an assumption linked to the ids it affects, with `confirmed: false`. The user sees it as "I assumed X. Right?".
-- **Open question**: you cannot state a likely answer, or the candidates differ in a way that changes the design. Write the question, linked to the ids it affects. Mark it `blocking: false` only when the build would be the same whatever the answer.
+- **A proposed point**: the team can state a specific, sensible answer, and the user can judge it when they read it. Write it into the spec as proposed. This is where nearly every gap goes: the user answers it on the review page with one click.
+- **A fact only the user knows** (`open_questions`, `"kind": "fact"`): nobody can propose it, because it is about them: what they use today, on what device, how many, who else. Asked open, with no answer offered.
+- **A fork** (`"kind": "fork"`): the product could go two or three ways, the ways differ in what the user will live with, and no reading of their words settles it. Each way is told as a short story with the people of the walks: what they do, what they then see. At most three are open at a time, so keep them for what shapes the product.
 
-Vague wording is a gap too. "Quickly", "usually", "if necessary", "etc." each hide a number, a condition or a list. Ask for it.
+Vague wording is a gap too. "Quickly", "usually", "if necessary", "etc." each hide a number, a condition or a list. Propose the number, or ask for it when only they know.
 
 ## Three questions beyond the steps
 
-Users describe the normal path and forget the rest. So three questions are asked of every product, after the steps are written. Each is too broad to answer as it stands, so each is asked through its parts. A part is asked of one named thing in the spec (a step, something the product keeps, an actor), and its answer is something a later reader can check: an exception, a rule a tester can write a passing and a failing case for, or a line in an actor's work context that names where the user said it. Nothing is answered from what is usual: what the notes do not say is asked, as an assumption or an open question.
+Users describe the normal path and forget the rest. So three questions are asked of every product, after the steps are written. Each is too broad to answer as it stands, so each is asked through its parts. A part is asked of one named thing in the spec (a step, something the product keeps, an actor), and its answer is something a later reader can check: an exception, a rule a tester can write a passing and a failing case for, or a line in an actor's work context that names where the user said it. Nothing is answered from what is usual and passed as the user's: what the notes do not say is proposed, or asked when only the user knows.
 
 The three questions, and the parts of each, are for every product. The lists marked `[starting points]` under them are where answers have often been found; they are not the questions, and going through them does not answer the question.
 
@@ -149,13 +162,16 @@ Every product has a field, also a small one: a to-do list has due dates, recurri
 
 ## Asking well
 
-Questions go to the user through the Product Manager (the lead conversation), never from a sub-agent directly. Write them so they are easy to answer [complete]:
+The user is asked **once**, in one message that the orchestrator composes from the spec (`ask <slug>`), and sent by the Product Manager (the lead conversation), never by a sub-agent. It holds, in this order [complete]: what the team understood, told back in a few sentences (`understood`); the facts only they know; the forks, each with its stories; the open questions of the Domain Expert; and how many proposals wait for them on the review page. Before it is composed the first time, the Domain Expert reads the draft and adds what the field knows and the draft does not ask.
+
+Write a question so it is easy to answer [complete]:
 
 - plain words and the user's own terms, no model jargon and no ids
-- one point per question, the most consequential first
-- offer the likely answer when you have one, so a "yes" is enough
-- say in a few words why it matters when that is not obvious
-- at most five at a time
+- one point per question, ending with a question mark
+- a fact is asked open; a fork tells each way as a story and offers no opinion
+- nothing the user could answer by reading the page: that is a proposal, not a question
+
+The orchestrator records each answer from the reply the user writes after the message (`answer`), in their words. Nobody writes an answer into the spec by hand.
 
 The asking never stops at the spec. Any agent at any later stage that meets unclear or missing domain knowledge reports it instead of deciding it, and an answer that changes the domain model reopens the spec.
 
@@ -172,7 +188,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/workshop.mjs" check <slug>
 What each kind of line means [complete]:
 
 - `GAP` lines are holes in the model: an entity with no lifecycle, a state nothing leads out of, a rule nothing enforces, an exception with no handling, a workflow nothing starts.
-- `ASK USER` lines are points only the user can settle: the unconfirmed goal, unconfirmed assumptions, unanswered blocking questions.
+- `ASK USER` lines are points only the user can settle: the questions not yet answered.
 - `WARNING` lines are for judgement: vague wording, a workflow with no exception, an outcome with no measure.
 
 A clean check is necessary and not sufficient. The checker cannot tell whether the model is true to the process as the user knows it. That is what the user's confirmation, the Lead Business Analyst and the Domain Expert are for.

@@ -15,21 +15,12 @@ const USUAL = {
   computer: [[1280, 720], [1920, 1080]],
 };
 const TOUCH = new Set(['phone', 'tablet']);
-// Specs written before devices had a kind say it in words.
-const IN_WORDS = [
-  ['phone', /phone|\bmobile\b|\bhandset\b|\bandroid\b/i],
-  ['tablet', /\btablets?\b|\bipads?\b/i],
-  ['computer', /\bpcs?\b|computer|laptop|desktop|notebook|workstation|\bmacs?\b|\bmacbook\b/i],
-];
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 export const parseSize = (v) => { const m = /^(\d{2,5})\s*[x×]\s*(\d{2,5})$/i.exec(text(v)); return m && Number(m[1]) >= 120 && Number(m[2]) >= 120 ? [Number(m[1]), Number(m[2])] : null; };
 
 // One device: { name, kinds, size, problem }.
 export function readDevice(d) {
-  if (typeof d === 'string') {
-    const kinds = IN_WORDS.filter(([, re]) => re.test(d)).map(([k]) => k);
-    return { name: d.trim(), kinds, size: null, problem: kinds.length ? null : `Device "${d.trim()}" does not say what kind of thing it is. ${DEVICES_HELP}` };
-  }
+  if (typeof d === 'string') return { name: d.trim(), kinds: [], size: null, problem: `Device "${d.trim()}" is written as words. ${DEVICES_HELP}` };
   const name = text(d && d.name);
   if (!name) return { name: '(no name)', kinds: [], size: null, problem: `A device has no name. ${DEVICES_HELP}` };
   const size = parseSize(d.size);

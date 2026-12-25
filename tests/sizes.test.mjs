@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { screenSizes, readDevice } from '../scripts/screens.mjs';
-import { F, put, workspace, confirmSpec, confirmDirection, confirmTasks, confirmWireframes, confirmVisual, nextOf } from './helpers.mjs';
+import { F, put, workspace, confirmSpec, confirmDirection, confirmTasks, confirmWireframes, confirmVisual, nextOf, writePrototype } from './helpers.mjs';
 
 const at = (...devices) => screenSizes({ technology: { devices } }).map((s) => `${s.width}x${s.height}${s.touch ? ' touch' : ''}`);
 
@@ -61,7 +61,7 @@ test('what fits one window and not another is refused, with the device it fails 
   refused({ files: (all) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v.replace(/<meta name="viewport"[^>]*>/, '')])) }, /the page is laid out 980 px wide and then shrunk[^\n]*In a window of 360 by 740/);
   // Drawn beside the window, where nobody can go.
   refused({ head: onLoad("const s = document.querySelector('[data-mark=MK-02]'); s.style.position = 'fixed'; s.style.left = '500px';") }, /<button> "Approve" stands partly or wholly outside the window[^\n]*360 by 740/);
-  put(ws, 'demo', F.prototypeFiles());
+  writePrototype(ws, 'demo');
   ws.must('submit', 'demo', 'prototype');
   const checks = ws.read('demo/reports/prototype/checks-r1.json');
   assert.deepEqual(checks.running.sizes.map((s) => s.width), [360, 430, 1280, 1920]);

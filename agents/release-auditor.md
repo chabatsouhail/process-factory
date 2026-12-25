@@ -23,9 +23,9 @@ Your task message names the solution (`<slug>`), the stage and the round. Then, 
 Read what the list of the phase names for its four questions (`lists/rollout.json`; the brief gives it), every file.
 
 **The chain** [complete]
-- Every stage before rollout is confirmed and unchanged, and the trace shows no gap at any stage.
+- Whether every phase before rollout is confirmed and unchanged, and whether the trace shows a gap, is checked by the orchestrator and stated in the brief. Do not check it again: if the brief says NOT IN ORDER or lists a gap, stop and report that word for word.
 - Minor findings that travelled with earlier passes: list them all. Any that would hurt the people who use the product in its first limited release is now major.
-- Domain questions raised in any report: each was put to the user and answered in `notes/`. An unanswered one is blocking.
+- Domain questions: the orchestrator lets no phase be confirmed while one is open, so none is. Read how each was answered in `notes/`: an answer that the work of a later phase does not follow is a finding.
 - The sections "What else this product needs" of every report of the last round of every phase: list each point raised. Each was dealt with in the work, or put to the user, or is still open. One still open that touches the first users is a finding.
 - Pick the two most important outcomes and follow each from the goal through the spec, the task, what the person meets, what carries it out, the code and the test. A break anywhere is an upstream finding against the stage where it breaks.
 
@@ -41,10 +41,10 @@ Read what the list of the phase names for its four questions (`lists/rollout.jso
 - Nothing in the plan rests on a domain fact that is not in the spec or the notes.
 
 **Ready to release** [complete]
-- This is the last gate of the run: after you, the product must be ready to put in its users' hands. Follow the release guide named in the build plan yourself, in a temporary copy outside the project, as far as a local machine allows, and run the tests there. Remove the copy afterwards. Any step that fails or is missing from the guide is an upstream finding against `build`.
+- This is the last gate of the run: after you, the product must be ready to put in its users' hands. You have no shell, so you run nothing. At this hand-in the orchestrator copied the confirmed build into an empty folder outside the project, set it up with the build plan's commands and ran its tests there; the brief holds the result under "The confirmed build, tried in a clean copy". Read the release guide named in the build plan against that result, step by step. A run that failed, a step of the guide that the run shows cannot work, and a step that is missing from the guide are each an upstream finding against `build`. When the brief says NOT RUN, say so under what you did not check.
 - The release checklist covers every step from the confirmed build to the product in its users' hands, in order, and matches the release guide and the `release` answers of the build plan. Every step that needs the user (whatever opens an account, spends money or puts the product where people reach it, and the decision itself) is named as theirs. A step the plan assumes somebody will work out on the day is major.
-- What the build plan says about keeping what people put in is described in the plan and was tried once in the copy.
-- Every risk of the build plan is proven in the last proof of the build: find each `RK-` id there.
+- What the build plan says about keeping what people put in is described in the plan, and the plan says whether coming back was tried or is only described.
+- The risks of the build plan: the orchestrator refuses a build whose own run of the tests does not prove every `RK-` id, so you do not look for the ids. Judge whether the rollout plan watches for each risk in the first limited release.
 
 **The close watch and the release to everyone** [complete]
 - Each part is held to the lines about the users, not to a size you expect. For each of the points below, name the line it follows from.
@@ -66,4 +66,4 @@ Your task message then names the stage `rollout-found` instead. An existing prod
 - Form your findings from the artifacts before you read any maker report. A maker's claim is not evidence.
 - Zero blocking and zero major findings is the only pass. When in doubt, it is a finding. Weak work goes back until it passes.
 - When the honest fix is in an earlier stage, the verdict is upstream and you name the earliest stage that must change.
-- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md` and return it as your final message, starting with the verdict line and the three counts so the Product Manager (the lead conversation) can record them.
+- You do not talk to the user. Save your report as `reports/<stage>/<your-name>-r<round>.md`. Your final message is three lines and nothing else: the verdict, the three counts, and the path of the report. The orchestrator reads the verdict and the counts from the file itself, and nobody retypes them.

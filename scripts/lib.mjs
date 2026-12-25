@@ -9,7 +9,15 @@ import { compareDesign, READ_AS } from './design.mjs';
 // version 0.14 has the names of that time and keeps them, with all it holds.
 export const ROOT_DIRNAME = 'workshop';
 export const ROOT_MARKER = '.workshop-root';
-export const ROOT_NAMES = [{ dir: ROOT_DIRNAME, marker: ROOT_MARKER }, { dir: 'factory', marker: '.factory-root' }];
+export const ROOT_NAMES = [{ dir: ROOT_DIRNAME, marker: ROOT_MARKER }];
+// The rules a product is made under. The number is written into its signed
+// record when it is created, and no other is carried on: a product of another
+// version of Atelier is imported like any other code.
+export const RULES = 5;
+// What the first versions called the workspace. Nothing in it is read.
+export const OLDER_ROOTS = [{ dir: 'factory', marker: '.factory-root' }];
+// A solution folder of another version, set aside by an import.
+export const SET_ASIDE = '.older-atelier';
 export const markerOf = (rootDir) => ROOT_NAMES.map((n) => n.marker).find((m) => exists(path.join(rootDir, m))) || null;
 export const isWorkspace = (rootDir) => ROOT_NAMES.some((n) => n.dir === path.basename(rootDir) && exists(path.join(rootDir, n.marker)));
 export const TURN_FILE = '.turn';
@@ -250,6 +258,37 @@ export const ROLES = {
   tester: 'QA Engineer',
   'release-auditor': 'Release Manager',
 };
+// ---------- who wrote a report ----------
+// A report counts when the agent it names wrote it, in a run of its own.
+// Claude Code tells every hook which agent makes a call (agent_type, from
+// version 2.1.358 on); the main conversation has none. The guard refuses any
+// other writer, and after each write it keeps a receipt beside the keys,
+// outside the project: who wrote, on which model and effort, and the
+// fingerprint of the file as written. The orchestrator takes a report only
+// with the receipt that fits it.
+export const AGENT_IDS = Object.keys(ROLES);
+export const MIN_CLAUDE_CODE = '2.1.358';
+const AGENT_REPORT = new RegExp(`^reports/(?:[^/]+/)*(${AGENT_IDS.join('|')})-(?:r\\d+|draft)\\.md$`);
+// The agent whose report this file of a solution is ("reports/..."), or null.
+export function reportAuthor(rel) {
+  const m = AGENT_REPORT.exec(rel);
+  if (m) return m[1];
+  if (/^reports\/[^/]+\/steps\/step-\d+-r\d+\.md$/.test(rel)) return 'design-auditor';
+  if (/^reports\/questions\/[^/]+\.md$/.test(rel)) return 'domain-guardian';
+  return null;
+}
+export const writerOf = (input) => String((input && input.agent_type) || '').replace(/^[^:]*:/, '');
+const receiptFile = (file) => path.join(keyDir(), 'reports', `${sha256(path.resolve(file)).slice(0, 32)}.json`);
+export function keepReceipt(file, input) {
+  try {
+    fs.mkdirSync(path.dirname(receiptFile(file)), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(receiptFile(file), JSON.stringify({ agent: writerOf(input), sha: sha256(fs.readFileSync(file)), at: new Date().toISOString(), model: typeof input.model === 'string' ? input.model : null, effort: (input.effort && input.effort.level) || null, session: input.session_id || null, agent_id: input.agent_id || null, transcript: typeof input.transcript_path === 'string' ? input.transcript_path : null }));
+  } catch { /* no receipt: the orchestrator asks for the report again */ }
+}
+export function readReceipt(file) {
+  try { const r = JSON.parse(fs.readFileSync(receiptFile(file), 'utf8')); return r && typeof r === 'object' ? r : null; } catch { return null; }
+}
+
 export const USER_ROLE = 'Product Owner';
 export const LEAD_ROLE = 'Product Manager';
 export const roleTitle = (id) => ROLES[id] || id;
@@ -620,7 +659,7 @@ export function allowedIn(rootDir, tk, what) {
 // The phases of a solution that were confirmed for the user in a takeover
 // and that the user has not endorsed since.
 export function unendorsedStages(state) {
-  return idsOf(state).filter((id) => { const c = state.stages[id] && state.stages[id].confirmed; return Boolean(c && c.takeover && !c.takeover.endorsed); });
+  return idsOf(state).filter((id) => awaitsWord(state.stages[id] && state.stages[id].confirmed));
 }
 
 // Folders the workshop does not read. The first list is never read, wherever
@@ -900,6 +939,8 @@ export function specTestsDigest(rootDir, solutionDir) {
 export class Damaged extends Error {}
 // A state file that reads well but was not written by the orchestrator.
 export class Tampered extends Damaged {}
+// A state file of a product made with another version of Atelier.
+export class OtherVersion extends Damaged {}
 
 // The orchestrator signs every state file it writes, with a key of its own
 // that lives outside the project, beside the key of the message record. On a
@@ -939,40 +980,24 @@ export function loadState(solutionDir, { verify = true } = {}) {
     const key = stateKey(false);
     if (key && sig !== signState(key, state)) throw new Tampered(`${file} was changed by something other than the orchestrator`);
   }
-  // A solution started on an older pipeline gains the stages added since.
-  // Every later stage that was mid-cycle goes back to stale, so it runs again
-  // after the new stage, with its audits and the user's confirmation. Later
-  // stages already confirmed become invalid by themselves, because their
-  // upstream chain now passes through the new stage.
-  const ids = idsOf(state);
-  const added = ids.filter((id) => !state.stages[id]);
-  for (const id of added) state.stages[id] = emptyStage();
-  if (added.length) {
-    const first = Math.min(...added.map(stageIndex));
-    for (let i = first + 1; i < ids.length; i++) {
-      const st = state.stages[ids[i]];
-      if (['in_progress', 'submitted', 'ready'].includes(st.status)) {
-        st.status = 'stale';
-        st.audits = [];
-        st.ready_turn = null;
-      }
-    }
-    (state.history = state.history || []).push({ at: new Date().toISOString(), event: 'pipeline-updated', stage: added[0], detail: `New stage(s) ${added.join(', ')} added by a plugin update. They run now, and every later stage runs again.` });
-  }
-  // A phase that gained an auditor while it waited for the user is not ready
-  // any more: the new auditor reports first. Confirmed phases stand.
-  for (const stage of pipelineOf(state)) {
-    const st = state.stages[stage.id];
-    if (st.status !== 'ready') continue;
-    const missing = stage.auditors.filter((name) => !(st.audits || []).some((a) => a.agent === name && a.digest === st.digest));
-    if (!missing.length) continue;
-    st.status = 'submitted';
-    st.ready_turn = null;
-    st.ready_at = null;
-    (state.history = state.history || []).push({ at: new Date().toISOString(), event: 'pipeline-updated', stage: stage.id, detail: `${missing.map(roleTitle).join(', ')} now also audit${missing.length > 1 ? '' : 's'} this phase, and report${missing.length > 1 ? '' : 's'} before the user confirms it.` });
-  }
+  if (state.rules !== RULES) throw new OtherVersion(`${file} was written by another version of Atelier`);
+  for (const id of idsOf(state)) if (!state.stages[id]) throw new Damaged(`${file} is not a workshop state file: it has no phase "${id}"`);
   return state;
 }
+
+// A record as text, when this machine's own signature on it holds; null otherwise.
+export function signedState(text) {
+  try {
+    const state = JSON.parse(text);
+    const sig = state._sig;
+    delete state._sig;
+    const key = stateKey(false);
+    return key && state && typeof state === 'object' && state.stages && sig === signState(key, state) ? state : null;
+  } catch { return null; }
+}
+// What a confirmation rests on when nobody stood in for the user and no record
+// was taken back by hand: nothing. Otherwise it waits for the user's own word.
+export const awaitsWord = (c) => Boolean(c && ((c.takeover && !c.takeover.endorsed) || (c.unvouched && !c.unvouched.endorsed)));
 
 export function emptyStage() {
   return { status: 'pending', round: 0, digest: null, base: null, audits: [], ready_turn: null, confirmed: null, reopened: null };
@@ -1222,6 +1247,29 @@ export function findQuoted(messages, words, afterTurn, afterAt) {
   for (let i = recent.length - 1; i >= 0; i--) {
     if (` ${plainWords(recent[i].text)} `.includes(` ${wanted} `)) return recent[i];
   }
+  return null;
+}
+
+// A decision is quoted whole: the words are one or more whole sentences or
+// lines of the message, never a piece cut out of one ("ok" out of "not ok
+// yet", "yes" out of "yes, but only if").
+export function quotesWhole(text, words) {
+  const wanted = plainWords(words);
+  if (!wanted) return false;
+  const parts = String(text).split(/(?<=[.!?;:…]["'”’»)\]]*)\s+|\r?\n+/).map((x) => plainWords(x)).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    let run = '';
+    for (let j = i; j < parts.length; j++) {
+      run = run ? `${run} ${parts[j]}` : parts[j];
+      if (run === wanted) return true;
+      if (run.length > wanted.length) break;
+    }
+  }
+  return false;
+}
+export function findWhole(messages, words, afterTurn, afterAt) {
+  const recent = messagesAfter(messages, afterTurn, afterAt);
+  for (let i = recent.length - 1; i >= 0; i--) if (quotesWhole(recent[i].text, words)) return recent[i];
   return null;
 }
 
